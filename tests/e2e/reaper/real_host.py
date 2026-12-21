@@ -258,7 +258,6 @@ class Gate:
             n = 16
             return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / n**2
         mask = np.ones(a.shape[:2], bool)
-        mask[48:82, 840:1120] = False   # the native About / Updates button
         mask[:48, 30:228] = False       # the title, see known.txt
         d = np.abs(soft(a * mask[:, :, None]) - soft(b * mask[:, :, None]))
         y, x = np.unravel_index(d.argmax(), d.shape)
@@ -350,23 +349,23 @@ class Gate:
             time.sleep(0.1)
             self.r.xdo("click", 1)
             time.sleep(0.15)
-            self.r.xdo("mousemove", ox + 200, oy + 22)
+            self.r.xdo("mousemove", ox + 290, oy + 22)
             time.sleep(0.25)
             before = self.r.shot(wid)[-H:, :W].astype(int)
-            # Help card surface is c_raised (32,38,48) around x=51..431, y=100..220
-            help_roi = before[105:205, 60:240]
+            # The help card is c_raised (32,38,48) around x=100..480, y=100..220. Look right of the menu that will open.
+            help_roi = before[105:205, 290:425]
             help_pixels = int((np.abs(help_roi - np.array([32, 38, 48])).max(2) <= 2).sum())
-            # Click View button (left of Freeze in header) to open View menu
-            self.r.xdo("mousemove", ox + 318, oy + 22)
+            # Click View (first button in the header) to open its menu
+            self.r.xdo("mousemove", ox + 188, oy + 22)
             time.sleep(0.1)
             self.r.xdo("click", 1)
             time.sleep(0.35)
             with_menu = self.r.shot(wid)[-H:, :W].astype(int)
-            # 1) Help card must be gone on the left of the menu
-            left_after = with_menu[105:205, 60:240]
+            # 1) Help card must be gone beside the menu
+            left_after = with_menu[105:205, 290:425]
             help_left = int((np.abs(left_after - np.array([32, 38, 48])).max(2) <= 2).sum())
-            # 2) Menu surface must be 100% opaque kSurface (23,27,34) inside x=240..520, y=20..360
-            menu_roi = with_menu[20:360, 240:520]
+            # 2) Menu surface must be 100% opaque kSurface (23,27,34) inside x=165..273, y=45..275
+            menu_roi = with_menu[45:275, 165:273]
             opaque_surf = (np.abs(menu_roi - np.array([23, 27, 34])).max(2) <= 1)
             opaque_count = int(opaque_surf.sum())
             # 3) Zero white corner artefacts (MenuWindow::paint fillAll(white)) around the menu
@@ -518,11 +517,11 @@ class Gate:
         # Open editors AFTER uncapped render so the render dialog does not steal focus from the JSFX window at (0,0).
         self.editors()
 
-        # Select P01 on the graph and drag its top-strip MAX CUT slider (v1 cell 6: x=681..798, fader x=689..790 w=101 px, y=65)
-        # right by 25 px from Off (t = 25/101 = 0.2475 -> ~3.0 dB identically across JSFX, VST3, CLAP).
+        # Select P01 on the graph and drag its top-strip MAX CUT slider (cell 6 of a bell: x=655..774, fader x=663..766 w=103 px, y=65)
+        # right by 25 px from Off (t = 25/103 = 0.243 -> ~3.0 dB identically across JSFX, VST3, CLAP).
         px = round(47 + 1011 * np.log(3100.0 / 20.0) / np.log(1000.0))
         py = round(92 + 10 + (483 - 20) * (32.0 - (-24.0)) / 62.0)
-        mc_x, mc_y = 689, 65
+        mc_x, mc_y = 664, 65
         for wid in self.ids:
             geometry = self.r.xdo("getwindowgeometry", "--shell", wid)
             g = dict(p.split("=") for p in geometry)
@@ -626,26 +625,26 @@ class Gate:
             s_hi = float(self.lua("return read(7)")[k])
             # 5. Select P01 and test strip fields: FREQ ("3k", plus "3.2 kHz" on VST3/CLAP), THRESH ("-20"), SHARP ("51%"), MAX CUT ("3.5 dB", "off")
             short_click(ox + px, oy + py)
-            short_click(ox + 248, oy + 65)
+            short_click(ox + 140, oy + 65)
             type_and_end("3k")
             f_3k = float(self.lua("return read(24)")[k])
             f_khz = f_3k
             if k > 0:
-                short_click(ox + 248, oy + 65)
+                short_click(ox + 140, oy + 65)
                 type_and_end("3.2 kHz")
                 f_khz = float(self.lua("return read(24)")[k])
-            short_click(ox + 315, oy + 65)
+            short_click(ox + 235, oy + 65)
             type_and_end("-20")
             g_m20 = float(self.lua("return read(25)")[k])
-            short_click(ox + 505, oy + 65)
+            short_click(ox + 475, oy + 65)
             type_and_end("51%")
             ps_51 = float(self.lua("return read(186)")[k])
             mc_35 = mc_off = -1.0
             if k > 0:
-                short_click(ox + 739, oy + 65)
+                short_click(ox + 715, oy + 65)
                 type_and_end("3.5 dB")
                 mc_35 = float(self.lua(f"return 25*reaper.TrackFX_GetParamNormalized(track({k + 1}),0,250)"))
-                short_click(ox + 739, oy + 65)
+                short_click(ox + 715, oy + 65)
                 type_and_end("off")
                 mc_off = float(self.lua(f"return 25*reaper.TrackFX_GetParamNormalized(track({k + 1}),0,250)"))
             else:

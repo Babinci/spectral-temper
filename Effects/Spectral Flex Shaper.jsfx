@@ -4216,7 +4216,11 @@ function floating(x,y,w,h,c) (
 // Crisp 1.5 px anti-aliased vector icons (no text glyphs for UI icons)
 function line2(x1,y1,x2,y2) (
   gfx_line(x1,y1,x2,y2,1);
-  abs(x2-x1)>=abs(y2-y1) ? gfx_line(x1,y1+1,x2,y2+1,1) : gfx_line(x1+1,y1,x2+1,y2,1);
+  abs(x2-x1)>=abs(y2-y1) ? (
+    gfx_line(x1,y1+1,x2,y2+1,1); k>=1.5 ? gfx_line(x1,y1-1,x2,y2-1,1);
+  ) : (
+    gfx_line(x1+1,y1,x2+1,y2,1); k>=1.5 ? gfx_line(x1-1,y1,x2-1,y2,1);
+  );
 );
 function ico_chev(cx,cy,dir,col,a) local(s) (
   s=max(3,floor(3.5*k+.5));
@@ -4242,10 +4246,13 @@ function ico_power(cx,cy,r,col,a) local(i,ang1,ang2) (
     ang1=-.95+i*(2*$pi-1.24)/10;
     ang2=-.95+(i+1)*(2*$pi-1.24)/10;
     gfx_line(cx+r*cos(ang1),cy+r*sin(ang1),cx+r*cos(ang2),cy+r*sin(ang2),1);
+    k>=1.5 ? (
+      gfx_line(cx+(r-.8)*cos(ang1),cy+(r-.8)*sin(ang1),cx+(r-.8)*cos(ang2),cy+(r-.8)*sin(ang2),1);
+      gfx_line(cx+(r+.8)*cos(ang1),cy+(r+.8)*sin(ang1),cx+(r+.8)*cos(ang2),cy+(r+.8)*sin(ang2),1);
+    );
     i+=1;
   );
-  gfx_line(cx,cy-r-1,cx,cy-1,1);
-  gfx_line(cx+1,cy-r-1,cx+1,cy-1,1);
+  line2(cx,cy-r-1,cx,cy-1);
 );
 function ico_undo(cx,cy,dir,col,a) local(s) (
   s=max(3,floor(4*k+.5));
@@ -4320,6 +4327,56 @@ function ico_update(cx,cy,r,col,a) local(w,h,tip) (
   gfx_line(cx-w,cy+h-2,cx-w,cy+h,1);
   gfx_line(cx+w,cy+h-2,cx+w,cy+h,1);
 );
+function ico_freeze(cx,cy,r,col,a) local(i,ang,dx,dy) (
+  ink(col,a);
+  i=0;
+  loop(3,
+    ang=$pi*(.5+i/3); dx=r*cos(ang); dy=r*sin(ang);
+    line2(cx-dx,cy-dy,cx+dx,cy+dy);
+    i+=1;
+  );
+);
+// Small dial: 270 degree track, value arc from the low end (or from the middle) and a pointer.
+function dial(cx,cy,u,col,bip,hot) local(r,i,n,a0,a1,z,x0,y0,x1,y1,pass,lo,hi,ring,none) (
+  r=floor(10*k+.5); none=u<0; u=bound(u,0,1);
+  lo=bip ? min(u,.5) : 0; hi=bip ? max(u,.5) : u;
+  pass=0;
+  loop(none?1:2,
+    pass ? ink(col==c_text ? 0xC3CBD6 : col,1) : ink(hot?0x495364:c_hair,1);
+    a0=pass ? lo : 0; a1=pass ? hi : 1;
+    n=max(1,ceil((a1-a0)*28));
+    a1-a0>.004 ? (
+      i=0; x0=cos($pi*(.75+1.5*a0)); y0=sin($pi*(.75+1.5*a0));
+      loop(n,
+        i+=1; z=$pi*(.75+1.5*(a0+(a1-a0)*i/n)); x1=cos(z); y1=sin(z);
+        ring=r;
+        loop(max(3,floor(2.7*k+.5)), gfx_line(cx+ring*x0,cy+ring*y0,cx+ring*x1,cy+ring*y1,1); ring-=.7;);
+        x0=x1; y0=y1;
+      );
+    );
+    pass+=1;
+  );
+  ink(c_ground,1); gfx_circle(cx,cy,r-floor(3.5*k+.5),1,1);
+  none ? 0 : (
+    z=$pi*(.75+1.5*u); ink(col,1);
+    line2(cx+r*.12*cos(z),cy+r*.12*sin(z),cx+r*.66*cos(z),cy+r*.66*sin(z));
+  );
+);
+// Mini picture of the shelf end: the dashed flat shelf and how far Edge bends it.
+function ico_edge(x,y,w,h,step,hi,col) local(i,u,v,px_e,py_e,x1,y1) (
+  ink(step?0x5A6475:col,1);
+  i=0; while(i<w) (gfx_rect(x+i,y+1,min(step?2:4,w-i),1); i+=4;);
+  step ? (
+    ink(col,1); i=0;
+    loop(9,
+      u=i/8; v=(1-u)*(1-u)*(step==2?1:.55)*(h-2);
+      x1=hi ? x+w-1-u*(w-1) : x+u*(w-1); y1=y+1+v;
+      i ? line2(px_e,py_e,x1,y1);
+      px_e=x1; py_e=y1; i+=1;
+    );
+  );
+);
+function txw(font,str) local(t,u) (gfx_setfont(font); gfx_measurestr(str,t,u); t;);
 // Flat button (no borders, no bevels).
 // role: 0 neutral, 1 gold (Bypass), 2 coral (Delta), 3 listen/mint, 4 raised
 function button(x,y,w,h,str,state,role) local(hot,pressed,bg,tc,tw,th) (
@@ -5074,18 +5131,17 @@ function strip_cell_for_param(n) local(s) (
   s=selected;
   s<0 ? -1 :
   n==25+4*s ? 0 : n==26+4*s ? 1 : n==27+4*s ? 2 :
-  n==219+s ? 3 : n==300+s ? 4 : n==154+s ? 5 : n==350+s ? 6 : n==400+s ? 12 : -1;
+  n==300+s ? 4 : n==154+s ? 5 : n==350+s ? 6 : n==400+s ? 12 : -1;
 );
 function next_entry_field(cur) local(s,nxt) (
   s=selected; nxt=0;
   s>=0 ? (
     cur==25+4*s ? nxt=26+4*s :
     cur==26+4*s ? nxt=27+4*s :
-    cur==27+4*s ? nxt=219+s :
-    cur==219+s ? nxt=ds_kind(s)?154+s:300+s :
+    cur==27+4*s ? nxt=ds_kind(s)?154+s:400+s :
+    cur==400+s ? nxt=300+s :
     cur==300+s ? nxt=154+s :
-    cur==154+s ? nxt=ds_kind(s)?350+s:400+s :
-    cur==400+s ? nxt=350+s :
+    cur==154+s ? nxt=350+s :
     cur==350+s ? nxt=(sel_count>1 ? 26+4*s : 25+4*s);
   );
   nxt;
@@ -5172,7 +5228,7 @@ function guide_text(n) (
   n==24 ? guide_lines("Bypass this point","Hear","The sound without this one point.","Use","Flip it to compare. The other points keep working.","Note","A hollow circle is bypassed. Alt-click or press B.","","");
   n==25 ? guide_lines("Point frequency","Hear","Where in the sound this point works.","Use","Drag the point or its headphones icon sideways to hunt by ear.","Note","Click to type a value (3k, 3.2 kHz, A4). Double-click or Alt-click to reset.","","");
   n==26 ? guide_lines("Point threshold","Hear","This point's own threshold relative to the gold line.","Down","Below the line: catches this band sooner and harder.","Up","Above the line: protects this area, hands off.","Start","-3 to -9 dB to tame a harsh band, +6 dB to protect vocal body.");
-  n==27 ? guide_lines("Point Q","Hear","How much of the sound around this frequency the point covers.","Narrow","Higher Q: one note or one whistle.","Wide","Lower Q: a whole region, like nasal mids.","Start","Q 0.8. Wheel, or drag the two grips. On a shelf: how steep.");
+  n==27 ? guide_lines("Point Q","Hear","How much of the sound around this frequency the point covers.","Narrow","Higher Q: one note or one whistle.","Wide","Lower Q: a whole region, like nasal mids.","Start","Q 0.8. Wheel, or drag the two grips. A blue dot: Listens to has its own width.");
   n==28 ? guide_lines("The graph","Blue","Your sound after the cuts. The pale line holds peaks.","Coral","What is being pulled down, and how far.","Gold","What sticks out above this line gets tamed.","Start","Double-click to add, drag empty area to box-select, or pull a peak down.");
   n==29 ? guide_lines("Picture tilt (view only)","Hear","Nothing. Only the drawing changes.","Tilted","A balanced mix looks level, highs are easier to see.","Flat","The raw picture: highs fall away to the right.","","");
   n==30 ? guide_lines("Held peaks","See","The highest spot each frequency reached in the last moments.","Use","A tall peak staying above the rest shows where energy builds up.","Try","Drag it down: a point is made right there.","Note","Right-click the graph to clear.");
@@ -5188,24 +5244,24 @@ function guide_text(n) (
   );
   n==38 ? guide_lines("Tilt on / off","Hear","The result with and without the tone balance put back.","Note","Your Tilt amount is remembered when you turn it back on.","","","","");
   n==40 ? guide_lines("The gold line","Hear","Anything that sticks out above this line is tamed.","Down","Drag it down: more is tamed everywhere.","Up","Drag it up: only the strongest spikes are tamed.","Point","Double-click the line to bend it at one spot.");
-  n==41 ? guide_lines("Point","Drag","Sideways: freq. Up/down: thresh. Drag one selected point to move group.","Wheel","Q. Ctrl+wheel: Depth. Alt+wheel: Listens to. Ctrl+Alt: Sharp.","Alt","Alt-click: bypass. Alt-drag: Listen sweep.","Right-click","Shape, channel, slope, reset, delete.");
+  n==41 ? guide_lines("Point","Drag","Sideways: freq. Up/down: thresh. Drag one selected point to move group.","Wheel","Q. Ctrl+wheel: Depth. Alt+wheel: Listens to. Ctrl+Alt: Sharp.","Alt","Alt-click: bypass. Alt-drag: Listen sweep.","Right-click","Shape, channel, slope, Listens to, reset, delete.");
   n==42 ? guide_lines("Freeze","See","Stops the picture so you can study it. Sound keeps playing.","Use","Freeze on a harsh word, then pull its peak down.","Note","Click again to resume.","","");
   n==43 ? guide_lines("Bypass","Hear","The original, in time with the shaped sound.","Use","Match Output first, or the louder one will seem better.","Note","Click again to hear the shaping.","","");
   n==44 ? guide_lines("A / B","Hear","Two complete settings, one click apart.","To B / A","Copies what you hear now to the other bank.","Use","Keep A as it is, change B, then flip to compare.","","");
   n==45 ? guide_lines("Presets","Vocal","Vocal resonance: smooths harsh peaks, keeps the voice forward.","De-harsh","Works only from 3.5 to 11 kHz: great for cymbals and sibilance.","Bus, Mix","Bus rebalance, Master gentle, Mix rebalance: broad tonal smoothing.","Note","Use < / > to step, click name for list. Init resets knobs and points to fresh load.");
   n==46 ? guide_lines("Undo / Redo","Use","Steps back through your last 16 edits, deleted points too.","Keys","Ctrl+Z to undo, Ctrl+Y to redo.","Note","Only for this window. Your DAW keeps its own undo.","","");
-  n==47 ? guide_lines("Point list","Use","Pick a point that sits behind another one.","Note","The last row pauses or wakes all points at once.","","","","");
+  n==47 ? guide_lines("Point list","Use","Pick a point that sits behind another one.","Note","The last row pauses or wakes all points at once. Gold Pts off: all are paused.","","","","");
   n==48 ? guide_lines("Point depth","Hear","Scales how strongly this point's band is cut, relative to main Depth.","Up","150%: pushes harder in this band. 200%: twice main Depth.","Down","50%: half as strong. 0%: this band stays completely untouched.","Start","100% (neutral). Drag the slider, or Ctrl+wheel on the point.");
   n==49 ? guide_lines("Lookahead","Efficient","Delays the track so the cut can catch an attack.","Adjust","Drag or click to type. Double-click for Off.","Pending *","Edits wait for stop or host reactivation.","Live","Stores the setting and adds zero delay.");
   n==50 ? guide_lines("View","See","Curtain or carved view, held peaks, display slope and window scale.","Note","None of these change the sound.","","","","");
-  n==51 ? guide_lines("Shape","Bell","Around one spot: a resonance, nasal note, or harsh cymbal.","Low shelf","Everything below: rumble, boom, mic bumps.","High shelf","Everything above: hiss, sibilance, sharp hats.","Dynamic","Right-click the graph to move the whole low or high shelf together.");
-  n==52 ? guide_lines("Listens to","Hear","How wide an area decides when this point cuts (always in octaves).","Up","Listens wide, still cuts only at Q.","Down","Back to own width: listens only where it cuts.","Try","2.0 oct: catch broad harshness, dip one narrow spot.");
+  n==51 ? guide_lines("Shape","Bell","Around one spot: a resonance, nasal note, or harsh cymbal.","Low shelf","Everything below: rumble, boom, mic bumps.","High shelf","Everything above: hiss, sibilance, sharp hats.","Dyn","Pick a low or high shelf, then Dyn: the whole shelf moves as one.");
+  n==52 ? guide_lines("Listens to","Hear","How wide an area decides when this point cuts (always in octaves).","Up","Listens wide, still cuts only at Q.","Set","Right-click the point, or Alt+wheel on it. Own width: listens only where it cuts.","Try","2.0 oct: catch broad harshness, dip one narrow spot.");
   n==53 ? guide_lines("Channel (St / M / S)","Stereo","St: left and right together (full stereo image).","Mid","M: only the centre (lead vocal, snare, kick, bass).","Side","S: only the stereo edges (wide hats, reverb, doubles).","Note","The untouched part passes straight through. Sets all selected points.");
   n==54 ? guide_lines("Point sharpness","Hear","How narrowly or widely this point shapes inside its band (0-100%).","Up","50-100%: tighter and more surgical on narrow resonances and whistles.","Down","0-50%: wider, softer contour for cymbals, hiss and broad balance.","Start","50% follows main Sharpness. 65-85% tightens narrow vocal peaks.");
   n==55 ? guide_lines("Updates","Open","Click Updates in the header to view version, channel and check.","Privacy","No network request runs until you click Check or turn on auto-check.","Live","Updates swap the sound engine and UI live with no DAW restart.","JSFX","In REAPER, use ReaPack Synchronize then Recompile/Reset (no restart).");
   n==56 ? guide_lines("Point max cut","Hear","This point never cuts more than this on the plateau. Edge adds extra at the end.","Right","Slide right from Off (0.5 to 24 dB) to set how much cut is allowed.","Left","Far left is Off (follows global Max cut). Edge can add up to 12 dB beyond Max cut.","Note","Click to type (e.g. 3.5 dB, 0, off). Multi-select edits all selected points.");
-  n==59 ? guide_lines("Steepness","Drag","Choose 6 to 96 dB/oct. Click to type a value.","Q","Sets the width. Steepness sets how fast the point fades at that width.","Sound","Affects threshold and cut. Listens to keeps its own width.","Reset","Double-click to follow Q again. The number shows the slope at half influence.") :
-  n==58 ? guide_lines("Edge","Click","Off, Medium or Steep. Only moves when this shelf cuts.","Medium","Up to half as much extra cut toward 20 Hz or 20 kHz (6 dB max).","Steep","Up to the same again (12 dB max) beyond the shelf Max cut.","Trigger","The level below Edge follows Threshold and the point offset.");
+  n==59 ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. The small arrow opens a list.","Q","Sets the width. Steepness sets how fast the point fades at that width.","Sound","Affects threshold and cut. Listens to keeps its own width.","Reset","Double-click to follow Q again. The number shows the slope at half influence.") :
+  n==58 ? guide_lines("Edge","Use","Click Dyn first. Then click or drag Edge: Off, 50% or 100%.","50%","Up to half as much extra cut toward 20 Hz or 20 kHz (6 dB max).","100%","Up to the same again (12 dB max) beyond the shelf Max cut.","Trigger","The level under THRESH. It follows Threshold and the point offset.");
   n==57 ? guide_lines("Filter type","Heron","Steady harsh tone or peak. Live instant, Efficient most precise.","Canopy","Broad shaping from lows to highs. More nearby sound comes down.","Swallow","Moving or sliding whistle. Set Q above 5 to let the cut move.","Compare","Use Delta to check what leaves the track.");
 );
 
@@ -5348,9 +5404,9 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
   n==56 ? (
     strcpy(#tip_str,"Point max cut: drag right from Off (0.5-24 dB) or click to type. Edge can add up to 12 dB beyond Max cut.");
   ) : n==59 ? (
-    strcpy(#tip_str,"Steepness in dB/oct. Drag for a gentler or steeper fall. Double-click to follow Q again.");
+    strcpy(#tip_str,"Steepness in dB/oct. Drag, click to type, or use the arrow. Double-click to follow Q again.");
   ) : n==58 ? (
-    strcpy(#tip_str,"Edge: click for more cut at the end of this shelf. Medium adds up to 6 dB, Steep up to 12 dB beyond Max cut. Trigger shown below.");
+    strcpy(#tip_str,selected>=0 && ds_kind(selected) ? "Edge: more cut at the far end of this shelf. 50% adds up to 6 dB, 100% up to 12 dB beyond Max cut." : "Edge works on a Dynamic Shelf. Click Dyn to turn this shelf into one.");
   ) : n==57 ? (
     ft_cur_t=timing_filter();
     #ft_desc=ft_cur_t==6?"Heron: steady tone or peak. Live instant, Efficient most precise.":ft_cur_t==4?"Canopy: broad shaping from lows to highs.":"Swallow: tracks a moving whistle (Q above 5).";
@@ -5426,7 +5482,9 @@ function point_pick(v,i,n) (
   v>=12 && v<=14 ? single(187+i,ds_reroute(i,v-12)) :
   v==15 || v==16 ? ds_kind(i) ? single(n+3,v==16?4:.8) : single(187+i,shape_code(pbase(i),psharp(i),v==16)) :
   v==17 ? single(300+i,0) :
-  v==18 || v==19 ? ds_choose(i,v-17);
+  v==18 || v==19 ? ds_choose(i,v-17) :
+  v==20 ? number_entry(219+i,rc_x,rc_y) :
+  v>=21 && v<=24 ? single(219+i,v==21?0:v==22?1:v==23?2:3);
 );
 function preset_clear_pts() local(i,b) (
   i=0; loop(32,
@@ -5635,7 +5693,12 @@ function control_pick(v,n) (
 );
 function strip_val_pick(v,n) (
   v==1 ? number_entry(n,rc_x,rc_y) :
-  v==2 ? (describe(n); apply_sel_val(n,reset););
+  v==2 ? (describe(n); apply_sel_val(n,reset);) :
+  n>=400 && v==3 ? set_slope_sel(1) :
+  n>=400 && v>3 ? apply_sel_val(n,v==4?6:v==5?12:v==6?24:v==7?48:96);
+);
+function edge_pick(v,i) (
+  v>=1 && v<=3 && ds_kind(i) && ds_step(i)!=v-1 ? single(187+i,ds_pack(pbase(i),v-1));
 );
 function option_pick(v,n) (
   v>0 ? (
@@ -5654,6 +5717,22 @@ function popup_at(str,kind,arg,px,py) local(had_overlay) (
   );
 );
 function popup(str,kind,arg) (popup_at(str,kind,arg,mx,my););
+function steep_menu(n) local(i,m,v) (
+  i=n-400; m=pslope(i);
+  sprintf(#menu,"Type value...|%sFollow Q, soft|%sFollow Q, steep||%s6 dB/oct|%s12 dB/oct|%s24 dB/oct|%s48 dB/oct|%s96 dB/oct",
+    m==0?"!":"",m==1?"!":"",m==6?"!":"",m==12?"!":"",m==24?"!":"",m==48?"!":"",m==96?"!":"");
+  v=popup_at(#menu,12,n,rc_x,rc_y);
+  strip_val_pick(v,n);
+);
+function edge_menu(i) local(v) (
+  sprintf(#menu,"%sEdge off|%sMedium, 50%%|%sSteep, 100%%",ds_step(i)==0?"!":"",ds_step(i)==1?"!":"",ds_step(i)==2?"!":"");
+  v=popup_at(#menu,13,i,strip_x[3],tray_y+tray_h+floor(4*k));
+  edge_pick(v,i);
+);
+// Edge bends the end of a Dynamic Shelf. On a plain shelf it points at Dyn instead.
+function edge_set(i,step) (
+  ds_kind(i) ? set_value(187+i,ds_pack(pbase(i),bound(step,0,2))) : (dyn_flash=now+1.2;);
+);
 function pitch(f) local(m,kk) (
   m=floor(69.5+12*log(max(20,f)/440)/log(2));kk=m%12;
   #tone=kk==0?"C":kk==1?"C#":kk==2?"D":kk==3?"Eb":kk==4?"E":kk==5?"F":kk==6?"F#":kk==7?"G":kk==8?"Ab":kk==9?"A":kk==10?"Bb":"B";
@@ -5672,15 +5751,18 @@ function choose_point() local(i,n,cnt,v) (
   );
   cnt ? strcat(#menu,"||");
   sprintf(#item,"%s all points   (%d/32)",slider23?"Enable":"Bypass",cnt);
-  strcat(#menu,#item);v=popup_at(#menu,1,cnt,vt_x1,tools_y+tool_h+2);
+  strcat(#menu,#item);v=popup_at(#menu,1,cnt,vt_x1,strip_y+strip_h+2);
   list_pick(v,cnt);
 );
 function point_menu(i) local(n,v) (
   !sel_arr[i] ? sel_only(i);
   n=24+i*4;
-  sprintf(#menu,"%s P%02d|Listen to input band|Q  Narrow    8|Q  Medium    3|Q  Broad    0.8|Reset threshold|Reset Q||%sBell|%sLow shelf|%sHigh shelf||Delete P%02d||%sStereo (left and right)|%sMid only (centre)|%sSide only (edges)||%sSoft slope|%sSteep slope|Reset sharpness||Dynamic low shelf|Dynamic high shelf",
+  sprintf(#menu,"%s P%02d|Listen to input band|Q  Narrow    8|Q  Medium    3|Q  Broad    0.8|Reset threshold|Reset Q||%sBell|%sLow shelf|%sHigh shelf||Delete P%02d||%sStereo (left and right)|%sMid only (centre)|%sSide only (edges)||%sSoft slope|%sSteep slope|Reset sharpness||%sDynamic low shelf|%sDynamic high shelf||Listens to: type octaves...|%sListens to: own width|%sListens to: 1 oct|%sListens to: 2 oct|%sListens to: 3 oct",
     slider(n)==1?"Bypass":"Enable",i+1,pshape(i)==0?"!":"",!ds_kind(i) && pshape(i)==1?"!":"",!ds_kind(i) && pshape(i)==2?"!":"",i+1,
-    pchan(i)==0?"!":"",pchan(i)==1?"!":"",pchan(i)==2?"!":"",pslope(i)?"":"!",pslope(i)==1?"!":"");
+    pchan(i)==0?"!":"",pchan(i)==1?"!":"",pchan(i)==2?"!":"",pslope(i)?"":"!",pslope(i)==1?"!":"",
+    ds_kind(i) && pshape(i)==1?"!":"",ds_kind(i) && pshape(i)==2?"!":"",
+    pdetect(i)<.005?"!":"",abs(pdetect(i)-1)<.005?"!":"",abs(pdetect(i)-2)<.005?"!":"",abs(pdetect(i)-3)<.005?"!":"");
+  rc_x=mx; rc_y=my;
   v=popup(#menu,2,i);
   point_pick(v,i,n);
 );
@@ -5804,57 +5886,70 @@ function sel_avg(kind) local(i,sum,cnt) (
   cnt>0 ? sum/cnt : (kind==5 ? 0 : kind==10 ? 0 : 100);
 );
 
-function layout_strip() local(j,seg,sh_f,sh_t,sh_q,sh_l,sh_sl,sh_s,sh_c,sc_tot,sx_cur,sw_j,bdg_tw,bdg_th) (
-  strip_layout_sc = sel_count;
-  strip_show_views = sel_count==0 || !narrow;
-  ft_cur_ui=ft_val();
-  ft_w=strip_show_views ? max(76,floor((narrow?82:(sel_count>0?96:136))*k+.5)) : 0;
-  ft_x=strip_show_views ? vt_end+floor(6*k+.5) : -200;
-  ft_end=strip_show_views ? ft_x+ft_w : pad;
-  tray_x = strip_show_views ? ft_end+floor(6*k+.5) : pad;
-  tray_y = strip_y+floor(2*k+.5);
-  tray_h = strip_h-floor(4*k+.5);
-  tray_w = max(320,badge_x-floor(8*k+.5)-tray_x);
-  strip_seg = 1; // Compact unified 3-way pills for Shape & Channel stay 1-click at every window width
-  strip_icon_listen = gfx_w<860;
+// Second row. Cells: 0 Freq, 1 Thresh, 2 Q (Slope), 3 Edge, 4 Sharp, 5 Depth, 6 Max cut, 7 Shape + Dyn,
+// 8 Channel, 9 Listen, 10 Bypass, 11 Delete, 12 Steepness (the line under Q).
+// Everything but the sliders takes its measured width; the sliders share the rest.
+function layout_strip() local(j,x,kind,shelf,cp,act_w,right_x,seg_w,t0,t1,t2,sp,sl_n,sl_w,rest,pass) (
+  tray_x=vt_end+g_in; tray_y=strip_y; tray_h=strip_h;
+  tray_w=badge_x-g_in-tray_x;
+  gfx_setfont(4); gfx_measurestr("Hg",j,h_small);
+  gfx_setfont(6); gfx_measurestr("Hg",j,h_value);
+  chip_h=floor(30*k+.5); chip_y=tray_y+floor((tray_h-chip_h)*.5);
   sel_count>0 ? (
-    sel_count>1 ? (
-      sprintf(#bdg_lbl,narrow?"%d pts":"%d points",sel_count);
-      gfx_setfont(7); gfx_measurestr(#bdg_lbl,bdg_tw,bdg_th);
-      bdg_w = max(floor((narrow?40:58)*k+.5),ceil(bdg_tw)+floor(14*k+.5));
-    ) : (
-      bdg_w = max(22,floor(28*k+.5));
+    kind=selected>=0 && ds_kind(selected); shelf=selected>=0 && pshape(selected);
+    j=0; loop(13, strip_x[j]=-200; strip_w[j]=0; j+=1;);
+    sel_count>1 ? sprintf(#bdg_lbl,narrow?"%d pts":"%d points",sel_count);
+    bdg_w=sel_count>1 ? ceil(txw(7,#bdg_lbl))+floor(16*k+.5) : floor((narrow?30:36)*k+.5);
+    // Right block, from the right edge inwards
+    act_w=max(21,floor(27*k+.5)); sp=narrow ? 2 : g_in;
+    right_x=tray_x+tray_w-floor((narrow?4:6)*k+.5);
+    j=11; loop(3, right_x-=act_w; strip_x[j]=right_x; strip_w[j]=act_w; right_x-=sp; j-=1;);
+    strip_w[8]=floor((narrow?66:62)*k+.5); right_x-=strip_w[8]; strip_x[8]=right_x; right_x-=sp;
+    seg_w=max(18,floor(23*k+.5)); dyn_w=ceil(txw(7,"Dyn"))+floor((narrow?6:10)*k+.5);
+    shape_w=seg_w; strip_w[7]=3*seg_w+dyn_w+4; right_x-=strip_w[7]; strip_x[7]=right_x;
+    right_x-=floor((narrow?4:6)*k+.5);
+    // Left block: with dials when four sliders still get room for name and value, else text only
+    cp=floor((narrow?5:7)*k+.5);
+    t0=ceil(max(txw(6,"12.5 kHz"),txw(4,"THRESH")));
+    t1=ceil(max(txw(6,"-12.5 dB"),txw(4,"THRESH")));
+    sl_need=ceil(txw(4,"DEPTH")+txw(7,"200%"))+2*floor(8*k+.5)+floor(5*k+.5);
+    // First the word "Steep" goes, then the dials
+    pass=0; strip_dials=strip_word=1; strip_stack=0;
+    loop(3,
+      dial_w=strip_dials ? floor(27*k+.5) : 0;
+      t2=ceil(txw(4,strip_word?"Steep 24.5 dB/oct":"24.5 dB/oct"))+(strip_dials?floor(14*k):0);
+      rest=right_x-(tray_x+bdg_w)-6*cp-3*dial_w-t0-t1-t2;
+      rest<4*sl_need ? (pass==0 ? strip_word=0 : pass==1 ? strip_dials=0;);
+      pass+=1;
     );
-    act_l_w = strip_icon_listen ? max(22,floor(26*k+.5)) : floor(54*k+.5);
-    act_b_w = max(20,floor(24*k+.5));
-    act_d_w = max(20,floor(24*k+.5));
-    act_tot = act_l_w + act_b_w + act_d_w + 3*g_in + floor(6*k+.5);
-    sc_avail = max(180,tray_w - bdg_w - act_tot - floor(8*k+.5));
-    sh_f  = narrow ? 54 : 64;
-    sh_t  = narrow ? 52 : 62;
-    sh_q  = narrow ? 32 : 38;
-    sh_l  = narrow ? 46 : 56;
-    sh_sl = narrow ? 88 : 110;
-    sh_s  = narrow ? 48 : 54;
-    sh_c  = narrow ? 52 : 54;
-    sc_tot = sh_f+sh_t+sh_q+sh_l+3*sh_sl+sh_s+sh_c;
-    sx_cur = tray_x + bdg_w + floor(4*k+.5);
-    j=0; loop(9,
-      sw_j = j==0?sh_f : j==1?sh_t : j==2?sh_q : j==3?sh_l : (j>=4 && j<=6)?sh_sl : j==7?sh_s : sh_c;
-      strip_x[j]=floor(sx_cur+.5);
-      strip_w[j]=floor(sc_avail*sw_j/sc_tot+.5);
-      sx_cur=strip_x[j]+strip_w[j];
+    rest<4*sl_need ? strip_stack=1;
+    // On a Dynamic Shelf the second line is the trigger level: Thresh takes the room it needs, Slope the rest
+    kind ? (
+      sp=t1+t2;
+      t1=ceil(max(txw(4,"THRESH")+floor(5*k+.5)+txw(6,"-12.5 dB"),txw(4,strip_dials?"Trig -44.7 dBFS":"Trig -44.7")))+2;
+      t1=min(t1,sp-ceil(max(txw(4,"SLOPE"),txw(6,"12.00")))); t2=sp-t1;
+    );
+    x=tray_x+bdg_w;
+    strip_x[0]=x; strip_w[0]=2*cp+dial_w+t0; x+=strip_w[0];
+    strip_x[1]=x; strip_w[1]=2*cp+dial_w+t1; x+=strip_w[1];
+    strip_x[2]=x; strip_w[2]=2*cp+dial_w+t2; x+=strip_w[2];
+    cell_pad=cp;
+    sl_n=(shelf?1:0)+(kind?0:1)+2;
+    sl_w=(right_x-x)/sl_n; j=3;
+    loop(4,
+      (j!=3 || shelf) && (j!=4 || !kind) ? (
+        strip_x[j]=floor(x+.5); x+=sl_w; strip_w[j]=floor(x+.5)-strip_x[j];
+      );
       j+=1;
     );
-    strip_x[12]=-200; strip_w[12]=0;
-    selected>=0 && !ds_kind(selected) ? (
-      seg=floor((strip_x[6]-strip_x[4])/3);
-      strip_w[4]=seg;strip_x[5]=strip_x[4]+seg;strip_w[5]=seg;
-      strip_x[12]=strip_x[5]+seg;strip_w[12]=strip_x[6]-strip_x[12];
+    sl_pad=max(4,floor((strip_stack?5:8)*k+.5));
+    // Steepness is the lower line of the Q cell; a Dynamic Shelf has no Steepness
+    !kind ? (
+      strip_x[12]=strip_x[2]+cp+dial_w-2; strip_w[12]=t2+4;
     );
-    strip_x[9]=tray_x+tray_w-act_tot+floor(4*k+.5);  strip_w[9]=act_l_w;
-    strip_x[10]=strip_x[9]+act_l_w+g_in;             strip_w[10]=act_b_w;
-    strip_x[11]=strip_x[10]+act_b_w+g_in;            strip_w[11]=act_d_w;
+    line_a=tray_y+floor((tray_h-h_small-h_value)*.5+.5); line_b=line_a+h_small;
+    line_c=line_a+h_value;
+    steep_y=line_c-1;
   );
 );
 
@@ -5928,9 +6023,10 @@ resize ? (
 
 // Whole-pixel 4 px grid layout metrics
 pad=max(6,floor(8*k+.5));
-hh=floor(44*k+.5);
-thh=floor(28*k+.5); ty=floor((hh-thh)*.5);
-strip_y=hh; strip_h=floor(44*k+.5);
+// Two full-height rows with a 2 px seam: 2..38 and 40..88 at 1120 px, the graph starts at 92.
+hh=floor(40*k+.5);
+ty=max(1,floor(2*k+.5)); thh=hh-2*ty;
+strip_y=hh; strip_h=floor(48*k+.5); line_mid=strip_y+floor(strip_h*.5);
 tool_h=floor(28*k+.5); tools_y=strip_y+floor((strip_h-tool_h)*.5);
 bar_h=floor(76*k+.5);
 bar_y_top=gfx_h-pad-bar_h;
@@ -5942,70 +6038,67 @@ right=gfx_w-floor(62*k+.5);
 width=max(120,right-left);
 bottom=dock-floor(21*k+.5);
 height=max(80,bottom-top);
-badge_w=max(62,floor(68*k+.5)); badge_x=gfx_w-pad-badge_w;
+badge_w=ceil(max(txw(5,"-24.0 dB"),floor(64*k)))+2; badge_x=gfx_w-pad-badge_w;
 
 // Header right-aligned toolbar geometry (exact whole pixels, zero collision!)
-g_in=max(3,floor(4*k+.5));
-g_out=max(5,floor((narrow?6:8)*k+.5));
-q_w=thh; q_x=gfx_w-pad-q_w;
-upd_vis=1;
-upd_icon_only=gfx_w<900;
-#upd_lbl = native_update_state==1 ? "Update" :
-           native_update_state==2 ? (native_host_reaper?"Restart REAPER":"Restart DAW") :
-           native_update_state==3 ? "Updated live" :
-           native_update_state==4 ? "Checking" :
-           native_update_state==5 ? "Up to date" : "Updates";
-upd_icon_only ? (
-  upd_w=thh;
-) : (
-  gfx_setfont((native_update_state>=1 && native_update_state<=3)?6:1);
-  gfx_measurestr(#upd_lbl,upd_tw,upd_th);
-  upd_w=max(floor(58*k+.5),ceil(upd_tw)+floor(16*k+.5));
-);
-upd_x=q_x-g_in-upd_w;
-more_changed=count_more_changed();
-gfx_setfont(narrow?4:1); gfx_measurestr("Advanced",adv_tw,adv_th);
-more_w_btn=max(floor((narrow?74:86)*k+.5),ceil(adv_tw)+floor(28*k+.5));
-more_x_btn=upd_x-g_in-more_w_btn;
-byp_w=max(60,floor((narrow?72:76)*k+.5)); byp_x=more_x_btn-g_out-byp_w;
-del_w=max(40,floor((narrow?48:50)*k+.5)); del_x=byp_x-g_in-del_w;
-undo_w=max(22,floor((narrow?24:26)*k+.5));
-redo_x=del_x-g_out-undo_w;
-undo_x=redo_x-g_in-undo_w;
-copy_w=max(36,floor((narrow?42:48)*k+.5)); copy_x=undo_x-g_out-copy_w;
-ab_w=max(40,floor((narrow?48:52)*k+.5)); ab_x=copy_x-g_in-ab_w;
-pre_w=max(96,floor((narrow?118:142)*k+.5)); pre_x=ab_x-g_out-pre_w;
+// Buttons take their measured width; Efficient | Live takes whatever is left, so there is never a gap.
+g_in=max(2,floor(3*k+.5));
+g_out=max(3,floor(4*k+.5));
+hdr_font=narrow?4:1; hp=floor((narrow?5:9)*k+.5); chv_w=floor((narrow?10:12)*k+.5);
+// When the title does not fit (REAPER draws text a little wider), every button gives up some padding first.
+hp_full=hp; hdr_pass=0; brand=0;
+loop(narrow?1:6, !brand ? (
+  hp=hdr_pass<5 ? hp_full-hdr_pass : hp_full; hdr_pass+=1;
+  q_w=max(22,floor(28*k+.5)); q_x=gfx_w-pad-q_w;
+  upd_vis=1;
+  #upd_lbl = native_update_state==1 ? "Update" :
+             native_update_state==2 ? (native_host_reaper?"Restart REAPER":"Restart DAW") :
+             native_update_state==3 ? "Updated" :
+             native_update_state==4 ? "Checking" :
+             native_update_state==5 ? "Up to date" : "Updates";
+  // The quiet states are an icon; a state that wants action says so in words when there is room.
+  upd_icon_only=gfx_w<900 || native_update_state<1 || native_update_state>3;
+  upd_w=upd_icon_only ? q_w : ceil(txw(6,#upd_lbl))+floor(16*k+.5);
+  upd_x=q_x-g_in-upd_w;
+  more_changed=count_more_changed();
+  more_w_btn=ceil(txw(hdr_font,"Advanced"))+2*hp+chv_w+floor(9*k+.5);
+  more_x_btn=upd_x-g_in-more_w_btn;
+  byp_w=ceil(txw(hdr_font,"Bypass"))+2*hp+floor(14*k+.5); byp_x=more_x_btn-g_out-byp_w;
+  del_w=ceil(txw(hdr_font,"Delta"))+2*hp; del_x=byp_x-g_in-del_w;
+  undo_w=max(20,floor((narrow?26:28)*k+.5));
+  redo_x=del_x-g_out-undo_w;
+  undo_x=redo_x-g_in-undo_w;
+  copy_w=ceil(txw(hdr_font,narrow?"-> B":"To B"))+2*floor(hp*.9); copy_x=undo_x-g_out-copy_w;
+  ab_w=max(40,floor(56*k+.5)); ab_x=copy_x-g_in-ab_w;
+  pre_w=floor((narrow?120:144)*k+.5); pre_x=ab_x-g_out-pre_w;
 
-// Left side: 5-bar logo + measured title + Efficient|Live + View + Freeze (zero collision!)
-logo_x=pad+floor(4*k); logo_end=logo_x+floor(24*k);
-eng_w=max(96,floor((narrow?118:124)*k+.5));
-vt_w0=max(46,floor((narrow?54:58)*k+.5));
-vt_w2=max(44,floor((narrow?52:54)*k+.5));
-left_grp_w=eng_w+g_in+vt_w0+g_in+vt_w2;
-gfx_setfont(2); gfx_measurestr("Spectral Temper",title_tw,title_th);
-brand = (logo_end + title_tw + floor(10*k) + left_grp_w + floor(8*k) <= pre_x);
-brand ? (
-  engine_x=floor(logo_end+title_tw+floor(10*k));
-) : (
-  logo_end + floor(6*k) + left_grp_w + floor(6*k) <= pre_x ? (
-    engine_x=floor(logo_end+floor(6*k));
-  ) : (
-    engine_x=pad;
-    eng_w=max(88,min(eng_w,pre_x-pad-vt_w0-vt_w2-2*g_in-floor(6*k)));
-  );
-);
-engine_w=eng_w;
-vt_x0=engine_x+engine_w+g_in;
+  // Left side: logo + title, View, Freeze, then Efficient | Live joined with the Filter type
+  logo_x=pad+floor(4*k); logo_end=logo_x+floor(24*k);
+  gfx_setfont(2); gfx_measurestr("Spectral Temper",title_tw,title_th);
+  vt_w0=ceil(txw(hdr_font,"View"))+2*hp+chv_w;
+  vt_w2=max(22,floor(30*k+.5));
+  eng_min=ceil(txw(hdr_font==4?4:6,"Efficient"))*2+2*hp+4;
+  ft_lbl_w=ceil(txw(4,"FILTER"))+floor(6*k+.5);
+  ft_w=ceil(txw(hdr_font==4?7:6,"Swallow"))+2*hp+chv_w+ft_lbl_w;
+  hdr_room=pre_x-pad-2*g_out-vt_w0-g_in-vt_w2-eng_min-ft_w;
+  brand=hdr_room>=(logo_end-pad)+floor(4*k)+title_tw+floor(10*k);
+););
+hdr_logo=brand || hdr_room>=logo_end-pad;
+hdr_room<0 ? (ft_w-=ft_lbl_w; ft_lbl_w=0; hdr_room=0;);
+vt_x0=brand ? floor(logo_end+floor(4*k)+title_tw+floor(10*k)) : hdr_logo ? logo_end : pad;
 vt_x2=vt_x0+vt_w0+g_in;
+engine_x=vt_x2+vt_w2+g_out;
+ft_x=pre_x-g_out-ft_w;
+engine_w=ft_x-engine_x;
 engine_hover=hit(engine_x,ty,engine_w,thh);
 
-// Points button stays on left of top strip (View & Freeze moved to header -> 3 equal sliders!)
-vt_w1=floor(66*k+.5);
+// Point list button at the left end of the second row
+vt_w1=max(36,floor(48*k+.5));
 vt_x1=pad;
 vt_end=vt_x1+vt_w1;
 
 // Main bar 8 cards: proportional shares (Depth=138, Thr=138, gap16, Spd=140, Max=92, Shp=228, gap16, Knee=100, Mix=92, Out=100)
-mb_avail=gfx_w-2*pad-5*g_in-2*floor(16*k+.5);
+mb_avail=gfx_w-2*pad-5*g_out-2*floor(16*k+.5);
 mb_tot=138+138+140+92+228+100+92+100;
 cx_cur=pad;
 j=0; loop(8,
@@ -6013,7 +6106,7 @@ j=0; loop(8,
   card_x[j]=floor(cx_cur+.5);
   cw_j=j==7 ? (gfx_w-pad-card_x[j]) : floor(mb_avail*sh_w/mb_tot+.5);
   card_w[j]=cw_j;
-  cx_cur=card_x[j]+cw_j+(j==1||j==4 ? floor(16*k+.5) : g_in);
+  cx_cur=card_x[j]+cw_j+(j==1||j==4 ? floor(16*k+.5) : g_out);
   j+=1;
 );
 
@@ -6065,7 +6158,8 @@ native_result>0 ? (
   menu_kind==9 ? speed_upgrade_pick(native_result) :
   menu_kind==10 ? sharp_upgrade_pick(native_result) :
   menu_kind==11 ? control_pick(native_result,menu_arg) :
-  menu_kind==12 ? strip_val_pick(native_result,menu_arg);
+  menu_kind==12 ? strip_val_pick(native_result,menu_arg) :
+  menu_kind==13 ? edge_pick(native_result,menu_arg);
   native_result=0; repaint=1;
 );
 
@@ -6105,24 +6199,22 @@ loop(32,
 // Hit-test top strip inspector, More drawer, and Main bar
 strip_cell=-1; control=0; power=0; res_seg=-1; shape_seg=-1; chan_seg=-1;
 sel_count>0 && hit(tray_x,tray_y,tray_w,tray_h) ? (
-  j=0; loop(13,
+  j=0; loop(12,
     hit(strip_x[j],tray_y,strip_w[j],tray_h) ? strip_cell=j;
     j+=1;
   );
+  strip_cell==2 && my>=steep_y && hit(strip_x[12],tray_y,strip_w[12],tray_h) ? strip_cell=12;
   strip_cell==12 ? control=400+selected :
   strip_cell==0 ? control=25+4*selected :
   strip_cell==1 ? control=26+4*selected :
   strip_cell==2 ? control=27+4*selected :
-  strip_cell==3 ? control=219+selected :
   strip_cell==4 ? control=ds_kind(selected)?0:300+selected :
   strip_cell==5 ? control=154+selected :
   strip_cell==6 ? control=350+selected;
-  strip_cell==7 && strip_seg ? (
-    sh_px=strip_x[7]+2; sh_pw=max(3,strip_w[7]-4);
-    sh_s0=floor(sh_pw/3+.5); sh_s1=floor(sh_pw*2/3+.5);
-    shape_seg = mx<sh_px+sh_s0 ? 0 : mx<sh_px+sh_s1 ? 1 : 2;
+  strip_cell==7 ? (
+    shape_seg=bound(floor((mx-strip_x[7]-2)/shape_w),0,3);
   );
-  strip_cell==8 && strip_seg ? (
+  strip_cell==8 ? (
     ch_px=strip_x[8]+2; ch_pw=max(3,strip_w[8]-4);
     ch_s0=floor(ch_pw*.40+.5); ch_s1=floor(ch_pw*.70+.5);
     chan_seg = mx<ch_px+ch_s0 ? 0 : mx<ch_px+ch_s1 ? 1 : 2;
@@ -6179,6 +6271,9 @@ wheel && !entry ? (
     !sel_arr[hover] ? sel_only(hover);
     scroll_value((mouse_cap&20)==20?300+hover:(mouse_cap&16)?219+hover:(mouse_cap&4)?154+hover:27+4*hover,wheel);
   ) :
+  strip_cell==3 ? (
+    ds_kind(selected) ? edge_pick(1+bound(ds_step(selected)+(wheel>0?1:-1),0,2),selected) : edge_set(selected,0);
+  ) :
   control>0 && control!=17 && control!=18 ? scroll_value(control,wheel);
 );
 
@@ -6186,9 +6281,12 @@ wheel && !entry ? (
 right_click && !entry ? (
   ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) && control && selected>=0 ? (
     rc_x=strip_x[strip_cell]; rc_y=tray_y+tray_h+floor(4*k);
-    choice=popup("Type value...|Reset to default",12,control);
-    strip_val_pick(choice,control);
+    strip_cell==12 ? steep_menu(control) : (
+      choice=popup("Type value...|Reset to default",12,control);
+      strip_val_pick(choice,control);
+    );
   ) :
+  strip_cell==3 ? (ds_kind(selected) ? edge_menu(selected) : edge_set(selected,0);) :
   control>0 && control!=17 && control!=18 && strip_cell<0 ? (
     rc_x=mx-floor(80*k); rc_y=my<bar_y_top ? dock-max(70,floor(78*k)) : bar_y_top-max(70,floor(78*k));
     control==3 && speed_curve<3 ? (
@@ -6232,7 +6330,7 @@ just_down ? (
     );
   ) :
   engine_hover ? (
-    requested=mx<engine_x+engine_w*.58;
+    requested=mx<engine_x+engine_w*.5;
     requested!=slider152 ? single(152,requested);
   ) :
   // Preset bar: < prev, center menu, > next
@@ -6277,24 +6375,32 @@ just_down ? (
     view_pick(choice);
   ) :
   hit(vt_x2,ty,vt_w2,thh) ? freeze=!freeze :
-  // Top strip Points button
-  strip_show_views && hit(ft_x,tools_y,ft_w,tool_h) ? (
+  // Filter type, joined to Efficient | Live
+  hit(ft_x,ty,ft_w,thh) ? (
     sprintf(#ft_menu,"%sHeron|%sCanopy|%sSwallow",
       ft_cur_ui==6?"!":"",ft_cur_ui==4?"!":"",ft_cur_ui==7?"!":"");
-    ft_pick=popup_at(#ft_menu,6,ft_id(),ft_x,tools_y+tool_h+2);
+    ft_pick=popup_at(#ft_menu,6,ft_id(),ft_x,ty+thh+2);
     ft_pick>=1 && ft_pick<=3 ? option_pick(ft_pick,ft_id());
   ) :
-  strip_show_views && hit(vt_x1,tools_y,vt_w1,tool_h) ? choose_point() :
-  // Top strip point controls (cells 0..11)
-  strip_cell==4 && selected>=0 && ds_kind(selected) ? (
-    single(187+selected,ds_pack(pbase(selected),(ds_step(selected)+1)%3));
+  hit(vt_x1,strip_y,vt_w1,strip_h) ? choose_point() :
+  // Second row point controls
+  strip_cell==3 && selected>=0 ? (
+    !ds_kind(selected) ? edge_set(selected,0) :
+    (mouse_cap&16) || (mouse_cap&4) ? edge_pick(1,selected) :
+    my<tray_y+tray_h*.5 ? single(187+selected,ds_pack(pbase(selected),(ds_step(selected)+1)%3)) : (
+      start_drag(187+selected,10);
+    );
+  ) :
+  strip_cell==12 && mx>=strip_x[12]+strip_w[12]-floor(12*k) && strip_dials ? (
+    rc_x=strip_x[12]; rc_y=tray_y+tray_h+floor(4*k); steep_menu(control);
   ) :
   strip_cell==7 ? (
-    strip_seg ? set_shape_sel(shape_seg) : shape_menu(selected);
+    shape_seg<3 ? set_shape_sel(shape_seg) :
+    sel_count==1 && pshape(selected) ? (
+      ds_kind(selected) ? set_shape(selected,pbase(selected)) : ds_choose(selected,pshape(selected));
+    );
   ) :
-  strip_cell==8 ? (
-    strip_seg ? set_chan_sel(chan_seg) : channel_menu(selected);
-  ) :
+  strip_cell==8 ? set_chan_sel(chan_seg) :
   strip_cell==9 ? (
     !slider153 && !lab_bypass && selected>=0 ? (
       listen_was_on=(solo_slot==selected);
@@ -6311,7 +6417,7 @@ just_down ? (
     (double || (mouse_cap&16) || (mouse_cap&4)) ? (
       apply_sel_val(control,reset);
     ) : (
-      drag_tw = ((strip_cell>=4 && strip_cell<=6) || strip_cell==12) ? max(48,strip_w[strip_cell]-floor(16*k)) : floor(140*k);
+      drag_tw = ((strip_cell>=4 && strip_cell<=6) || strip_cell==12) ? max(48,strip_w[strip_cell]-2*sl_pad) : floor(140*k);
       drag_from_strip=1; drag_sc=strip_cell; drag_click_mod=(mouse_cap&28);
       start_drag(control,1);
     );
@@ -6450,6 +6556,7 @@ slider_end_motion ? fine=held_fine;
       );
     );
   ) :
+  drag==10 ? edge_set(selected,floor(2*bound((mx-strip_x[3]-sl_pad)/max(1,strip_w[3]-2*sl_pad),0,1)+.5)) :
   drag==2 ? (drag_travel>=4 ? set_value(2,bound(origin+dy*62/(height-20),-12,28));) :
   drag==3 ? (
     ctrl_pt_click>=0 ? (
@@ -6582,7 +6689,7 @@ slider_end_motion ? fine=held_fine;
 key=gfx_getchar();
 while(key>0) (read_key(key);repaint=1;key=gfx_getchar(););
 key==-1 ? (finish_wheel();solo_slot=-1;momentary=0;);
-sel_count!=strip_layout_sc ? layout_strip();
+layout_strip();
 
 // Identify hovered control ID for both ? guide card and hover tooltip
 cur_help_id =
@@ -6597,12 +6704,12 @@ cur_help_id =
   hit(q_x,ty,q_w,thh)?37 :
   hit(vt_x0,ty,vt_w0,thh)?50 :
   hit(vt_x2,ty,vt_w2,thh)?42 :
-  strip_show_views && hit(ft_x,tools_y,ft_w,tool_h)?57 :
-  strip_show_views && hit(vt_x1,tools_y,vt_w1,tool_h)?47 :
-  strip_cell==12?59 : strip_cell==4 && selected>=0 && ds_kind(selected)?58 :
+  hit(ft_x,ty,ft_w,thh)?57 :
+  hit(vt_x1,strip_y,vt_w1,strip_h)?47 :
+  strip_cell==12?59 : strip_cell==3?58 :
   strip_cell==7?51 : strip_cell==8?53 : strip_cell==9?32 : strip_cell==10?24 : strip_cell==11?33 :
   power?38 : control==186?49 :
-  control>=350?56 : control>=300?54 : control>=219?52 : control>=154?48 :
+  control>=350?56 : control>=300?54 : control>=154?48 :
   control?(control>=25?24+control%4:control) :
   pt_lst_hit?32 : hover>=0?41 : qgrip?27 :
   my>=bottom-floor(20*k) && my<=bottom+2 && min(abs(mx-grip_l),abs(mx-grip_r))<floor(15*k) ?
@@ -6618,7 +6725,7 @@ tip_cand!=tip_id || abs(mx-tip_mx)>4 || abs(my-tip_my)>4 ? (
 );
 tip_show = tip_id>0 && (now-tip_since)>=.45;
 flash_active=0; j=1; loop(22, flash_t[j]>now ? flash_active=1; j+=1;);
-flash_t[186]>now ? flash_active=1;
+flash_t[186]>now || dyn_flash>now ? flash_active=1;
 
 meter_active=held_cut<0;
 !meter_active ? (
@@ -6881,7 +6988,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   sel_count>0 ? (
     j=0; loop(32,
       sel_arr[j] && present(j) ? (
-        cx_c=bound(floor(hx[j]+.5),left+floor(8*k),right-floor(8*k));
+        cx_c=bound(floor(hx[j]+.5),tray_x+floor(12*k),tray_x+tray_w-floor(12*k));
         ink(c_gold,.12);
         gfx_line(cx_c,strip_y+strip_h+floor(4*k),floor(hx[j]+.5),max(top,floor(hy[j]-floor(11*k))),1);
       );
@@ -6996,9 +7103,9 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     center(left,hy_hint,width,floor(20*k),1,c_dim,"Double-click the gold line to add a point. Pull down to tame.");
   );
 
-  // Live MAX CUT readout on right edge of strip (updates live; strictly inside y=50..79, x=990..1112 at 1120x680!)
-  // Clear only the live numeric box so static "MAX CUT" never flickers and pixels stay inside real_host still mask
-  mc_y=strip_y+max(15,floor(16*k+.5));
+  // Live CUT readout at the right end of the second row (updates live; inside y=50..80, x=990..1112 at 1120x680)
+  // Clear only the live numeric box so the static "CUT" never flickers and pixels stay inside real_host still mask
+  mc_y=strip_y+floor(20*k+.5);
   box(badge_x,mc_y,badge_w,floor(19*k),c_ground);
   sprintf(#text,"%5.1f dB",held_cut>-.05?0:held_cut);
   gfx_setfont(5); gfx_measurestr(#text,tw,th);
@@ -7010,13 +7117,12 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   listen ? rstroke(left,top,width,height,rad_i,accent,.85);
 
   chrome ? (
-    // ---- HEADER (hh = 44*k) ----
-    // Static "MAX CUT" micro-label (top of right readout)
-    gfx_setfont(4); gfx_measurestr("MAX CUT",tw,th);
-    label(gfx_w-pad-tw,strip_y+floor(1*k),4,c_dim,"MAX CUT");
+    // ---- HEADER ----
+    // Static "CUT" micro-label (top of right readout)
+    label_r(gfx_w-pad,mc_y-h_small,4,c_dim,"CUT");
 
     // 5-bar clean logo mark
-    (brand || engine_x>logo_end) ? (
+    hdr_logo ? (
       j=0; loop(5,
         lh=floor((j==0?8:j==1?14:j==2?20:j==3?12:16)*k+.5);
         rbox(logo_x+floor(4*k)*j,floor((hh-lh)*.5),max(2,floor(2*k)),lh,1,j==3?c_gold:c_dim,1);
@@ -7025,19 +7131,32 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     );
     brand ? label(logo_end+floor(4*k),floor((hh-title_th)*.5),2,c_text,"Spectral Temper");
 
-    // Efficient | Live segmented switch (flat c_surf track + c_hover active pill)
-    rbox(engine_x,ty,engine_w,thh,rad_c,c_surf,1);
-    eng_split=floor(engine_w*.58);
-    slider152>=.5 ? rbox(engine_x+2,ty+2,eng_split-3,thh-4,rad_i,c_hover,1) :
-                    rbox(engine_x+eng_split+1,ty+2,engine_w-eng_split-3,thh-4,rad_i,c_hover,1);
-    center(engine_x,ty,eng_split,thh,narrow?4:(slider152>=.5?6:1),slider152>=.5?c_text:c_dim,"Efficient");
-    center(engine_x+eng_split,ty,engine_w-eng_split,thh,narrow?4:(slider152<.5?6:1),slider152<.5?c_text:c_dim,"Live");
+    // Efficient | Live, two equal halves, with the Filter type joined on the right
+    rbox(engine_x,ty,engine_w+ft_w,thh,rad_c,c_surf,1);
+    ft_hot=hit(ft_x,ty,ft_w,thh);
+    rbox(ft_x,ty,ft_w,thh,rad_c,ft_hot?c_hover:c_raised,1);
+    box(ft_x,ty,rad_c+1,thh,ft_hot?c_hover:c_raised);
+    box(ft_x,ty,1,thh,c_hair);
+    seg_in=max(2,floor(3*k+.5));
+    eng_split=floor((engine_w-2*seg_in)*.5);
+    rbox(engine_x+seg_in+(slider152>=.5?0:eng_split),ty+seg_in,eng_split,thh-2*seg_in,rad_i,c_hover,1);
+    center(engine_x+seg_in,ty,eng_split,thh,narrow?4:(slider152>=.5?6:1),slider152>=.5?c_text:c_dim,"Efficient");
+    center(engine_x+seg_in+eng_split,ty,eng_split,thh,narrow?4:(slider152<.5?6:1),slider152<.5?c_text:c_dim,"Live");
+    ft_cur_ui=ft_val();
+    #ft_lbl=ft_cur_ui==4?"Canopy":ft_cur_ui==6?"Heron":"Swallow";
+    ft_fnt=narrow?7:6; gfx_setfont(ft_fnt); gfx_measurestr(#ft_lbl,tw,th);
+    lx=ft_x+floor((ft_w-ft_lbl_w-tw-chv_w)*.5+.5);
+    ft_lbl_w ? label(lx,ty+floor((thh-h_small)*.5+.5),4,c_dim,"FILTER");
+    label(lx+ft_lbl_w,ty+floor((thh-th)*.5),ft_fnt,c_gold,#ft_lbl);
+    ico_chev(floor(lx+ft_lbl_w+tw+chv_w*.6),ty+floor(thh*.5),1,c_gold,1);
 
-    // View & Freeze right of Efficient|Live in header
+    // View menu and Freeze
     button(vt_x0,ty,vt_w0,thh,"",0,0);
-    center(vt_x0+floor(4*k),ty,vt_w0-floor(16*k),thh,narrow?4:1,c_text,"View");
-    ico_chev(vt_x0+vt_w0-floor(9*k),ty+floor(thh*.5),1,c_dim,1);
-    button(vt_x2,ty,vt_w2,thh,freeze?"Frozen":"Freeze",freeze,0);
+    center(vt_x0,ty,vt_w0-chv_w,thh,hdr_font,c_text,"View");
+    ico_chev(vt_x0+vt_w0-hp-floor(3*k),ty+floor(thh*.5),1,c_dim,1);
+    button(vt_x2,ty,vt_w2,thh,"",freeze,0);
+    freeze ? rstroke(vt_x2,ty,vt_w2,thh,rad_c,c_sound,.95);
+    ico_freeze(vt_x2+floor(vt_w2*.5),ty+floor(thh*.5),max(4,floor(5*k+.5)),freeze?c_sound:c_text,1);
 
     // Preset bar (< name [dot] >)
     pre_hot=hit(pre_x,ty,pre_w,thh);
@@ -7061,12 +7180,11 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     // A | B segmented pill + Copy to B/A
     rbox(ab_x,ty,ab_w,thh,rad_c,c_surf,1);
     ab_half=floor(ab_w*.5);
-    !bank_b ? rbox(ab_x+2,ty+2,ab_half-3,thh-4,rad_i,c_hover,1) :
-              rbox(ab_x+ab_half+1,ty+2,ab_w-ab_half-3,thh-4,rad_i,c_hover,1);
+    rbox(ab_x+(bank_b?ab_half:seg_in),ty+seg_in,ab_half-seg_in,thh-2*seg_in,rad_i,c_hover,1);
     center(ab_x,ty,ab_half,thh,!bank_b?6:1,!bank_b?c_text:c_dim,"A");
     center(ab_x+ab_half,ty,ab_w-ab_half,thh,bank_b?6:1,bank_b?c_text:c_dim,"B");
     rbox(copy_x,ty,copy_w,thh,rad_c,hit(copy_x,ty,copy_w,thh)?c_hover:c_surf,1);
-    center(copy_x,ty,copy_w,thh,4,hit(copy_x,ty,copy_w,thh)?c_text:c_dim,narrow?(bank_b?"-> A":"-> B"):(bank_b?"To A":"To B"));
+    center(copy_x,ty,copy_w,thh,hdr_font,hit(copy_x,ty,copy_w,thh)?c_text:c_dim,narrow?(bank_b?"-> A":"-> B"):(bank_b?"To A":"To B"));
 
     // Undo / Redo drawn vector arrows
     button(undo_x,ty,undo_w,thh,"",head==0?-1:0,0);
@@ -7077,18 +7195,15 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     // Delta & Bypass (with drawn power icon!)
     button(del_x,ty,del_w,thh,"Delta",slider153,2);
     button(byp_x,ty,byp_w,thh,"",lab_bypass,1);
-    ico_power(byp_x+floor(11*k),ty+floor(thh*.5),max(3.5,floor(4*k)),lab_bypass?c_gold:c_text,1);
-    center(byp_x+floor(21*k),ty,byp_w-floor(23*k),thh,narrow?4:1,lab_bypass?c_gold:c_text,"Bypass");
+    ico_power(byp_x+hp+floor(4*k),ty+floor(thh*.5),max(3.5,floor(4*k)),lab_bypass?c_gold:c_text,1);
+    center(byp_x+hp+floor(13*k),ty,byp_w-2*hp-floor(13*k),thh,hdr_font,lab_bypass?c_gold:c_text,"Bypass");
 
     // Advanced button with chevron + gold dot when non-default
     button(more_x_btn,ty,more_w_btn,thh,"",more,0);
-    more_changed>0 ? (
-      ink(c_gold,1); gfx_circle(more_x_btn+floor(10*k),ty+floor(thh*.5),max(2,floor(2.5*k)),1,1);
-      center(more_x_btn+floor(14*k),ty,more_w_btn-floor(28*k),thh,narrow?4:1,c_text,"Advanced");
-    ) : (
-      center(more_x_btn+floor(4*k),ty,more_w_btn-floor(20*k),thh,narrow?4:1,c_text,"Advanced");
-    );
-    ico_chev(more_x_btn+more_w_btn-floor(11*k),ty+floor(thh*.5),more?-1:1,c_dim,1);
+    more_changed>0 ? (ink(c_gold,1); gfx_circle(more_x_btn+hp+floor(2*k),ty+floor(thh*.5),max(2,floor(2.5*k)),1,1););
+    lx=more_changed>0 ? floor(9*k+.5) : 0;
+    center(more_x_btn+hp+lx,ty,more_w_btn-2*hp-chv_w-lx,thh,hdr_font,c_text,"Advanced");
+    ico_chev(more_x_btn+more_w_btn-hp-floor(3*k),ty+floor(thh*.5),more?-1:1,c_dim,1);
 
     // Always-visible quiet Updates header chip (morphs in place for active update states)
     upd_hot=hit(upd_x,ty,upd_w,thh);
@@ -7130,29 +7245,23 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     // ? Help button (pure Help)
     button(q_x,ty,q_w,thh,"?",guide,0);
 
-    // ---- FIXED TOP STRIP (strip_y..strip_y+strip_h) ----
-    strip_show_views ? (
-      ft_cur_ui=ft_val();
-      #ft_lbl = (narrow || sel_count>0) ? (
-        ft_cur_ui==4?"Canopy":ft_cur_ui==6?"Heron":"Swallow"
-      ) : (
-        ft_cur_ui==4?"Canopy":ft_cur_ui==6?"Heron":"Swallow"
-      );
-      button(ft_x,tools_y,ft_w,tool_h,"",0,0);
-      rstroke(ft_x,tools_y,ft_w,tool_h,rad_c,c_gold,.75);
-      center(ft_x+floor(4*k),tools_y,ft_w-floor(18*k),tool_h,narrow?4:1,c_gold,#ft_lbl);
-      ico_chev(ft_x+ft_w-floor(10*k),tools_y+floor(tool_h*.5),1,c_gold,1);
-      button(vt_x1,tools_y,vt_w1,tool_h,"",slider23,0);
-      center(vt_x1+floor(4*k),tools_y,vt_w1-floor(18*k),tool_h,narrow||slider23?4:1,slider23?c_gold:c_text,slider23?"Pts off":"Points");
-      ico_chev(vt_x1+vt_w1-floor(10*k),tools_y+floor(tool_h*.5),1,c_dim,1);
+    // ---- SECOND ROW (strip_y..strip_y+strip_h) ----
+    button(vt_x1,strip_y,vt_w1,strip_h,"",slider23,0);
+    slider23 ? (
+      center(vt_x1,line_mid-h_small,vt_w1,h_small,7,c_gold,"Pts");
+      center(vt_x1,line_mid,vt_w1,h_small,7,c_gold,"off");
+    ) : (
+      center(vt_x1,strip_y,vt_w1-chv_w,strip_h,hdr_font,c_text,"Pts");
+      ico_chev(vt_x1+vt_w1-floor(12*k),line_mid,1,c_dim,1);
     );
+    rbox(tray_x,tray_y,tray_w,tray_h,rad_c,c_surf,1);
 
     sel_count==0 ? (
       // Empty state: status / routing / clean color legend
-      lx=ft_end+floor(14*k);
+      lx=tray_x+floor(12*k);
       route=slider17 || slider16 || slider15!=100;
       route_w=route ? floor(104*k) : 0;
-      room=badge_x-lx-route_w-floor(8*k);
+      room=tray_x+tray_w-lx-route_w-floor(8*k);
       listen || notice>now ? (
         listen ? #badge=lab_bypass?"BYPASS":slider153?"DELTA":sprintf(#text,"LISTEN P%02d",solo_slot+1);
         stw=min(floor(196*k),max(64,room));
@@ -7164,131 +7273,147 @@ repaint || (!freeze && (playing || meter_fading)) ? (
         room>floor(360*k) ? lx=legend_item(lx,"Trigger line",c_gold);
         room>floor(460*k) ? legend_item(lx,carved?"Carved":"Being cut",c_cut);
       );
-      route && badge_x-route_w-floor(6*k)>lx ? (
+      route && tray_x+tray_w-route_w-floor(6*k)>lx ? (
         sprintf(#text,"%s%s%s",slider17==1?"ROOM ":slider17==2?"MATCH ":"",slider16?"M/S ":"",slider15!=100?"UNLINK":"");
-        center(badge_x-route_w-floor(4*k),tools_y,route_w,tool_h,4,c_gold,#text);
+        center(tray_x+tray_w-route_w-floor(4*k),tools_y,route_w,tool_h,4,c_gold,#text);
       );
     ) : (
-      // Selected point(s) 12-control top strip
-      rbox(tray_x,tray_y,tray_w,tray_h,rad_c,c_surf,1);
       // Gold badge (slot number or "N points" / "N pts")
       sel_count>1 ? (
-        rbox(tray_x+floor(4*k),tray_y+floor(9*k),bdg_w-floor(4*k),floor(22*k),rad_i,c_gold,1);
-        center(tray_x+floor(4*k),tray_y+floor(9*k),bdg_w-floor(4*k),floor(22*k),7,c_ground,#bdg_lbl);
+        rbox(tray_x+floor(4*k),line_mid-floor(11*k),bdg_w-floor(6*k),floor(22*k),rad_i,c_gold,1);
+        center(tray_x+floor(4*k),line_mid-floor(11*k),bdg_w-floor(6*k),floor(22*k),7,c_ground,#bdg_lbl);
       ) : (
-        ink(c_gold,1); gfx_circle(tray_x+floor(bdg_w*.5)+floor(2*k),tray_y+floor(tray_h*.5),max(8,floor(10*k)),1,1);
+        lx=max(9,floor(12*k+.5)); x=tray_x+floor((narrow?4:9)*k)+lx;
+        ink(c_gold,1); gfx_circle(x,line_mid,lx,1,1);
         sprintf(#text,"%d",selected+1);
-        center(tray_x+floor(2*k),tray_y,bdg_w,tray_h,7,c_ground,#text);
+        center(x-lx,line_mid-lx,2*lx+1,2*lx+1,narrow?7:6,c_ground,#text);
       );
-      // Parameter cells 0..6 (Freq, Thresh, Q, Listens to, Sharp slider, Depth slider, Max cut slider)
-      n_sel=24+4*selected;
-      ml_y=tray_y+floor(3*k); val_y=tray_y+floor(18*k); val_h=tray_h-floor(19*k);
-      j=0; loop(7,
-        sx=strip_x[j]; sw=strip_w[j];
-        j>0 ? (ink(c_hair,1); gfx_rect(sx,tray_y+floor(7*k),1,tray_h-floor(14*k)););
-        hot_c = strip_cell==j || (drag==1 && param==(j==0?n_sel+1:j==1?n_sel+2:j==2?n_sel+3:j==3?219+selected:j==4?300+selected:j==5?154+selected:350+selected));
-        hot_c ? rbox(sx+2,tray_y+2,sw-4,tray_h-4,rad_i,c_raised,1);
-        same_j=sel_same(j==6?10:j+1);
-        same_j ? (
-          pid_j = j==0?n_sel+1 : j==1?n_sel+2 : j==2?n_sel+3 : j==3?219+selected : j==4?300+selected : j==5?154+selected : 350+selected;
-          format_value(pid_j);
-        ) : (
-          (j>=4 && j<=6) && hot_c && drag==1 ? (
-            j==4 ? sprintf(#value,"~%.0f%%",(sel_avg(5)+100)*.5) :
-            j==5 ? sprintf(#value,"~%.0f%%",sel_avg(6)) : (
-              avg_mc=mc_from_t(sel_avg(10));
-              avg_mc>24.05 ? #value="~Off" : sprintf(#value,"~%.1f dB",avg_mc);
-            );
-          ) : #value="--";
-        );
-        vc = !same_j ? c_dim :
-             j==1 ? c_gold :
-             j==3 ? (pdetect(selected)<.005 ? c_dim : c_sound) :
-             j==4 ? (floor(100*psharp(selected)+.5)!=0 ? c_gold : c_text) :
-             j==5 ? (floor(slider(154+selected)+.5)!=100 ? c_gold : c_text) :
-             j==6 ? (pmaxcut(selected)<=24.05 ? c_gold : c_dim) : c_text;
-        j==4 && ds_kind(selected) ? (
-          ds_step_ui=ds_step(selected);
-          #ds_lbl=ds_step_ui==2?"EDGE  Steep":ds_step_ui?"EDGE  Medium":"EDGE  Off";
-          center(sx+2,ml_y,sw-4,floor(14*k),4,c_gold,#ds_lbl);
-          slider2>=28 ? #value="Trigger Off" : sprintf(#value,"Trig %.1f dBFS",slider2+slider(n_sel+2)-46);
-          center(sx+2,val_y,sw-4,val_h,4,c_gold,#value);
-        ) : j==4 || j==5 || j==6 ? (
-          // Matching horizontal sliders: SHARP (bipolar 50%), DEPTH (bipolar 100%), MAX CUT (unipolar Off left -> 24 dB right)
-          sl_pad=max(4,floor(7*k));
-          #sl_lbl = j==4 ? "SHARP" : j==5 ? "DEPTH" : "MAX CUT";
-          j==6 ? (
-            gfx_setfont(4); gfx_measurestr(#sl_lbl,sl_tw1,sl_th1); gfx_measurestr(#value,sl_tw2,sl_th2);
-            sl_tw1+sl_tw2+2*sl_pad+floor(4*k) > sw ? #sl_lbl="MAX";
+      n_sel=24+4*selected; is_ds=ds_kind(selected); is_shelf=pshape(selected);
+      // Cells 0..2: Freq, Thresh, Q (Slope): dial, name and value
+      j=0; loop(3,
+        sx=strip_x[j]; sw=strip_w[j]; pid_j=n_sel+1+j;
+        j>0 ? box(sx,chip_y,1,chip_h,c_hair);
+        hot_c=strip_cell==j || (drag==1 && param==pid_j);
+        same_j=sel_same(j+1);
+        same_j ? format_value(pid_j) : #value="--";
+        vc=!same_j ? c_dim : j==1 ? c_gold : c_text;
+        sl_norm=j==0 ? log(slider(pid_j)/20)/log(1000) : j==1 ? (slider(pid_j)+36)/72 : log(max(.3,slider(pid_j))/.3)/log(40/.3);
+        strip_dials ? dial(sx+cell_pad+floor(11*k),line_mid,same_j?sl_norm:-1,vc,j==1,hot_c);
+        tx=sx+cell_pad+dial_w;
+        #sub=j==0?"FREQ":j==1?"THRESH":is_ds?"SLOPE":"Q";
+        sub_c=hot_c?c_text:c_dim;
+        (j==1 && is_ds) || (j==2 && !is_ds) ? (
+          // Name and value share the upper line; the lower line is the trigger level or the Steepness
+          lx=floor(5*k+.5);
+          j==1 ? (
+            txw(4,#sub)+lx+txw(6,#value)>sw-dial_w-cell_pad ? #sub="THR";
+            txw(4,#sub)+lx+txw(6,#value)>sw-dial_w-cell_pad ? sprintf(#value,"%+.1f",slider(pid_j));
           );
-          gfx_setfont(4); gfx_measurestr(#sl_lbl,sl_tw1,sl_th1); gfx_measurestr(#value,sl_tw2,sl_th2);
-          sl_tw1+sl_tw2+2*sl_pad+2>sw ? (
-            sprintf(#sl_short,"%s %s",#sl_lbl,#value);
-            gfx_measurestr(#sl_short,sl_tw1,sl_th1);
-            sl_tw1>sw-4 ? sprintf(#sl_short,"%s %s",j==4?"SH":j==5?"DP":"MAX",#value);
-            center(sx,ml_y,sw,floor(14*k),4,vc,#sl_short);
+          label(tx,line_a+floor((h_value-h_small)*.7+.5),4,sub_c,#sub);
+          x=tx+ceil(txw(4,#sub))+lx;
+          label(x,line_a,6,vc,#value);
+          // A quiet blue dot: this point listens wider or narrower than it cuts (set in the point menu)
+          j==2 && pdetect(selected)>=.005 ? (ink(c_sound,1); gfx_circle(x+ceil(txw(6,#value))+floor(6*k),line_a+floor(h_value*.5),max(2,floor(2.5*k)),1,1););
+          j==1 ? (
+            slider2>=28 ? #value="Trigger off" : sprintf(#value,strip_dials?"Trig %.1f dBFS":"Trig %.1f",slider2+slider(n_sel+2)-46);
+            label(tx,line_c,4,c_dim,#value);
           ) : (
-          label(sx+sl_pad,ml_y,4,c_dim,#sl_lbl);
-          label_r(sx+sw-sl_pad,ml_y,4,vc,#value);
+            sl_db=slope_db(selected); hot_c=strip_cell==12 || (drag==1 && param==400+selected);
+            sel_same(11) ? sprintf(#value,sl_db<100?"%.1f":"%.0f",sl_db) : #value="--";
+            sprintf(#sl_db_label,strip_word?"Steep %s dB/oct":"%s dB/oct",#value);
+            hot_c ? rbox(strip_x[12],line_c-1,strip_w[12],h_small+2,3,c_raised,1);
+            sl_col=pslope(selected)>=6?c_gold:hot_c?c_text:c_dim;
+            label(tx,line_c,4,sl_col,#sl_db_label);
+            strip_dials ? ico_chev(floor(tx+txw(4,#sl_db_label)+8*k),line_c+floor(h_small*.5),1,hot_c?c_text:c_dim,1);
           );
-          sl_norm = j==4 ? bound(((same_j ? 100*psharp(selected) : sel_avg(5))+100)/200,0,1)
-                  : j==5 ? bound((same_j ? slider(154+selected) : sel_avg(6))/200,0,1)
-                  : bound(same_j ? mc_to_t(ds_kind(selected) && pmaxcut(selected)>24.05 ? 3 : pmaxcut(selected)) : sel_avg(10),0,1);
-          fader(sx+floor(8*k),tray_y+tray_h-floor(11*k),max(24,sw-floor(16*k)),sl_norm,j==6?0:.5,same_j?vc:c_dim,hot_c,j!=6);
         ) : (
-          // Stacked uppercase dim micro-label over bold tabular value
-          #sub = j==0?"FREQ" : j==1?"THRESH +/-" : j==2?(ds_kind(selected)?"SLOPE":"Q") : "LISTENS TO";
-          gfx_setfont(4); gfx_measurestr(#sub,tw,th);
-          tw>sw-4 ? (
-            #sub = j==1?"THRESH" : j==3?"LISTENS" : #sub;
-            gfx_measurestr(#sub,tw,th);
-            tw>sw-4 ? (#sub = j==1?"THR" : j==3?"BAND" : #sub;);
-          );
-          center(sx+2,ml_y,sw-4,floor(14*k),4,c_dim,#sub);
-          gfx_setfont(6); gfx_measurestr(#value,tw,th);
-          center(sx+2,val_y,sw-4,val_h,tw>sw-4?4:6,vc,#value);
+          label(tx,line_a,4,sub_c,#sub);
+          label(tx,line_b,6,vc,#value);
         );
         j+=1;
       );
-      !ds_kind(selected) ? (
-        sx=strip_x[12];sw=strip_w[12];hot_c=strip_cell==12 || (drag==1 && param==400+selected);
-        ink(c_hair,1); gfx_rect(sx,tray_y+floor(7*k),1,tray_h-floor(14*k));
-        hot_c ? rbox(sx+2,tray_y+2,sw-4,tray_h-4,rad_i,c_raised,1);
-        sl_db=slope_db(selected); vc=pslope(selected)>=6?c_gold:c_text;
-        sel_same(11) ? sprintf(#value,"%.1f",sl_db) : #value="--";
-        sprintf(#sl_db_label,"%s dB/oct",#value);
-        gfx_setfont(4);gfx_measurestr(#sl_db_label,sl_tw1,sl_th1);
-        sl_tw1>sw-4 ? sprintf(#sl_db_label,"%s dB/o",#value);
-        center(sx,ml_y,sw,floor(14*k),4,vc,#sl_db_label);
-        fader(sx+floor(8*k),tray_y+tray_h-floor(11*k),max(24,sw-floor(16*k)),bound((sl_db-6)/90,0,1),0,vc,hot_c,0);
+      // Cells 3..6: Edge (shelves only), Sharp, Depth, Max cut
+      sx=is_shelf ? strip_x[3] : is_ds ? strip_x[5] : strip_x[4];
+      box(sx,chip_y,1,chip_h,c_hair);
+      j=3; loop(4,
+        sx=strip_x[j]; sw=strip_w[j];
+        sw>0 ? (
+          pid_j=j==4?300+selected:j==5?154+selected:350+selected;
+          hot_c=strip_cell==j || (j==3 ? drag==10 : (drag==1 && param==pid_j));
+          same_j=j==3 || sel_same(j==6?10:j+1);
+          j==3 ? (
+            ds_step_ui=ds_step(selected);
+            #value=ds_step_ui==2?"100%":ds_step_ui?"50%":"Off";
+          ) : same_j ? format_value(pid_j) : (
+            hot_c && drag==1 ? (
+              j==4 ? sprintf(#value,"~%.0f%%",(sel_avg(5)+100)*.5) :
+              j==5 ? sprintf(#value,"~%.0f%%",sel_avg(6)) : (
+                avg_mc=mc_from_t(sel_avg(10));
+                avg_mc>24.05 ? #value="~Off" : sprintf(#value,"~%.1f dB",avg_mc);
+              );
+            ) : #value="--";
+          );
+          vc=!same_j ? c_dim :
+             j==3 ? (is_ds?c_gold:c_dis) :
+             j==4 ? (floor(100*psharp(selected)+.5)!=0 ? c_gold : c_text) :
+             j==5 ? (floor(slider(154+selected)+.5)!=100 ? c_gold : c_text) :
+             (pmaxcut(selected)<=24.05 ? c_gold : 0xC3CBD6);
+          sl_norm=j==3 ? ds_step_ui*.5 :
+                  j==4 ? bound(((same_j ? 100*psharp(selected) : sel_avg(5))+100)/200,0,1) :
+                  j==5 ? bound((same_j ? slider(154+selected) : sel_avg(6))/200,0,1) :
+                  bound(same_j ? mc_to_t(is_ds && pmaxcut(selected)>24.05 ? 3 : pmaxcut(selected)) : sel_avg(10),0,1);
+          #sl_lbl=j==3?"EDGE":j==4?"SHARP":j==5?"DEPTH":"MAX CUT";
+          sub_c=j==3 ? vc : hot_c ? c_text : c_dim;
+          strip_stack ? (
+            // Small window: name over value over a thin level line
+            txw(4,#sl_lbl)>sw-floor(8*k) ? #sl_lbl="MAX";
+            y=tray_y+max(1,floor((tray_h-2*h_small-floor(5*k))*.5));
+            center(sx,y,sw,h_small,4,sub_c,#sl_lbl);
+            center(sx,y+h_small,sw,h_small,txw(7,#value)>sw-4?4:7,vc,#value);
+            x=sx+sl_pad; lx=sw-2*sl_pad; y=y+2*h_small+1;
+            box(x,y,lx,2,c_hair);
+            j==6 || j==3 ? box(x,y,max(sl_norm>0?2:0,floor(lx*sl_norm+.5)),2,vc) :
+              box(x+floor(lx*min(.5,sl_norm)),y,max(2,floor(lx*abs(sl_norm-.5)+.5)),2,vc);
+          ) : (
+            y=tray_y+floor(19*k+.5)-floor(h_small*.5);
+            j==6 ? (
+              txw(4,#sl_lbl)+txw(7,#value)+2*sl_pad+floor(4*k)>sw && same_j && pmaxcut(selected)<=24.05 ? sprintf(#value,"%.1f",pmaxcut(selected));
+              txw(4,#sl_lbl)+txw(7,#value)+2*sl_pad+floor(4*k)>sw ? #sl_lbl="MAX";
+            );
+            label(sx+sl_pad,y,4,sub_c,#sl_lbl);
+            label_r(sx+sw-sl_pad,y,7,vc,#value);
+            j==3 ? (
+              tx=sx+sl_pad+ceil(txw(4,#sl_lbl)); lx=floor(sx+sw-sl_pad-txw(7,#value)-tx);
+              lx>=floor(26*k) ? (
+                x=min(floor(20*k+.5),lx-floor(8*k));
+                ico_edge(tx+floor((lx-x)*.5),y+floor(h_small*.5)-floor(4*k),x,floor(9*k+.5),ds_step_ui,is_shelf==2,vc);
+              );
+            );
+            fader(sx+sl_pad,tray_y+floor(32.5*k)-floor(max(3,3*k)*.5),sw-2*sl_pad,sl_norm,j==6||j==3?0:.5,same_j?vc:c_dim,hot_c && (j!=3 || is_ds),j==4||j==5);
+          );
+        );
+        j+=1;
       );
-      // Cell 7: SHAPE (unified compact 3-icon segmented chip)
+      // Cell 7: bell, low shelf, high shelf and the Dyn switch
       sx=strip_x[7]; sw=strip_w[7];
-      ink(c_hair,1); gfx_rect(sx,tray_y+floor(7*k),1,tray_h-floor(14*k));
-      center(sx+2,ml_y,sw-4,floor(14*k),4,c_dim,ds_kind(selected)?"DYNAMIC":"SHAPE");
-      sh_px=sx+2; sh_pw=max(3,sw-4); by_s=tray_y+floor(17*k); bh_s=tray_h-floor(20*k);
-      rbox(sh_px,by_s,sh_pw,bh_s,4,c_ground,1);
-      rstroke(sh_px,by_s,sh_pw,bh_s,4,c_hair,.70);
-      sh_s0=floor(sh_pw/3+.5); sh_s1=floor(sh_pw*2/3+.5);
+      box(sx-floor((narrow?3:6)*k),chip_y,1,chip_h,c_hair);
+      rbox(sx,chip_y,sw,chip_h,rad_i,c_ground,1);
       same_sh=sel_same(7); cur_sh=pshape(selected);
-      jj=0; loop(3,
-        sg_x = jj==0?sh_px : jj==1?sh_px+sh_s0 : sh_px+sh_s1;
-        sg_w = jj==0?sh_s0 : jj==1?(sh_s1-sh_s0) : (sh_pw-sh_s1);
-        is_on_s = same_sh && cur_sh==jj;
-        is_hot_s = strip_cell==7 && shape_seg==jj;
-        is_on_s ? rbox(sg_x+1,by_s+1,max(1,sg_w-2),max(1,bh_s-2),3,c_hover,1) :
-        is_hot_s ? rbox(sg_x+1,by_s+1,max(1,sg_w-2),max(1,bh_s-2),3,c_raised,1);
-        jj>0 && !(same_sh && (cur_sh==jj || cur_sh==jj-1)) ? (ink(c_hair,.55); gfx_rect(sg_x,by_s+3,1,max(1,bh_s-6)););
-        ico_shape(sg_x+floor(sg_w*.5),by_s+floor(bh_s*.5),jj,is_on_s?c_gold:is_hot_s?c_text:c_dim,1);
+      jj=0; loop(4,
+        sg_x=sx+2+jj*shape_w; sg_w=jj<3?shape_w:dyn_w;
+        dyn_ok=sel_count==1 && is_shelf;
+        is_on_s=jj<3 ? same_sh && cur_sh==jj : is_ds && sel_count==1;
+        is_hot_s=strip_cell==7 && shape_seg==jj && (jj<3 || dyn_ok);
+        is_on_s || is_hot_s ? rbox(sg_x,chip_y+2,sg_w,chip_h-4,3,is_on_s?c_hover:c_raised,1);
+        jj<3 ? ico_shape(sg_x+floor(sg_w*.5),line_mid,jj,is_on_s?c_gold:is_hot_s?c_text:c_dim,1) :
+          center(sg_x,chip_y,sg_w,chip_h,7,is_on_s?c_gold:!dyn_ok?c_dis:is_hot_s?c_text:c_dim,"Dyn");
+        jj==3 && dyn_flash>now ? rstroke(sg_x,chip_y+2,sg_w,chip_h-4,3,c_gold,1);
         jj+=1;
       );
-      // Cell 8: CH (compact unified 3-state segmented chip: St | M | S, 40/30/30 split)
+      // Cell 8: channel St | M | S, 40/30/30 split
       sx=strip_x[8]; sw=strip_w[8];
-      ink(c_hair,1); gfx_rect(sx,tray_y+floor(7*k),1,tray_h-floor(14*k));
-      center(sx+2,ml_y,sw-4,floor(14*k),4,c_dim,"CH");
       ch_px=sx+2; ch_pw=max(3,sw-4);
-      rbox(ch_px,by_s,ch_pw,bh_s,4,c_ground,1);
-      rstroke(ch_px,by_s,ch_pw,bh_s,4,c_hair,.70);
+      rbox(sx,chip_y,sw,chip_h,rad_i,c_ground,1);
       ch_s0=floor(ch_pw*.40+.5); ch_s1=floor(ch_pw*.70+.5);
       same_ch=sel_same(8); cur_ch=pchan(selected);
       jj=0; loop(3,
@@ -7296,37 +7421,31 @@ repaint || (!freeze && (playing || meter_fading)) ? (
         sg_w = jj==0?ch_s0 : jj==1?(ch_s1-ch_s0) : (ch_pw-ch_s1);
         is_on_c = same_ch && cur_ch==jj;
         is_hot_c = strip_cell==8 && chan_seg==jj;
-        is_on_c ? rbox(sg_x+1,by_s+1,max(1,sg_w-2),max(1,bh_s-2),3,c_hover,1) :
-        is_hot_c ? rbox(sg_x+1,by_s+1,max(1,sg_w-2),max(1,bh_s-2),3,c_raised,1);
-        jj>0 && !(same_ch && (cur_ch==jj || cur_ch==jj-1)) ? (ink(c_hair,.55); gfx_rect(sg_x,by_s+3,1,max(1,bh_s-6)););
+        is_on_c || is_hot_c ? rbox(sg_x,chip_y+2,sg_w,chip_h-4,3,is_on_c?c_hover:c_raised,1);
         cc_s = is_on_c ? (jj==1?c_sound:jj==2?c_side:c_text) : is_hot_c ? c_text : c_dim;
-        center(sg_x,by_s,sg_w,bh_s,4,cc_s,jj==0?"St":jj==1?"M":"S");
+        center(sg_x,chip_y,sg_w,chip_h,is_on_c?7:4,cc_s,jj==0?"St":jj==1?"M":"S");
         jj+=1;
       );
       // Cell 9: Listen button (filled mint = latched, pulsing mint outline = momentary)
-      act_y=tray_y+floor(6*k); act_h=tray_h-floor(12*k);
+      act_y=chip_y; act_h=chip_h;
       lst_dis=slider153||lab_bypass; lst_on=!lst_dis && solo_slot==selected;
       lst_lat=lst_on && !momentary; lst_mom=lst_on && momentary;
       lst_pulse=lst_mom ? (.55+.45*sin(now*9)) : 1;
       rbox(strip_x[9],act_y,strip_w[9],act_h,rad_i,lst_dis?c_surf:lst_lat?c_listen:lst_mom?0x1B3532:(strip_cell==9?c_hover:c_raised),1);
       lst_on ? rstroke(strip_x[9],act_y,strip_w[9],act_h,rad_i,c_listen,lst_mom?lst_pulse:.95);
-      strip_icon_listen ? (
-        ico_phones(strip_x[9]+floor(strip_w[9]*.5),act_y+floor(act_h*.5)+1,max(4,floor(4.5*k+.5)),lst_dis?c_dis:lst_lat?c_ground:lst_mom?c_listen:strip_cell==9?c_text:c_dim,lst_dis?.5:1);
-      ) : (
-        center(strip_x[9],act_y,strip_w[9],act_h,lst_on?6:1,lst_dis?c_dis:lst_lat?c_ground:lst_mom?c_listen:c_text,"Listen");
-      );
+      ico_phones(strip_x[9]+floor(strip_w[9]*.5),line_mid+1,max(4,floor(4.5*k+.5)),lst_dis?c_dis:lst_lat?c_ground:lst_mom?c_listen:c_text,lst_dis?.5:1);
       // Cell 10: Bypass power icon button
       is_pt_byp = slider(n_sel)==2;
       rbox(strip_x[10],act_y,strip_w[10],act_h,rad_i,is_pt_byp?0x3A311D:(strip_cell==10?c_hover:c_raised),1);
-      ico_power(strip_x[10]+floor(strip_w[10]*.5),act_y+floor(act_h*.5),max(4,floor(4.5*k)),is_pt_byp?c_gold:c_dim,1);
+      ico_power(strip_x[10]+floor(strip_w[10]*.5),act_y+floor(act_h*.5),max(4,floor(4.5*k)),is_pt_byp?c_gold:0xC3CBD6,1);
       // Cell 11: Delete X icon button
       rbox(strip_x[11],act_y,strip_w[11],act_h,rad_i,strip_cell==11?0x3D2124:c_raised,1);
-      ico_x(strip_x[11]+floor(strip_w[11]*.5),act_y+floor(act_h*.5),max(3,floor(4*k)),strip_cell==11?c_cut:c_dim,1);
+      ico_x(strip_x[11]+floor(strip_w[11]*.5),act_y+floor(act_h*.5),max(3,floor(4*k)),strip_cell==11?c_cut:0xC3CBD6,1);
 
       // Gold downward carets on bottom edge of top strip directly above selected point(s)
       j=0; loop(32,
         sel_arr[j] && present(j) ? (
-          cx_c=bound(floor(hx[j]+.5),left+floor(8*k),right-floor(8*k));
+          cx_c=bound(floor(hx[j]+.5),tray_x+floor(12*k),tray_x+tray_w-floor(12*k));
           cy_c=strip_y+strip_h;
           ink(c_ground,1);
           gfx_triangle(cx_c-floor(7*k),cy_c-2,cx_c+floor(7*k),cy_c-2,cx_c,cy_c+floor(6*k));

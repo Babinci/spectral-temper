@@ -25,6 +25,8 @@ int main() {
     ysfx_gfx_config_t gc{};
     gc.pixels=pixels.data();
     gc.pixel_width=1120; gc.pixel_height=680; gc.scale_factor=1;
+    static int menu_item=0; // what the next popup menu answers
+    gc.show_menu=[](void*,const char*,int32_t,int32_t)->int32_t { return menu_item; };
     ysfx_gfx_setup(p,&gc);
     auto move=[&](int x,int y,int button=0) {
         now_s+=.04;
@@ -109,13 +111,14 @@ int main() {
             ok=false;
         } else seen.insert(id);
     };
-    // Header controls (View & Freeze now sit right of Efficient|Live)
+    // Header controls: View, Freeze, Efficient|Live, Filter, preset
     expect(eng_x+int(eng_w*0.25), ty, 34);
     expect(eng_x+int(eng_w*0.80), ty, 34);
     expect(int(var("vt_x0")+var("vt_w0")/2), ty, 50);
     expect(int(var("vt_x2")+var("vt_w2")/2), ty, 42);
-    if (var("vt_x0")<eng_x+eng_w || var("vt_x2")<var("vt_x0")+var("vt_w0") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
-        std::cerr<<"Failure line "<<__LINE__<<" header View/Freeze overlap\n"; return 1;
+    expect(int(var("ft_x")+var("ft_w")/2), ty, 57);
+    if (var("vt_x0")+var("vt_w0")>var("vt_x2") || var("vt_x2")+var("vt_w2")>eng_x || eng_x+eng_w>var("ft_x") || var("ft_x")+var("ft_w")>=var("pre_x")) {
+        std::cerr<<"Failure line "<<__LINE__<<" header order or overlap\n"; return 1;
     }
     expect(int(var("pre_x")+var("pre_w")/2), ty, 45);
     expect(int(var("ab_x")+var("ab_w")/2), ty, 44);
@@ -155,24 +158,27 @@ int main() {
     click(px0, py0);
     const int slot=int(var("selected"));
     const int tcy=int(var("tray_y")+var("tray_h")/2);
-    int strip_ids[]={25,26,27,52,54,48,56,51,53,32,24,33,59}; // Freq, Thresh, Q, Listens, Sharp, Depth, Max cut, Shape, Ch, Listen, Bypass, Del, Steepness
-    for (int j=0;j<13;++j) {
-        expect(int(arr("strip_x",j)+arr("strip_w",j)/2), tcy, strip_ids[j]);
-    }
-    // Steepness divides the previous two slider slots into three. Keep their
-    // total footprint, Max cut and channel geometry, and verify all boundaries.
-    auto sliderLayout=[&](int originalWidth) {
-        double width=0;
-        for(int j:{4,5,12}) {
-            if(arr("strip_w",j)<std::floor(2*originalWidth/3.) ||
-               std::abs(arr("strip_w",j)-arr("strip_w",4))>2) return false;
-            width+=arr("strip_w",j);
+    // Freq, Thresh, Q, Edge, Sharp, Depth, Max cut, Shape, Ch, Listen, Bypass, Del, Steepness (the line under Q)
+    int strip_ids[]={25,26,27,58,54,48,56,51,53,32,24,33,59};
+    auto cellY=[&](int j){ return j==12 ? int((var("steep_y")+var("tray_y")+var("tray_h"))/2) : tcy; };
+    auto inspect=[&](std::set<int> hidden) {
+        for (int j=0;j<13;++j) {
+            if ((arr("strip_w",j)<=0)!=(hidden.count(j)>0)) {
+                std::cerr<<"Strip cell "<<j<<" width "<<arr("strip_w",j)<<"\n"; ok=false;
+            } else if (!hidden.count(j)) expect(int(arr("strip_x",j)+arr("strip_w",j)/2), cellY(j), strip_ids[j]);
         }
-        for(auto pair:{std::pair{4,5},std::pair{5,12},std::pair{12,6}})
-            if(arr("strip_x",pair.first)+arr("strip_w",pair.first)!=arr("strip_x",pair.second)) return false;
-        return width>=2*originalWidth && arr("strip_w",6)>=originalWidth;
     };
-    if (!sliderLayout(115) || arr("strip_w",8)>=74) {
+    inspect({3}); // a bell has no Edge
+    // The sliders share the room between Q and the shape buttons: equal, side by side, no gap.
+    auto sliderLayout=[&](std::vector<int> cells, int least) {
+        double x=arr("strip_x",2)+arr("strip_w",2);
+        for(int j:cells) {
+            if(arr("strip_w",j)<least || std::abs(arr("strip_w",j)-arr("strip_w",cells[0]))>1 || std::abs(arr("strip_x",j)-x)>1) return false;
+            x=arr("strip_x",j)+arr("strip_w",j);
+        }
+        return x<=arr("strip_x",7) && arr("strip_x",7)-x<=8;
+    };
+    if (!sliderLayout({4,5,6},110) || arr("strip_w",8)>=74) {
         std::cerr<<"Failure line "<<__LINE__<<" strip layout sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
     }
     {
@@ -245,13 +251,52 @@ int main() {
     }
 
     // 3-way Shape switch in top strip sets Bell(0), Low shelf(1), High shelf(2) directly
-    const int sh_x=int(arr("strip_x",7)), sh_w=int(arr("strip_w",7));
+    // The fourth button is Dyn.
+    auto shapeX=[&](int s){ return int(arr("strip_x",7)+2+(s<3 ? var("shape_w")*(s+.5) : 3*var("shape_w")+var("dyn_w")/2)); };
     for (int s=1; s<=3; ++s) {
         int want=s%3;
-        click(sh_x + int(sh_w*(2*want+1)/6), tcy);
+        click(shapeX(want), tcy);
         if (int(std::round(ysfx_slider_get_value(p,186+slot)))%3 != want) {
             std::cerr<<"Failure line "<<__LINE__<<" shape "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1;
         }
+        inspect(want ? std::set<int>{} : std::set<int>{3}); // Edge comes with a shelf; Sharp and Steepness stay
+        if (want && !sliderLayout({3,4,5,6},84)) { std::cerr<<"Failure line "<<__LINE__<<" shelf slider layout\n"; return 1; }
+    }
+    // Edge on a plain shelf changes nothing. Dyn makes the shelf dynamic; then Edge steps, drags, wheels and undoes.
+    {
+        auto step=[&](){ const double v=ysfx_slider_get_value(p,186+slot),a=std::abs(v-std::round(v)); return a<.4595||a>.4625?-1:int(std::lround((a-.46)*1000)); };
+        auto all=[&](){ std::vector<double> v; for(int i=0;i<251;++i) v.push_back(ysfx_slider_get_value(p,i)); return v; };
+        const int undo=int(var("undo_x")+var("undo_w")/2);
+        for (int kind : {1,2}) {
+            click(shapeX(kind), tcy);
+            const auto plain=all();
+            const int rev=int(var("edit_revision"));
+            int ex=int(arr("strip_x",3)), ew=int(arr("strip_w",3));
+            click(ex+ew/2, tcy);
+            move(ex+10,tcy+10,1); move(ex+ew-6,tcy+10,1); move(ex+ew-6,tcy+10,0);
+            if (all()!=plain || int(var("edit_revision"))!=rev) { std::cerr<<"Failure line "<<__LINE__<<" Edge changed a plain shelf\n"; return 1; }
+            click(shapeX(3), tcy);
+            if (step()!=0 || int(std::round(std::abs(ysfx_slider_get_value(p,186+slot))))%3!=kind) { std::cerr<<"Failure line "<<__LINE__<<" Dyn on "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1; }
+            inspect({4,12}); // a Dynamic Shelf has no Sharp and no Steepness
+            ex=int(arr("strip_x",3)); ew=int(arr("strip_w",3));
+            const int label=tcy-10, track=tcy+9;
+            for (int want : {1,2,0}) { click(ex+ew/2,label); if (step()!=want) { std::cerr<<"Failure line "<<__LINE__<<" Edge click "<<step()<<"\n"; return 1; } }
+            move(ex+10,track,1); move(ex+ew/2,track,1); if (step()!=1) { std::cerr<<"Failure line "<<__LINE__<<" Edge drag "<<step()<<"\n"; return 1; }
+            move(ex+ew-6,track,1); move(ex+ew-6,track,0);
+            if (step()!=2) { std::cerr<<"Failure line "<<__LINE__<<" Edge drag end "<<step()<<"\n"; return 1; }
+            click(undo,ty); if (step()!=0) { std::cerr<<"Failure line "<<__LINE__<<" Edge drag undo "<<step()<<"\n"; return 1; }
+            move(ex+ew/2,tcy);
+            for (int want : {1,2,2}) { now_s+=.4; ysfx_gfx_update_mouse(p,0,ex+ew/2,tcy,0,1.0,0); ysfx_gfx_run(p); if (step()!=want) { std::cerr<<"Failure line "<<__LINE__<<" Edge wheel "<<step()<<"\n"; return 1; } }
+            now_s+=.55; ysfx_gfx_update_mouse(p,ysfx_mod_alt,ex+ew/2,tcy,1,0,0); ysfx_gfx_run(p); ysfx_gfx_update_mouse(p,ysfx_mod_alt,ex+ew/2,tcy,0,0,0); ysfx_gfx_run(p);
+            if (step()!=0) { std::cerr<<"Failure line "<<__LINE__<<" Edge reset "<<step()<<"\n"; return 1; }
+            click(shapeX(3), tcy); // Dyn again: back to the plain shelf
+            if (step()!=-1 || int(std::round(ysfx_slider_get_value(p,186+slot)))%3!=kind) { std::cerr<<"Failure line "<<__LINE__<<" Dyn off "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1; }
+        }
+        click(shapeX(0), tcy);
+        const auto bell=all();
+        click(shapeX(3), tcy);
+        if (all()!=bell) { std::cerr<<"Failure line "<<__LINE__<<" Dyn changed a bell\n"; return 1; }
+        std::cout<<"Edge and Dyn on low and high shelves OK\n";
     }
     // 3-way Channel switch in top strip sets Stereo(0), Mid(1), Side(2) directly
     const int ch_x=int(arr("strip_x",8)), ch_w=int(arr("strip_w",8));
@@ -302,7 +347,7 @@ int main() {
 
         // Shape switch preserves Sharpness
         move(5,5); move(6,5);
-        click(sh_x + int(sh_w*3/6), tcy); // Low shelf (1)
+        click(shapeX(1), tcy); // Low shelf (1)
         if (sharp()!=-50 || std::round(ysfx_slider_get_value(p,sc))!=1) {std::cerr<<"Failure line "<<__LINE__<<" shape kept "<<sharp()<<"\n"; return 1;}
 
         // Undo / Redo / A|B preserve Sharpness
@@ -500,7 +545,7 @@ int main() {
     for (int st=0; st<=5; ++st) {
         *ysfx_find_var(p,"native_update_state")=st;
         move(5,5); move(6,5);
-        if (var("upd_vis")!=1 || var("upd_w")<50 || var("more_x_btn")+var("more_w_btn")>=var("upd_x") || var("upd_x")+var("upd_w")>=var("q_x") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
+        if (var("upd_vis")!=1 || var("upd_w")<24 || var("more_x_btn")+var("more_w_btn")>=var("upd_x") || var("upd_x")+var("upd_w")>=var("q_x") || var("vt_x2")+var("vt_w2")>var("engine_x") || var("ft_x")+var("ft_w")>=var("pre_x") || var("engine_w")<80) {
             std::cerr<<"Failure line "<<__LINE__<<" header Updates chip layout st="<<st<<"\n"; return 1;
         }
         if (st!=2 && var("brand")!=1) {
@@ -793,8 +838,7 @@ int main() {
         }
 
         // 10. Shape and Channel set all 3, and dragging one selected point moves all 3 in freq/thresh
-        const int sh_cx_l=int(arr("strip_x",7)+arr("strip_w",7)*0.5); // Low shelf
-        click(sh_cx_l, tcy);
+        click(shapeX(1), tcy); // Low shelf
         const int ch_cx_m=int(arr("strip_x",8)+arr("strip_w",8)*0.55); // Mid
         click(ch_cx_m, tcy);
         for (int i=0;i<3;++i) {
@@ -842,7 +886,8 @@ int main() {
         gc.pixels=small_px.data(); gc.pixel_width=720; gc.pixel_height=440;
         ysfx_gfx_setup(p,&gc);
         move(5,5); move(6,5);
-        if (!sliderLayout(80) || arr("strip_w",8)<44 || var("strip_icon_listen")!=1) {
+        // The buttons keep a size a finger-steady click can hit, and Pts stays in reach.
+        if (!sliderLayout({4,5,6},44) || arr("strip_w",8)<44 || arr("strip_w",9)<20 || var("shape_w")<18 || var("vt_w1")<20) {
             std::cerr<<"Failure line "<<__LINE__<<" 720x440 strip cramped sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
         }
         gc.pixels=pixels.data(); gc.pixel_width=1120; gc.pixel_height=680;
@@ -959,7 +1004,7 @@ int main() {
             std::cerr<<"Failure line "<<__LINE__<<" click-type Output -3.5 dB\n"; return 1;
         }
 
-        // 2. All 7 numeric cells in the per-point top strip: FREQ, THRESH, Q, LISTENS TO, SHARP, DEPTH, MAX CUT
+        // 2. All numeric cells in the per-point top strip: FREQ, THRESH, Q, Steepness, SHARP, DEPTH, MAX CUT
         if (!click_type(strip_cx(0), tcy, "3k") || std::abs(ysfx_slider_get_value(p,24+4*ps)-3000.0)>1e-2) {
             std::cerr<<"Failure line "<<__LINE__<<" strip FREQ 3k: "<<ysfx_slider_get_value(p,24+4*ps)<<"\n"; return 1;
         }
@@ -975,11 +1020,37 @@ int main() {
         if (!click_type(strip_cx(2), tcy, "4.5") || std::abs(ysfx_slider_get_value(p,26+4*ps)-4.5)>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" strip Q 4.5: "<<ysfx_slider_get_value(p,26+4*ps)<<"\n"; return 1;
         }
-        if (!click_type(strip_cx(3), tcy, "2.5 oct") || std::abs(ysfx_slider_get_value(p,218+ps)-2.5)>1e-3) {
-            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO 2.5 oct: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        // Listens to lives in the point's right-click menu: entries 20-24.
+        {
+            const int px=int(arr("hx",ps)), py=int(arr("hy",ps));
+            auto listens=[&](int item){
+                menu_item=item; now_s+=.55; move(px,py); move(px,py,ysfx_button_right); move(px,py,0); menu_item=0;
+                return double(ysfx_slider_get_value(p,218+ps));
+            };
+            for (auto [item,oct] : {std::pair{22,1.0},{23,2.0},{24,3.0},{21,0.0}})
+                if (std::abs(listens(item)-oct)>1e-3) { std::cerr<<"Failure line "<<__LINE__<<" Listens to menu "<<item<<": "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1; }
+            for (auto [text,oct] : {std::pair{"2.5 oct",2.5},{"off",0.0}}) {
+                listens(20);
+                if (int(var("entry"))!=219+ps) { std::cerr<<"Failure line "<<__LINE__<<" Listens to typing did not open: "<<var("entry")<<"\n"; return 1; }
+                type_str(text,13);
+                if (std::abs(ysfx_slider_get_value(p,218+ps)-oct)>1e-3) { std::cerr<<"Failure line "<<__LINE__<<" Listens to typed "<<text<<": "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1; }
+            }
         }
-        if (!click_type(strip_cx(3), tcy, "off") || std::abs(ysfx_slider_get_value(p,218+ps))>1e-3) {
-            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO off: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        // The arrow and a right-click on Steepness open its list.
+        {
+            const double before=ysfx_slider_get_value(p,186+ps);
+            const int sx=strip_cx(12), sy=cellY(12);
+            const std::pair<int,double> list[]={{4,6},{5,12},{6,24},{7,48},{8,96}};
+            for (auto [item,slope] : list) {
+                menu_item=item; now_s+=.55; move(sx,sy); move(sx,sy,ysfx_button_right); move(sx,sy,0); menu_item=0;
+                const double v=ysfx_slider_get_value(p,186+ps), a=std::abs(v-std::round(v));
+                const double read=(int(std::lround((a-.422)*1e6))%181)*.5+6;
+                if (a<.42 || std::abs(read-slope)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" Steepness list "<<item<<" stored "<<v<<" reads "<<read<<"\n"; return 1; }
+            }
+            menu_item=7; click(int(arr("strip_x",12)+arr("strip_w",12)-5), sy); menu_item=0;
+            const double v=ysfx_slider_get_value(p,186+ps), a=std::abs(v-std::round(v));
+            if (std::abs((int(std::lround((a-.422)*1e6))%181)*.5+6-48)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" Steepness arrow "<<v<<"\n"; return 1; }
+            ysfx_slider_set_value(p,186+ps,before); move(5,5);
         }
         if (!click_type(strip_cx(4), tcy, "51%")) {
             std::cerr<<"Failure line "<<__LINE__<<" strip SHARP 51% open failed\n"; return 1;
@@ -996,7 +1067,7 @@ int main() {
         const double base=std::round(ysfx_slider_get_value(p,186+ps));
         for(auto v:{std::pair{"48.5",85},std::pair{"49",86},std::pair{"100",180},std::pair{"3",0}}) {
             const double tag=.422+1e-6*(181*102+v.second);
-            if(!click_type(strip_cx(12), tcy, v.first) ||
+            if(!click_type(strip_cx(12), cellY(12), v.first) ||
                std::abs(ysfx_slider_get_value(p,186+ps)-(base+(base==8?-tag:tag)))>5e-7) {
                 std::cerr<<"Steepness edit failed "<<v.first<<"\n"; return 1;
             }

@@ -18,7 +18,10 @@ point Sharpness and steep slope | open set:24,1 set:25,3000 set:26,-18 set:187,1
 depth zero zone tail parity | open double:508,267,4 wheel:648,73,-1,0
 smallest window multi-select strip | size:720,440 open run:100 drag:80,120,620,320,0 run:100
 default window multi-select strip | open run:100 drag:100,120,980,450,0 run:100
-menu closes open help card | open run:100 click:1098,22,0,0 run:100 move:200,22 run:100 click:318,22,0,0 run:100
+menu closes open help card | open run:100 click:1098,22,0,0 run:100 move:360,22 run:100 click:188,22,0,0 run:100
+Edge and Dyn on a low shelf | open run:100 click:384,236,0,0 run:100 click:818,65,0,0 run:100 click:470,58,0,0 run:100 click:866,65,0,0 run:100 click:470,58,0,0 run:100 drag:430,73,494,73,0 run:100 click:866,65,0,0 run:100
+Steepness list | open run:100 click:384,236,0,0 run:100 right:350,75,6 run:100
+Dynamic shelf at the smallest window | size:720,440 open run:100 set:35,1 set:36,120 set:37,-6 set:190,1.462 run:100
 clipped point chevron inside plot | size:760,500 open set:29,1046 set:30,11.42 run:100
 headphones drag sweeps freq momentarily | open run:100 click:384,236,0,0 run:100 drag:384,260,485,260,0 run:100
 point max cut strip at smallest window | size:720,440 open run:100 click:248,225,0,0 run:100

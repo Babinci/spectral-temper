@@ -518,7 +518,9 @@ class Gate:
         self.editors()
 
         # Select P01 on the graph and drag its top-strip MAX CUT slider (cell 6 of a bell: x=655..774, fader x=663..766 w=103 px, y=65)
-        # right by 25 px from Off (t = 25/103 = 0.243 -> ~3.0 dB identically across JSFX, VST3, CLAP).
+        # right by 25 px from Off (t = 25/103 = 0.243 -> ~3.0 dB).
+        # REAPER's script window measures text a little wider, so its slider is a few pixels shorter and the drag ends
+        # near, not on, the same value. Then type 3 dB, so all three formats can be compared exactly.
         px = round(47 + 1011 * np.log(3100.0 / 20.0) / np.log(1000.0))
         py = round(92 + 10 + (483 - 20) * (32.0 - (-24.0)) / 62.0)
         mc_x, mc_y = 664, 65
@@ -541,6 +543,28 @@ class Gate:
                 time.sleep(0.04)
             self.r.xdo("mouseup", 1)
             time.sleep(0.25)
+        dragged_mc = self.lua("return {25*reaper.TrackFX_GetParamNormalized(track(2),0,250), 25*reaper.TrackFX_GetParamNormalized(track(3),0,250)}")
+        dragged = self.render(48000)
+        drag_red = {f: band_db(dragged[f], dragged["raw"]) for f in FORMATS}
+        self.editors()
+        for k in (1, 2, 0):
+            wid = self.ids[k]
+            if k == 0:
+                self.r.xdo("windowfocus", wid)  # no window manager here to give REAPER's script window the keyboard
+                time.sleep(0.08)
+            g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+            ox, oy = int(g["X"]), int(g["Y"]) + int(g["HEIGHT"]) - H
+            for x, y in ((px, py), (mc_x + 50, mc_y)):
+                self.r.xdo("mousemove", ox + x, oy + y)
+                time.sleep(0.12)
+                self.r.xdo("mousedown", 1)
+                time.sleep(0.08)
+                self.r.xdo("mouseup", 1)
+                time.sleep(0.6)
+            self.r.xdo("type", "--delay", "25", "--", "3")
+            time.sleep(0.12)
+            self.r.xdo("key", "Return")
+            time.sleep(0.25)
         self.r.xdo("mousemove", 2500, 1450)
         time.sleep(0.25)
         native_mc = self.lua("return {25*reaper.TrackFX_GetParamNormalized(track(2),0,250), 25*reaper.TrackFX_GetParamNormalized(track(3),0,250)}")
@@ -559,13 +583,15 @@ class Gate:
         reopened = self.render(48000)
         persist_nulls = [db(np.abs(reopened[f] - capped[f]).max()) for f in FORMATS]
         ok = (max(uncap_nulls) < -110 and max(cap_nulls) < -110 and max(persist_nulls) < -110
-              and all(2.5 <= v <= 3.3 for v in native_mc + after_restart_mc)
+              and all(2.5 <= v <= 3.3 for v in dragged_mc)
+              and all(abs(v - 3) < .01 for v in native_mc + after_restart_mc)
+              and all(-3.3 <= drag_red[f] <= -1.0 for f in FORMATS)
               and all(uncap_red[f] < -5.5 for f in FORMATS)
               and all(-3.3 <= cap_red[f] <= -1.0 for f in FORMATS)
               and all(cap_red[f] > uncap_red[f] + 2.5 for f in FORMATS))
         check("per-point Max cut audio cap and persistence", ok,
               f"uncapped={[round(float(uncap_red[f]),1) for f in FORMATS]} dB, capped={[round(float(cap_red[f]),1) for f in FORMATS]} dB, "
-              f"nulls={round(float(max(cap_nulls)))} dBFS, persist={round(float(max(persist_nulls)))} dBFS, sfs251={np.round(after_restart_mc,2).tolist()}")
+              f"dragged={np.round(dragged_mc,2).tolist()}, nulls={round(float(max(cap_nulls)))} dBFS, persist={round(float(max(persist_nulls)))} dBFS, sfs251={np.round(after_restart_mc,2).tolist()}")
         self.reopen()
 
     def click_to_type(self):

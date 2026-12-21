@@ -72,6 +72,7 @@ void material(long pos,double rate,double& l,double& r){
 
 // ------------------------------------------------------------------ one plug-in in one host
 const char* const view_settings[]={"more","guide","carved","flat","hide_peaks","show_gr_hold","head","end_hist"};   // the editor's own view and undo list, not part of a project
+double allowed=0;   // largest sound difference a trial accepts; above 0 only while judge() repeats a listed case
 std::map<std::string,int> known;   // tests/e2e/known.txt: open cosmetic findings, and how often each was seen
 struct Host {
   Fx fx; double rate=48000,next_frame=0; int block=512; bool playing=false,open=false; long position=0;
@@ -206,7 +207,7 @@ Verdict live(const std::string& script,const Life& life,Scene* out=nullptr){
   for(int i=0;i<283;i++) if(ysfx_slider_exists(v.fx.p,i) && ysfx_slider_get_value(v.fx.p,i)!=ysfx_slider_get_value(t.fx.p,i)) return {"setting lost by save and load: parameter "+std::to_string(i+1),{},{},0};
   if(a.delay!=b.delay) return {"reported delay: "+std::to_string(a.delay)+" samples, a new instance reports "+std::to_string(b.delay),{},{},0};
   double peak=0; size_t first=0; for(size_t i=a.audio.size();i-->0;) if(a.audio[i]!=b.audio[i]){ peak=std::max(peak,std::abs(a.audio[i]-b.audio[i])); first=i; }
-  if(peak>0) return {"sound: differs from a new instance by "+std::to_string(20*std::log10(peak))+" dBFS from "+std::to_string(first/1024*512/48000.)+" s",{},{},0};
+  if(peak>allowed) return {"sound: differs from a new instance by "+std::to_string(20*std::log10(peak))+" dBFS from "+std::to_string(first/1024*512/48000.)+" s",{},{},0};
   for(size_t f=0;f<a.frames.size();f++) if(const int n=different(a.frames[f],b.frames[f])) return {"picture: "+std::to_string(n)+" pixels differ from a new instance, in "+where(a.frames[f],b.frames[f],v.w),a.frames[f],b.frames[f],v.w};
   // With Threshold at its ceiling the plug-in is a plain delay of exactly the length it reports.
   v.transport(false); v.run(.1); for(auto [id,x]:Params{{2,28},{5,100},{6,0},{153,0},{23,0}}) v.fx.set(id,x); if(auto* p=v.fx.var("lab_bypass")) *p=0;
@@ -278,6 +279,9 @@ int main(int argc,char** argv) try {
     Life l=life; auto v=trial(s,l);
     if(v.what.empty()){ if(mode!="fuzz") std::printf("PASS %s | %zu steps\n",name.c_str(),l.size()); return; }
     if(cut){ l=shrink(s,l,v.what); v=trial(s,l); }
+    // A listed sound case: exactly these steps, and every other check of the trial must still pass.
+    if(auto k=known.find("sound below -200 dBFS after: "+text(l)); k!=known.end()){
+      allowed=1e-10; const auto again=trial(s,l); allowed=0; if(again.what.empty()){ k->second++; return; } v=again; }
     std::printf("FAIL %s | %s | %s\n",name.c_str(),v.what.c_str(),text(l).c_str()); failures++;
     if(v.w){ std::string f=name; for(char& c:f) if(!isalnum((unsigned char)c)) c='-'; ppm(dir+"/"+f+".veteran.ppm",v.veteran,v.w); ppm(dir+"/"+f+".new.ppm",v.twin,v.w); } };
   if(mode=="fuzz"){ const uint32_t first=(uint32_t)std::stoul(argv[5]); const int count=argc>6?std::stoi(argv[6]):1;

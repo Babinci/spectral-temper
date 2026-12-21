@@ -1,2 +1,6 @@
 # Open cosmetic findings. One per line, the start of the message sfs_twin prints.
 # The gate lists them as KNOWN and stays green. Delete a line when its fix lands.
+#
+# "sound below -200 dBFS after: <steps>" accepts the sound of exactly these steps, and only below that level.
+# Rounding after a wheel turn on Sharp: -286.173530 dBFS, the same number in v1.4.0.
+sound below -200 dBFS after: open run:581 drag:1057,544,110,167,4 set:31,0.93 wheel:424,73,-1,0

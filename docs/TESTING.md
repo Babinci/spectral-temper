@@ -80,7 +80,7 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 
 - **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
 - **The look changes on purpose.** Do nothing. No pictures are stored.
-- **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible.
+- **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible. A rounding difference in the sound can be listed too, for one exact list of steps and only below -200 dBFS.
 
 ## Releasing a version
 

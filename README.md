@@ -24,7 +24,7 @@ ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/mai
 
 ## How far does a point reach?
 
-Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** between Depth and Max cut to set **Steepness**. A gentle fall blends the move into nearby notes. A steep fall keeps more of those notes untouched. Double-click to return to the original Q-linked slope. [How to read the number](docs/STEEPNESS.md)
+Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q to set **Steepness**, or pick a value from its small arrow. A gentle fall blends the move into nearby notes. A steep fall keeps more of those notes untouched. Double-click to return to the original Q-linked slope. [How to read the number](docs/STEEPNESS.md)
 
 ## Find the sound you want to take out
 
@@ -49,7 +49,7 @@ Right-click the graph and choose **Dynamic high shelf**. Try it where the cymbal
 
 The whole high end moves by one amount, then comes back together. **Dynamic low shelf** does the same for the bottom end. A regular **High shelf** or **Low shelf** lets individual peaks in the range react separately. You can use both approaches in one instance.
 
-**Want a little more out of the very bottom or top?** Click **Edge** on a Dynamic Shelf. With an 80 Hz low shelf, you can pull down more rumble at 20 Hz and keep almost the same weight at 50 Hz. The extra cut goes away with the shelf. [See the curves and settings](docs/EDGE.md).
+**Want a little more out of the very bottom or top?** Select a low or high shelf, click **Dyn**, then raise **Edge**. With an 80 Hz low shelf, you can pull down more rumble at 20 Hz and keep almost the same weight at 50 Hz. The extra cut goes away with the shelf. [See the curves and settings](docs/EDGE.md).
 
 ## Sound quality
 

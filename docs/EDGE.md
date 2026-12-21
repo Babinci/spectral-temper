@@ -1,6 +1,6 @@
 # Edge on a Dynamic Shelf
 
-If a vocal brings up a little rumble with each loud word, try a **Dynamic low shelf** around **80 Hz**. Start with **3 dB Max cut**. Pull the point down until the shelf moves on those words. Click **Edge** above the trigger level to go from **Off** to **Medium**. Listen for a cleaner bottom end with the same weight in the voice. If the bass loses its fundamentals, go back to Off.
+If a vocal brings up a little rumble with each loud word, try a **Dynamic low shelf** around **80 Hz**. Start with **3 dB Max cut**. Pull the point down until the shelf moves on those words. Raise **Edge** to go from **Off** to **Medium**. Listen for a cleaner bottom end with the same weight in the voice. If the bass loses its fundamentals, go back to Off.
 
 ![Dynamic low shelf with the gold curve falling toward 20 Hz](../screenshots/edge-low.png)
 

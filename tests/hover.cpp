@@ -347,7 +347,7 @@ int main() {
         const double half3=std::max(14.0,w*std::asinh(.5/4)/std::log(1000.));
         const int gx3=int(hx+half3+3);
         move(gx3,gy); move(gx3,gy,1); move(gx3,gy-30,1); move(gx3,gy-60,1); move(gx3,gy-60);
-        auto sharp=[&](){ const double v=ysfx_slider_get_value(p,sc),a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
+        auto sharp=[&](){ const double v=ysfx_slider_get_value(p,sc),a=std::abs(v-std::round(v)); return a<.01?0.0:a>.4219?double(int(std::lround((a-.422)*1e6))/181-100):double((int(std::lround((a-.02)/.001))%201)-100); };
         if (sharp()!=50 || ysfx_slider_get_value(p,q)!=4 || std::round(ysfx_slider_get_value(p,sc))!=shape0)
             {std::cerr<<"Failure line "<<__LINE__<<" sharp "<<sharp()<<" Q "<<ysfx_slider_get_value(p,q)<<"\n"; return 1;}
         move(5,5); move(6,5); move(gx3,gy); move(gx3,gy,1); move(gx3,gy+60,1); move(gx3,gy+120,1); move(gx3,gy+120);
@@ -647,7 +647,7 @@ int main() {
         move(spx, tcy); move(spx, tcy, 1); move(spx+40, tcy, 1); move(spx+40, tcy, 0);
         dblclick(spx, tcy, 1);
         const double sv=ysfx_slider_get_value(p,186+slot), sa=std::abs(sv-std::round(sv));
-        if (sa>=.01) {
+        if (sa>=.01 && (sa<.4219 || int(std::lround((sa-.422)*1e6))/181!=100)) {
             std::cerr<<"Failure line "<<__LINE__<<" dblclick strip sharp "<<sa<<"\n"; return 1;
         }
         // 5. Ctrl-click on Depth card resets 90 -> 50
@@ -768,6 +768,16 @@ int main() {
 
         auto sharp_of=[&](int i){ const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
         const int undo_cx=int(var("undo_x")+var("undo_w")/2);
+
+        // Three bells become shelves together: each starts at 12 dB/oct with its own Sharp, and goes back as it was
+        for (int sh : {1,0}) {
+            click(shapeX(sh),tcy);
+            for (int i=0;i<3;++i) {
+                const double v=ysfx_slider_get_value(p,186+i), w=sh ? 1.422+1e-6*(181*(70+30*i)+12) : i==0 ? .09 : i==1 ? 0 : .15;
+                if (std::abs(v-w)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" three points to shape "<<sh<<": "<<i<<" "<<v<<" not "<<w<<"\n"; return 1; }
+            }
+        }
+        click(undo_cx, ty); click(undo_cx, ty); move(5,5);
 
         // The points differ, so Steepness reads "--" and its arrow moves left with the text: a click on it opens the list
         menu_item=7; click(int(var("steep_drop_x")+7*var("k")), cellY(12)); menu_item=0;
@@ -1052,6 +1062,41 @@ int main() {
                 type_str(text,13);
                 if (std::abs(ysfx_slider_get_value(p,218+ps)-oct)>1e-3) { std::cerr<<"Failure line "<<__LINE__<<" Listens to typed "<<text<<": "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1; }
             }
+        }
+        // A new shelf starts at 12 dB/oct. Bells, stored shelves and a 12 set by hand stay as they are.
+        {
+            const double before=ysfx_slider_get_value(p,186+ps);
+            const int undo=int(var("undo_x")+var("undo_w")/2);
+            auto val=[&](){ return double(ysfx_slider_get_value(p,186+ps)); };
+            auto put=[&](double v){ ysfx_slider_set_value(p,186+ps,v); move(5,5); move(6,5); };
+            auto pick=[&](int item,int x,int y){ menu_item=item; now_s+=.55; move(x,y); move(x,y,ysfx_button_right); move(x,y,0); menu_item=0; move(5,5); };
+            auto want=[&](const char* what,double v){ if (std::abs(val()-v)<1e-9) return true; std::cerr<<"Shelf start: "<<what<<" gives "<<val()<<", not "<<v<<"\n"; return false; };
+            const double at12=.422+1e-6*(181*100+12), at24=.422+1e-6*(181*100+36), steep=.02+.001*301;
+            bool ok=true;
+            for (int sh : {1,2}) {
+                put(0); click(shapeX(sh),tcy); ok=ok&&want("bell to shelf",sh+at12);
+                click(undo,ty); ok=ok&&want("undo",0);
+                click(shapeX(sh),tcy); click(shapeX(3-sh),tcy); ok=ok&&want("other shelf",3-sh+at12);
+                click(shapeX(0),tcy); ok=ok&&want("back to a bell",0);
+                click(shapeX(sh),tcy); click(shapeX(3),tcy); click(shapeX(0),tcy); ok=ok&&want("back to a bell from Dyn",0);
+                click(shapeX(sh),tcy); pick(5,strip_cx(12),cellY(12)); click(shapeX(0),tcy); ok=ok&&want("12 by hand on a shelf, then a bell",at12);
+                click(shapeX(sh),tcy); click(shapeX(0),tcy); ok=ok&&want("12 by hand on a bell",at12);
+                put(at24); click(shapeX(sh),tcy); ok=ok&&want("24 on a bell",sh+at24); click(shapeX(0),tcy); ok=ok&&want("24 back",at24);
+                put(steep); click(shapeX(sh),tcy); ok=ok&&want("steep bell",sh+steep);
+                // A stored shelf that follows Q
+                put(sh); click(shapeX(3-sh),tcy); ok=ok&&want("stored shelf to the other",3-sh);
+                put(sh); click(shapeX(3),tcy); click(shapeX(3),tcy); ok=ok&&want("stored shelf, Dyn on and off",sh);
+                put(sh); click(shapeX(0),tcy); ok=ok&&want("stored shelf to a bell",0);
+                // Straight to a Dynamic Shelf from the point menu, then off
+                put(0); pick(17+sh,int(arr("hx",ps)),int(arr("hy",ps))); ok=ok&&want("bell to Dynamic Shelf",sh+.46);
+                click(shapeX(3),tcy); ok=ok&&want("Dynamic Shelf to a new shelf",sh+at12);
+                click(shapeX(0),tcy); ok=ok&&want("and back to a bell",0);
+                // Double-click still follows Q
+                put(0); click(shapeX(sh),tcy); pick(2,strip_cx(12),cellY(12)); ok=ok&&want("Follow Q on a shelf",sh);
+            }
+            if (!ok) { std::cerr<<"Failure line "<<__LINE__<<" new shelf Steepness\n"; return 1; }
+            put(before);
+            std::cout<<"New shelves start at 12 dB/oct OK\n";
         }
         // The arrow and a right-click on Steepness open its list.
         {

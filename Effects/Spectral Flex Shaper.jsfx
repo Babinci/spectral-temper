@@ -4598,7 +4598,7 @@ function travel_history(stepdir) local(p) (
   );
 );
 function swap_bank() (
-  remember_tag(901); memset(dyn_sharp,0,96); has_other ? restore(other);
+  remember_tag(901); memset(dyn_sharp,0,128); has_other ? restore(other);
   memcpy(other,pending,317); has_other=1; bank_b=!pending[187]; record();
 );
 // Controls 300-331 are the points' Sharpness, kept in the fraction of 187-218.
@@ -4616,7 +4616,7 @@ function set_value(n,v) local(m,x,i) (
   n==186 ? v=floor(10*bound(v,0,40)+.5)*.1;
   n>=400 ? (
     i=n-400;
-    !ds_kind(i) ? set_raw(187+i,shape_code(pbase(i),psharp(i),v<.5?0:bound(v,6,96)));
+    !ds_kind(i) ? (keep_12[i]=1; set_raw(187+i,shape_code(pbase(i),psharp(i),v<.5?0:bound(v,6,96))););
   ) : n>=350 ? (
     i=n-350; x=bound(v,0,25);
     pt_max_cut[i]!=x ? (pt_max_cut[i]=x; !native_mc_sliders ? changed=1;);
@@ -5454,19 +5454,33 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
 function list_pick(v,k_cnt) (
   v==k_cnt+1 ? single(23,1-slider23) : v>0 && v<=k_cnt ? sel_only(slots[v-1]);
 );
-function set_shape(i,v) local(s,st) (
+// Steepness st when point i changes to shape sh. A bell that follows Q (soft) starts a shelf at 12 dB/oct.
+// Back to a bell, that 12 goes again; keep_12 marks a 12 that was set by hand. Shelf to shelf keeps its value.
+function shape_slope(i,sh,st) (
+  !ds_kind(i) && !pshape(i) ? (
+    st==12 ? keep_12[i]=1;
+    sh && st==0 ? 12 : st;
+  ) : ds_kind(i) && !dyn_sharp[i] ? (
+    sh ? 12 : st;
+  ) : (
+    sh || st!=12 || keep_12[i] ? st : 0;
+  );
+);
+// Shape & channel value v for point i as a bell or plain shelf
+function plain_code(i,v) local(s,st) (
   s=psharp(i); st=pslope(i);
   ds_kind(i) ? (
     dyn_edge[i]=4*pshape(i)+ds_step(i);
     dyn_sharp[i] ? (s=dyn_sharp[i]-2; st=dyn_slope[i];);
   );
-  single(187+i,shape_code(v,s,st));
+  shape_code(v,s,shape_slope(i,v%3,st));
 );
+function set_shape(i,v) (single(187+i,plain_code(i,v)););
 function ds_choose(i,sh) local(prior,e) (
   prior=ds_other(i,sh);
   prior>=0 ? sel_only(prior) : (
     e=ds_kind(i) ? ds_step(i) : floor(dyn_edge[i]/4)==sh ? dyn_edge[i]%4 : 0;
-    !ds_kind(i) ? (dyn_sharp[i]=psharp(i)+2; dyn_slope[i]=pslope(i););
+    !ds_kind(i) ? (dyn_sharp[i]=psharp(i)+2; dyn_slope[i]=shape_slope(i,sh,pslope(i)););
     single(187+i,ds_pack(sh+3*pchan(i),e));
   );
 );
@@ -5474,7 +5488,7 @@ function set_shape_sel(sh) local(i) (
   sel_count<=1 ? (selected>=0 ? (sh && ds_kind(selected) ? ds_choose(selected,sh) : set_shape(selected,sh+3*pchan(selected)));) : (
     remember_tag(187+selected);
     i=0; loop(32,
-      sel_arr[i] && present(i) ? set_value(187+i,shape_code(sh+3*pchan(i),psharp(i),pslope(i)));
+      sel_arr[i] && present(i) ? set_value(187+i,plain_code(i,sh+3*pchan(i)));
       i+=1;
     );
     record();
@@ -5994,7 +6008,7 @@ card_x=strip_w+16;card_w=card_x+12;
 more_x=card_w+12;more_y=more_x+16;more_w=more_y+16;more_id_arr=more_w+16;
 sel_arr=more_id_arr+16;marq_orig_sel=sel_arr+32;wheel_orig_v=marq_orig_sel+32;
 // Per point, while this window is open: what Dyn put aside (Sharp + 2, Steepness) and the last Edge (4*shape + stop).
-dyn_sharp=wheel_orig_v+32;dyn_slope=dyn_sharp+32;dyn_edge=dyn_slope+32;
+dyn_sharp=wheel_orig_v+32;dyn_slope=dyn_sharp+32;dyn_edge=dyn_slope+32;keep_12=dyn_edge+32;
 
 // Style tokens (flat dark, zero teal/navy mush, color-blind safe)
 c_ground=0x0F1217; c_well=0x0B0E12; c_surf=0x171B22; c_raised=0x202630; c_hover=0x2A313D; c_hair=0x2C333F;
@@ -6725,6 +6739,7 @@ layout_strip();
 dyn_i=0; loop(32,
   !present(dyn_i) || !ds_kind(dyn_i) ? dyn_sharp[dyn_i]=0;
   !present(dyn_i) || !pshape(dyn_i) ? dyn_edge[dyn_i]=0;
+  !present(dyn_i) || (!ds_kind(dyn_i) && pslope(dyn_i)!=12) ? keep_12[dyn_i]=0;
   dyn_i+=1;
 );
 

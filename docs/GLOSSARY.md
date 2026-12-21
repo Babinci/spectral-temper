@@ -7,7 +7,7 @@
 | Threshold | The gold line. Lower it until the notes you want to control start crossing it. |
 | Gain reduction | Coral shows how much comes out at each frequency. The cut meter holds the deepest cut briefly. |
 | Held peaks | Spots that stay high across several words or notes. Drag a peak to make a point. |
-| Steepness | How quickly a point loses influence at the sides. Read it in dB/oct under Q. |
+| Steepness | How quickly a point loses influence at the sides. Read it in dB/oct under Q. A bell follows Q. A new shelf starts at 12 dB/oct. |
 | View slope | Tilts the drawing. The sound stays the same. |
 | Listen | Solo the input around a point. Click to latch, or hold and drag to sweep. |
 | Delta | Hear the difference between the input and the processed sound. Return to the mix for the final call. |

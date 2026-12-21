@@ -16,8 +16,8 @@ cards = re.findall(
     gt_block,
 )
 # 39 was the old delay readout. The engine switch, Lookahead, and Point max cut have distinct help.
-assert {int(n) for n, *_ in cards} == set(range(1, 60)) - {39}, f"Got {len(cards)} cards"
-assert len(cards) == 58
+assert {int(n) for n, *_ in cards} == set(range(1, 61)) - {39}, f"Got {len(cards)} cards"
+assert len(cards) == 59
 assert any(c[:2] == ("58","Edge") and "12 dB" in c[7] for c in cards)
 for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
     assert 12 <= len(t1) <= 95, f"Card {n} ({title}) row 1 length {len(t1)}: {t1!r}"

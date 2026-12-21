@@ -4,7 +4,7 @@ Play the line where one vowel jumps out. Put a bell on the harsh note, lower the
 
 Try **6** for a broad transition. At **48** or **96**, listen to the note beside it. Just outside the shaded area that note gets less of the cut. Just inside, the cut can get stronger. On a spectral low or high shelf only the sloping side changes.
 
-Click to type, drag to sweep, hold Shift for fine moves or turn the wheel for half a dB/oct at a time. The small arrow opens a list with 6, 12, 24, 48 and 96. Double-click for **Soft slope**. Both **Soft slope** and **Steep slope** in the point menu follow Q. A manual setting holds its number when Q changes.
+Click to type, drag to sweep, hold Shift for fine moves or turn the wheel for half a dB/oct at a time. Right-click, or the small arrow in a wide window, opens a list with 6, 12, 24, 48 and 96. Double-click for **Soft slope**. Both **Soft slope** and **Steep slope** in the point menu follow Q. A manual setting holds its number when Q changes.
 
 | Control | What it changes |
 |---|---|

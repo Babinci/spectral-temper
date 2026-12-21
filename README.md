@@ -24,7 +24,7 @@ ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/mai
 
 ## How far does a point reach?
 
-Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q to set **Steepness**, or pick a value from its small arrow. A gentle fall blends the move into nearby notes. A steep fall keeps more of those notes untouched. Double-click to return to the original Q-linked slope. [How to read the number](docs/STEEPNESS.md)
+Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q to set **Steepness**, or right-click it for a list. A gentle fall blends the move into nearby notes. A steep fall keeps more of those notes untouched. Double-click to return to the original Q-linked slope. [How to read the number](docs/STEEPNESS.md)
 
 ## Find the sound you want to take out
 

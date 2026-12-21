@@ -269,6 +269,7 @@ int main() {
         const int undo=int(var("undo_x")+var("undo_w")/2);
         for (int kind : {1,2}) {
             click(shapeX(kind), tcy);
+            ysfx_slider_set_value(p,186+slot,kind+.422+1e-6*(181*160+36)); step(); move(5,5); // Sharp 80%, Steepness 24 dB/oct
             const auto plain=all();
             const int rev=int(var("edit_revision"));
             int ex=int(arr("strip_x",3)), ew=int(arr("strip_w",3));
@@ -277,6 +278,7 @@ int main() {
             if (all()!=plain || int(var("edit_revision"))!=rev) { std::cerr<<"Failure line "<<__LINE__<<" Edge changed a plain shelf\n"; return 1; }
             click(shapeX(3), tcy);
             if (step()!=0 || int(std::round(std::abs(ysfx_slider_get_value(p,186+slot))))%3!=kind) { std::cerr<<"Failure line "<<__LINE__<<" Dyn on "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1; }
+            expect(shapeX(3), tcy, 60); expect(shapeX(0), tcy, 51);
             inspect({4,12}); // a Dynamic Shelf has no Sharp and no Steepness
             ex=int(arr("strip_x",3)); ew=int(arr("strip_w",3));
             const int label=tcy-10, track=tcy+9;
@@ -291,11 +293,17 @@ int main() {
             if (step()!=0) { std::cerr<<"Failure line "<<__LINE__<<" Edge reset "<<step()<<"\n"; return 1; }
             click(shapeX(3), tcy); // Dyn again: back to the plain shelf
             if (step()!=-1 || int(std::round(ysfx_slider_get_value(p,186+slot)))%3!=kind) { std::cerr<<"Failure line "<<__LINE__<<" Dyn off "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1; }
+            if (all()!=plain) { std::cerr<<"Failure line "<<__LINE__<<" Dyn on and off lost Sharp or Steepness\n"; return 1; }
+            // Edge comes back too when Dyn is turned on again
+            click(shapeX(3), tcy); click(ex+ew/2,label); click(shapeX(3), tcy); click(shapeX(3), tcy);
+            if (step()!=1) { std::cerr<<"Failure line "<<__LINE__<<" Dyn on again, Edge "<<step()<<"\n"; return 1; }
+            click(shapeX(3), tcy);
         }
         click(shapeX(0), tcy);
         const auto bell=all();
         click(shapeX(3), tcy);
         if (all()!=bell) { std::cerr<<"Failure line "<<__LINE__<<" Dyn changed a bell\n"; return 1; }
+        ysfx_slider_set_value(p,186+slot,0); step(); move(5,5);
         std::cout<<"Edge and Dyn on low and high shelves OK\n";
     }
     // 3-way Channel switch in top strip sets Stereo(0), Mid(1), Side(2) directly

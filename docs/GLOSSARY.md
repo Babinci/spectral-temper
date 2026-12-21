@@ -19,7 +19,7 @@
 | Freq | Centre of a bell or corner of a shelf. |
 | Thresh +/− | Offset from the main Threshold. Drag down for more action here. |
 | Q | How narrow the point is. Turn the wheel over the point. |
-| Dyn | Turns the selected low or high shelf into a Dynamic Shelf, and back. |
+| Dyn | Turns the selected low or high shelf into a Dynamic Shelf, and back. Sharp, Steepness and Edge come back while the window stays open. |
 | Edge | Extra cut toward 20 Hz or 20 kHz as a Dynamic Shelf moves. Off, 50% (Medium) or 100% (Steep). |
 | Slope | How gradually a Dynamic Shelf reaches its full reduction. |
 | Listens to | How much of the spectrum triggers the point, measured in octaves. Right-click the point, or Alt+wheel on it. A blue dot beside Q means it has its own width. |

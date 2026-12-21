@@ -25,7 +25,7 @@ Choose one method to avoid duplicate entries. When updating a manual install, ke
 
 ## Updates
 
-The native plug-ins keep the same identifiers in every version. Open **Updates** in the header and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
+The native plug-ins keep the same identifiers in every version. Click the download icon beside **?** in the header (Updates) and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
 
 Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. If the host wrapper also needs updating, install the full package for your system and reopen your host.
 

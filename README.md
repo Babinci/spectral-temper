@@ -30,7 +30,7 @@ Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q
 
 1. Loop the phrase that gets harsh. Lower the gold **Threshold** line until you see the peaks crossing it.
 2. Double-click the line at a peak. Drag down to catch more of it. Turn the wheel over the point to narrow or widen the band.
-3. Hold **Listen** and sweep to find the note. Let go to hear the track. Use **Delta** to hear what the plug-in takes out.
+3. Hold the headphones (**Listen**) and sweep to find the note. Let go to hear the track. Use **Delta** to hear what the plug-in takes out.
 4. If the words or the snap of the snare come through clearly in Delta, back off **Depth** or set a smaller **Max cut**. Switch Delta off, match the output level and check the whole mix.
 
 ## Pick the filter by ear

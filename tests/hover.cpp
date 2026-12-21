@@ -769,6 +769,15 @@ int main() {
         auto sharp_of=[&](int i){ const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
         const int undo_cx=int(var("undo_x")+var("undo_w")/2);
 
+        // The points differ, so Steepness reads "--" and its arrow moves left with the text: a click on it opens the list
+        menu_item=7; click(int(var("steep_drop_x")+7*var("k")), cellY(12)); menu_item=0;
+        for (int i=0;i<3;++i) {
+            const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v));
+            if (std::abs((int(std::lround((a-.422)*1e6))%181)*.5+6-48)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" Steepness arrow on three points "<<i<<" "<<v<<"\n"; return 1; }
+        }
+        click(undo_cx, ty);
+        move(5,5);
+
         // 6. Relative drag on DEPTH slider keeps exact differences (+30% between points) and undoes in ONE step
         const int d_cx=int(arr("strip_x",5)+arr("strip_w",5)/2);
         // Use the same proportion of the resized track without hitting either stop.

@@ -4254,19 +4254,26 @@ function ico_power(cx,cy,r,col,a) local(i,ang1,ang2) (
   );
   line2(cx,cy-r-1,cx,cy-1);
 );
+// A line2 given from the icon centre; m=-1 draws its exact mirror image, the second pixel included
+function undo_line(cx,cy,m,x1,y1,x2,y2) (
+  k<1.5 ? (x1=floor(x1+.5); x2=floor(x2+.5); y1=floor(y1+.5); y2=floor(y2+.5););
+  x1=cx+m*x1; x2=cx+m*x2; y1+=cy; y2+=cy;
+  abs(x2-x1)<abs(y2-y1) && m<0 ? (x1-=1; x2-=1;);
+  line2(x1,y1,x2,y2);
+);
 function ico_undo(cx,cy,dir,col,a) local(s,u,m,i,x0,y0,x1,y1,xc) (
-  s=max(3,floor(4*k+.5)); u=s/4; m=dir<0 ? 1 : -1; xc=cx+m*(s-3*u);
+  s=max(3,floor(4*k+.5)); u=s/4; m=dir<0 ? 1 : -1; xc=s-3*u;
   ink(col,a);
   // Arrow head on the left (Undo) or right (Redo), then a round turn back underneath
-  line2(cx-m*s,cy-u,cx-m*(s-3*u),cy-4*u);
-  line2(cx-m*s,cy-u,cx-m*(s-3*u),cy+2*u);
-  line2(cx-m*s,cy-u,xc,cy-u);
-  x0=xc; y0=cy-u; i=0;
+  undo_line(cx,cy,m,-s,-u,-xc,-4*u);
+  undo_line(cx,cy,m,-s,-u,-xc,2*u);
+  undo_line(cx,cy,m,-s,-u,xc,-u);
+  x0=xc; y0=-u; i=0;
   loop(8,
-    i+=1; x1=xc+m*3*u*sin($pi*i/8); y1=cy+2*u-3*u*cos($pi*i/8);
-    line2(x0,y0,x1,y1); x0=x1; y0=y1;
+    i+=1; x1=xc+3*u*sin($pi*i/8); y1=2*u-3*u*cos($pi*i/8);
+    undo_line(cx,cy,m,x0,y0,x1,y1); x0=x1; y0=y1;
   );
-  line2(xc,cy+5*u,cx-m*u,cy+5*u);
+  undo_line(cx,cy,m,xc,5*u,-u,5*u);
 );
 // Small filled triangle: there is a list here
 function ico_drop(cx,cy,col,a) local(w) (
@@ -4374,6 +4381,10 @@ function ico_edge(x,y,w,h,step,hi,col) local(i,u,v,px_e,py_e,x1,y1) (
   );
 );
 function txw(font,str) local(t,u) (gfx_setfont(font); gfx_measurestr(str,t,u); t;);
+// Blue dot after #value: the selected point listens wider or narrower than it cuts
+function listen_dot(x,y) (
+  pdetect(selected)>=.005 ? (ink(c_sound,1); gfx_circle(x+ceil(txw(6,#value))+floor(6*k),y+floor(h_value*.5),max(2,floor(2.5*k)),1,1););
+);
 // Flat button (no borders, no bevels).
 // role: 0 neutral, 1 gold (Bypass), 2 coral (Delta), 3 listen/mint, 4 raised
 function button(x,y,w,h,str,state,role) local(hot,pressed,bg,tc,tw,th) (
@@ -5241,7 +5252,7 @@ function guide_text(n) (
   n==35 ? guide_lines("Advanced","Inside","Triggers, timing, attacks, resolution, stereo and tilt controls.","Hear","Nothing changes when you open or close this drawer.","Note","Gold dot means a setting inside was changed from default.","","");
   n==36 ? guide_lines("Delta","Hear","Only what is being taken away.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Mix and Output do not change it. Click again to leave.");
   n==37 ? (
-    guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates live in the Updates chip beside ?. Click ? again to close.");
+    guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates are under the download icon beside ?. Click ? again to close.");
     #guide_title="Help   -   Spectral Temper 1.4.0";
   );
   n==38 ? guide_lines("Tilt on / off","Hear","The result with and without the tone balance put back.","Note","Your Tilt amount is remembered when you turn it back on.","","","","");
@@ -5260,7 +5271,7 @@ function guide_text(n) (
   n==52 ? guide_lines("Listens to","Hear","How wide an area decides when this point cuts (always in octaves).","Up","Listens wide, still cuts only at Q.","Set","Right-click the point, or Alt+wheel on it. Own width: listens only where it cuts.","Try","2.0 oct: catch broad harshness, dip one narrow spot.");
   n==53 ? guide_lines("Channel (St / M / S)","Stereo","St: left and right together (full stereo image).","Mid","M: only the centre (lead vocal, snare, kick, bass).","Side","S: only the stereo edges (wide hats, reverb, doubles).","Note","The untouched part passes straight through. Sets all selected points.");
   n==54 ? guide_lines("Point sharpness","Hear","How narrowly or widely this point shapes inside its band (0-100%).","Up","50-100%: tighter and more surgical on narrow resonances and whistles.","Down","0-50%: wider, softer contour for cymbals, hiss and broad balance.","Start","50% follows main Sharpness. 65-85% tightens narrow vocal peaks.");
-  n==55 ? guide_lines("Updates","Open","Click Updates in the header to view version, channel and check.","Privacy","No network request runs until you click Check or turn on auto-check.","Live","Updates swap the sound engine and UI live with no DAW restart.","JSFX","In REAPER, use ReaPack Synchronize then Recompile/Reset (no restart).");
+  n==55 ? guide_lines("Updates","Open","Click the download icon beside ? to view version, channel and check.","Privacy","No network request runs until you click Check or turn on auto-check.","Live","Updates swap the sound engine and UI live with no DAW restart.","JSFX","In REAPER, use ReaPack Synchronize then Recompile/Reset (no restart).");
   n==56 ? guide_lines("Point max cut","Hear","This point never cuts more than this on the plateau. Edge adds extra at the end.","Right","Slide right from Off (0.5 to 24 dB) to set how much cut is allowed.","Left","Far left is Off (follows global Max cut). Edge can add up to 12 dB beyond Max cut.","Note","Click to type (e.g. 3.5 dB, 0, off). Multi-select edits all selected points.");
   n==59 ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. Right-click for a list.","Q","Sets the width. Steepness sets how fast the point fades at that width.","Sound","Affects threshold and cut. Listens to keeps its own width.","Reset","Double-click to follow Q again. The number shows the slope at half influence.") :
   n==60 ? guide_lines("Dyn","Hear","The whole shelf goes down and up as one, when that side gets too loud.","Use","Pick a low or high shelf, then click Dyn. One for each side.","Edge","Works while Dyn is on: more cut at the far end.","Off","Click again: a normal shelf, with its Sharp and Steepness back.");
@@ -5414,7 +5425,7 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
       ds_other(selected,pshape(selected))>=0 ? "There is already a Dynamic Shelf on this side. Click to go to it." :
       "Dyn: the whole shelf moves as one. Sharp and Steepness wait until you turn it off.");
   ) : n==58 ? (
-    strcpy(#tip_str,selected>=0 && ds_kind(selected) ? "Edge: more cut at the far end of this shelf. 50% adds up to 6 dB, 100% up to 12 dB beyond Max cut." : "Edge works on a Dynamic Shelf. Click Dyn to turn this shelf into one.");
+    strcpy(#tip_str,selected>=0 && ds_kind(selected) ? "Edge: more cut at the far end of this shelf. 50% adds up to 6 dB, 100% up to 12 dB beyond Max cut." : sel_count>1 ? "Edge works on a Dynamic Shelf. Pick one shelf, then click Dyn." : "Edge works on a Dynamic Shelf. Click Dyn to turn this shelf into one.");
   ) : n==57 ? (
     ft_cur_t=timing_filter();
     #ft_desc=ft_cur_t==6?"Heron: steady tone or peak. Live instant, Efficient most precise.":ft_cur_t==4?"Canopy: broad shaping from lows to highs.":"Swallow: tracks a moving whistle (Q above 5).";
@@ -6411,7 +6422,7 @@ just_down ? (
       start_drag(187+selected,10);
     );
   ) :
-  strip_cell==12 && mx>=strip_x[12]+strip_w[12]-floor(12*k) && strip_dials ? (
+  strip_cell==12 && mx>=steep_drop_x && strip_dials ? (
     rc_x=strip_x[12]; rc_y=tray_y+tray_h+floor(4*k); steep_menu(control);
   ) :
   strip_cell==7 ? (
@@ -7339,7 +7350,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
           x=tx+ceil(txw(4,#sub))+lx;
           label(x,line_a,6,vc,#value);
           // A quiet blue dot: this point listens wider or narrower than it cuts (set in the point menu)
-          j==2 && pdetect(selected)>=.005 ? (ink(c_sound,1); gfx_circle(x+ceil(txw(6,#value))+floor(6*k),line_a+floor(h_value*.5),max(2,floor(2.5*k)),1,1););
+          j==2 ? listen_dot(x,line_a);
           j==1 ? (
             slider2>=28 ? #value="Trigger off" : sprintf(#value,strip_dials?"Trig %.1f dBFS":"Trig %.1f",slider2+slider(n_sel+2)-46);
             label(tx,line_c,4,c_dim,#value);
@@ -7350,11 +7361,13 @@ repaint || (!freeze && (playing || meter_fading)) ? (
             hot_c ? rbox(strip_x[12],line_c-1,strip_w[12],h_small+2,3,c_raised,1);
             sl_col=pslope(selected)>=6?c_gold:hot_c?c_text:c_dim;
             label(tx,line_c,4,sl_col,#sl_db_label);
-            strip_dials ? ico_drop(floor(tx+txw(4,#sl_db_label)+7*k),line_c+floor(h_small*.5)+1,hot_c?c_text:c_dim,1);
+            steep_drop_x=tx+txw(4,#sl_db_label);
+            strip_dials ? ico_drop(floor(steep_drop_x+7*k),line_c+floor(h_small*.5)+1,hot_c?c_text:c_dim,1);
           );
         ) : (
           label(tx,line_a,4,sub_c,#sub);
           label(tx,line_b,6,vc,#value);
+          j==2 ? listen_dot(tx,line_b);
         );
         j+=1;
       );

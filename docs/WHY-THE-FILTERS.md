@@ -4,7 +4,7 @@ Loop the change you want to hear. Does one pitch hang on after a word, or does t
 
 ## Starting settings
 
-These are starting points by ear. Use the main **Sharpness** slider. Leave **Sharp** centred on a bell. On a Dynamic Shelf the same space shows **Edge** and the trigger level. Set **Max cut** on the selected point, **Lookahead** to zero and **Mix** to 100%. Use **Timing** for the attack and release values shown under **Speed**.
+These are starting points by ear. Use the main **Sharpness** slider. Leave **Sharp** centred on a bell. On a Dynamic Shelf, **Edge** takes its place and the trigger level is under **Thresh**. Set **Max cut** on the selected point, **Lookahead** to zero and **Mix** to 100%. Use **Timing** for the attack and release values shown under **Speed**.
 
 | Control | Resonance control | Gentle spectral balance |
 | --- | --- | --- |

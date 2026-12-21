@@ -1,11 +1,17 @@
-# Spectral Temper v1.4.0
+# Spectral Temper v1.5.0
 
-**Steepness** sits between Depth and Max cut on bells and spectral shelves. If a vocal sounds thin after taming a whistle, try a steeper fall so the neighbouring notes keep more of their weight. Drag the dB/oct value, click to type or double-click to follow Q again. Existing points keep their sound.
+The window is tidier, and your projects and presets open and sound as you left them.
 
-**Edge** gives a Dynamic Shelf more reach at the very bottom or top of the mix. It backs off as the shelf lets go.
+**New shelves start gentler.** A new low or high shelf now starts at **12 dB/oct**. In 1.4.0 it followed Q, about 14 dB/oct at the starting Q. The 12 stays when you change Q, so at a high Q the difference is much bigger. Double-click Steepness to follow Q as before. Bells and Dynamic Shelves start as they did.
 
-Right-click the graph, choose **Dynamic low shelf** or **Dynamic high shelf**, then click **Edge** above the trigger level. Start with **Medium**. Listen to the weight of the bass or the air above the vocal. The gold curve shows the bend and the end reading shows how far it goes.
+**Top row.** View, Freeze, Efficient, Live and Filter now sit together. You can change the filter type in a small window too.
 
-**Max cut** sets the main shelf limit. Medium can add up to 6 dB beyond it and Steep can add up to 12 dB. **Off** keeps the original response and is the default for existing sessions and new shelves. Live still adds zero samples.
+**One row for the point.** Select a point and its controls are in one line. Frequency, Threshold and Q have small dials. **Steepness** is under Q, from 6 to 96 dB/oct. Drag it, click to type, or right-click for a list.
 
-[Edge examples](https://github.com/Babinci/spectral-temper/blob/v1.4.0/docs/EDGE.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.4.0/docs/INSTALL.md)
+**Edge appears when you pick a shelf.** It works on a Dynamic Shelf. Click the new **Dyn** button to turn a low or high shelf into one, then set Edge to 50% or 100%. Click Dyn again to go back. Sharp and Steepness come back as you had them, unless you closed the window, switched A / B or used Undo in between.
+
+**Listen** is one headphones button. Click to keep it on, hold for a quick listen, or drag sideways to search by ear.
+
+**Listens to** moved to the point's right-click menu. Alt + wheel on the point still sets it.
+
+[Steepness](https://github.com/Babinci/spectral-temper/blob/v1.5.0/docs/STEEPNESS.md) · [Edge](https://github.com/Babinci/spectral-temper/blob/v1.5.0/docs/EDGE.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.5.0/docs/INSTALL.md)

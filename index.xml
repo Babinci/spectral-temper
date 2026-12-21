@@ -2,6 +2,10 @@
 <index version="1" name="Babinci Spectral Temper">
   <category name="Dynamics">
     <reapack name="Spectral Flex Shaper.jsfx" type="effect" desc="Spectral Temper">
+      <version name="1.5.0" author="Babinci" time="2026-12-21T22:45:00Z">
+        <changelog>A tidier window: Steepness sits under Q, Edge appears with a shelf, and Dyn turns a shelf into a Dynamic Shelf. New shelves start gentler, at 12 dB/oct. Existing projects sound the same.</changelog>
+        <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.5.0/Effects/Spectral%20Flex%20Shaper.jsfx</source>
+      </version>
       <version name="1.4.0" author="Babinci" time="2026-12-21T16:05:00Z">
         <changelog>Set Steepness on bells and spectral shelves from 6 to 96 dB/oct. Edge on Dynamic Shelves gives you more cut at the very bottom or top when the shelf moves.</changelog>
         <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.4.0/Effects/Spectral%20Flex%20Shaper.jsfx</source>

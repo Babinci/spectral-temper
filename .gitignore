@@ -1,0 +1,10 @@
+/build*/
+/dist/
+/stage/
+.DS_Store
+*.wav
+*.rpp
+*.RPP
+*.key
+.env*
+__pycache__/

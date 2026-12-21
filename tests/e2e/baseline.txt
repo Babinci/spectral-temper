@@ -1,0 +1,7 @@
+# What today's sound is compared with, bit for bit. Fields are separated by |
+# reference       the release or commit whose JSFX is the reference
+# oldest project  every release from this one on must still open with the same sound
+# changed         an intended change since the reference: start of the case names | largest difference in dBFS | why
+# After a release with intended changes, move the reference to it and delete the "changed" lines.
+reference | v1.4.0
+oldest project | v1.4.0

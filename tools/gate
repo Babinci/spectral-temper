@@ -1,0 +1,472 @@
+#!/usr/bin/env -S uv run --quiet --script
+# SPDX-License-Identifier: GPL-3.0-or-later
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy==2.2.6", "pillow==11.3.0", "ziglang==0.13.0"]
+# ///
+"""One command that tests the whole plug-in on this computer. docs/TESTING.md explains it.
+
+  tools/gate quick            about 2 minutes, before a commit
+  tools/gate full             before every push to main: adds all sweeps, longer lives and a real REAPER
+  tools/gate nightly          full, plus thousands of fresh random lives and the seeded bugs
+  tools/gate prove            put every known old bug back, one at a time: each must be caught
+  tools/gate at COMMIT        run today's gate on an older commit (add --only twin,reaper to go faster)
+  tools/gate hook             install the git pre-push hook: a push to main needs a green full run
+Options: --only a,b  run these stages    --skip a,b  leave these out (the result is then PARTIAL, never green)
+
+Machine settings live in ~/.config/sfs-gate.env as NAME=value lines: SFS_REAPER, SFS_XVFB, SFS_SYSROOT.
+"""
+
+import argparse
+import fcntl
+import fnmatch
+import hashlib
+import os
+import random
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import attest   # noqa: E402  the attested tree and gate/attestation.json
+E2E = ROOT / "tests/e2e"
+EFFECT = "Effects/Spectral Flex Shaper.jsfx"
+WORKERS = max(2, (os.cpu_count() or 4) * 3 // 4)
+LINE = re.compile(r"^(PASS|FAIL|KNOWN|INFO) (.*)$")
+
+
+def settings():
+    env = dict(os.environ)
+    path = Path.home() / ".config/sfs-gate.env"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                env.setdefault(*(x.strip() for x in line.split("=", 1)))
+    if root := env.get("SFS_SYSROOT"):   # development headers kept outside /usr
+        lib, include = f"{root}/lib/x86_64-linux-gnu", f"{root}/include"
+        env |= {"PKG_CONFIG_PATH": f"{lib}/pkgconfig", "LIBRARY_PATH": lib, "CMAKE_PREFIX_PATH": root,
+                "CPLUS_INCLUDE_PATH": f"{include}:{include}/freetype2", "C_INCLUDE_PATH": f"{include}:{include}/freetype2"}
+    return env
+
+
+class Gate:
+    def __init__(self, tier, build, env, deps=None, quiet=False):
+        self.tier, self.build, self.env, self.deps, self.quiet = tier, build, env, deps, quiet
+        self.lab = build / "lab"
+        self.out = self.lab / "failures"
+        self.rows, self.failed = [], []
+        self.stage_lines = []
+
+    # ---------------------------------------------------------------- running things
+    def say(self, text):
+        if not self.quiet:
+            print(text, flush=True)
+
+    def take(self, text):
+        """Keep PASS / FAIL / KNOWN / INFO lines, show the ones that matter."""
+        for line in text.splitlines():
+            if m := LINE.match(line):
+                name = m[2].split(" | ")[0]
+                seen = m[1] == "KNOWN" and any(k == "KNOWN" and d.split(" | ")[0] == name for k, d in self.stage_lines)
+                self.stage_lines.append(m.groups())
+                if m[1] in ("FAIL", "KNOWN") and not seen:
+                    self.say(f"  {line[:600]}")
+
+    def run(self, *cmd, timeout=1800, env=None, cwd=None):
+        """Run one program that prints check lines. A crash or a silent exit counts as a failure."""
+        name = Path(str(cmd[0])).name
+        try:
+            p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace", timeout=timeout, env=env or self.env, cwd=cwd or ROOT)
+        except subprocess.TimeoutExpired:
+            return f"FAIL {name} | gave no answer in {timeout} s: {shlex.join(map(str, cmd[1:]))[:300]}\n"
+        with open(self.lab / "gate.log", "a") as log:
+            log.write(f"$ {shlex.join(map(str, cmd))}\n{p.stdout}{p.stderr}\n")
+        if p.returncode and "FAIL " not in p.stdout:
+            return p.stdout + f"FAIL {name} | exit {p.returncode}: {' '.join(p.stderr.split())[-400:]}\n"
+        return p.stdout
+
+    def spread(self, jobs):
+        """Run many programs at low priority, one per core."""
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for text in pool.map(lambda cmd: self.run("nice", "-n", "10", *cmd), jobs):
+                self.take(text)
+
+    def tool(self, name):
+        return next(p for p in (self.build / "tests").rglob(f"sfs_{name}") if p.is_file())
+
+    def targets(self, *names):
+        cmd = ["cmake", "--build", self.build, "--parallel", WORKERS, *(x for n in names for x in ("--target", n))]
+        p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=self.env)
+        (self.build / "build.log").write_text(p.stdout + p.stderr)
+        if p.returncode:
+            errors = [x for x in (p.stdout + p.stderr).splitlines() if "error" in x.lower() or "***" in x]
+            raise RuntimeError("build failed: " + " / ".join(errors[:4])[:800])
+
+    # ---------------------------------------------------------------- stages
+    def do_build(self):
+        self.build.mkdir(parents=True, exist_ok=True)
+        # embed.py edits the downloaded ysfx in place and skips edits it finds done, so an old edit would hide a
+        # change to embed.py. Start from the pristine source whenever one of the two scripts changes.
+        ysfx = self.build / "_deps/ysfx-src"
+        stamp, now = self.build / "embed.sha", hashlib.sha256(b"".join((self.source / "src" / n).read_bytes() for n in ("embed.py", "native_embed.py"))).hexdigest()
+        if (ysfx / ".git").exists() and (not stamp.exists() or stamp.read_text() != now):
+            subprocess.run(["git", "-C", str(ysfx), "checkout", "-q", "--", "."], check=True)
+            (ysfx / "sources/sfs.inc").unlink(missing_ok=True)
+        cmd = ["cmake", "-S", self.source, "-B", self.build, "-DCMAKE_BUILD_TYPE=Release", "-DSFS_TESTS=ON"]
+        if self.deps:
+            cmd += [f"-DFETCHCONTENT_SOURCE_DIR_{n}={self.deps}/{n.lower()}-src" for n in ("JUCE", "CLAPEXT", "PFFFT")]
+        p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=self.env)
+        if p.returncode:
+            raise RuntimeError("configure failed: " + " ".join(p.stderr.split())[-600:])
+        stamp.write_text(now)
+        shutil.rmtree(self.lab, ignore_errors=True)
+        self.out.mkdir(parents=True)
+        self.targets(*self.needed)
+        subprocess.run([sys.executable, self.source / "tests/e2e/scripts.py", self.source / EFFECT, self.lab], check=True)
+        self.take("PASS build | " + ", ".join(self.needed) + "\n")
+
+    def do_release(self):
+        self.take(self.run(sys.executable, "-c", f"import runpy, sys; sys.argv = ['check-release.py']; runpy.run_path({str(self.source / 'packaging/check-release.py')!r}); print('PASS release files | versions and public text OK')"))
+
+    def do_portability(self):
+        self.take(self.run(sys.executable, self.source / "tests/e2e/portability.py", (self.deps or self.build / "_deps"), self.source / "src"))
+
+    def do_ctest(self):
+        quick = ["-E", "update_e2e|embedded_audio"] if self.tier == "quick" else []
+        text = self.run("ctest", "--test-dir", self.build, "-j", "4", "--output-on-failure", *quick)
+        names = re.findall(r"Test +#\d+: (\S+) \.+[ *]*(\w+)", text)
+        self.take("".join(f"{'PASS' if state == 'Passed' else 'FAIL'} CTest {name} | {state}\n" for name, state in names))
+
+    def lives(self, tool, count, *args):
+        """Random lives, the same seeds every time in quick and full, fresh ones at night."""
+        each = max(1, count // WORKERS)
+        first = random.randrange(10**8) * 10 if self.tier == "nightly" else 1
+        self.spread([(tool, *args, first + i * each, each) for i in range(WORKERS)])
+
+    def do_twin(self):
+        tool, scripts = self.tool("twin"), (self.lab / "working.jsfx", self.lab / "working.native.jsfx", self.out)
+        self.take(self.run(tool, "replay", *scripts, E2E / "regressions.txt"))
+        if self.tier != "prove":
+            self.lives(tool, {"quick": 90, "full": 900, "nightly": 12000}[self.tier], "fuzz", *scripts)
+        if self.tier == "full":
+            seen = {d.split(" | ")[0] for k, d in self.stage_lines if k == "KNOWN"}
+            for flaw in (x.strip() for x in (E2E / "known.txt").read_text().splitlines()):
+                if flaw and flaw[0] != "#" and flaw not in seen:
+                    self.take(f"FAIL fixed flaw still listed | remove this line from known.txt: {flaw}\n")
+
+    def do_shell(self):
+        home = self.lab / "home"
+        home.mkdir(exist_ok=True)
+        tool, saved = self.tool("shell"), self.env
+        self.env = {k: v for k, v in saved.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"HOME": str(home)}
+        try:
+            self.take(self.run(tool, "names"))
+            self.lives(tool, {"quick": 45, "full": 300, "nightly": 3000, "prove": 15}[self.tier], "lives")
+        finally:
+            self.env = saved
+
+    def do_sound(self):
+        tool, js, native = self.tool("sweep"), self.lab / "working.jsfx", self.lab / "working.native.jsfx"
+        rules = [tuple(x.strip() for x in line.split("|")) for line in (E2E / "baseline.txt").read_text().splitlines() if line and line[0] != "#"]
+        reference = next(v for k, v, *_ in rules if k == "reference")
+        oldest = next(v for k, v, *_ in rules if k == "oldest project")
+        tags = self.tags(oldest)
+        # A missing baseline used to give a green upgrade sweep with 0 cases.
+        if (not self.sweeps or "upgrade" in self.sweeps) and oldest not in tags:
+            self.take(f"FAIL upgrade | missing oldest project tag {oldest} in this clone\n")
+        for tag in {reference, *tags}:
+            old = self.lab / f"{tag}.src"
+            p = subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:{EFFECT}"], capture_output=True)
+            if p.returncode:
+                self.take(f"FAIL reference {tag} | not in this clone; run git fetch --tags\n")
+                return
+            old.write_bytes(p.stdout)
+            subprocess.run([sys.executable, E2E / "scripts.py", old, self.lab, tag], check=True)
+        # Quick looks at every 12th case, full at all of them.
+        parts = WORKERS * (12 if self.tier == "quick" else 1)
+        shard = [f"{i}/{parts}" for i in range(WORKERS)]
+        wide = [f"{i}/{WORKERS * (3 if self.tier == 'quick' else 1)}" for i in range(WORKERS)]
+        sweeps = {"identity": [("identity", self.lab / f"{reference}.jsfx", js, s) for s in shard],
+                  "null": [("null", js, native, s) for s in shard],
+                  "steepness": [("steepness", js, native, s) for s in shard],
+                  "edge": [("edge", js, native, s) for s in shard],
+                  "isolation": [("isolation", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in wide],
+                  "other": [("other", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in shard],
+                  "clicks": [("clicks", native, s) for s in wide],
+                  "switch": [("switch", js, native, s) for s in shard],
+                  "upgrade": [("upgrade", self.lab / f"{tag}.jsfx", f) for tag in tags for f in (js, native)]}
+        for name, jobs in sweeps.items():
+            if self.sweeps and name not in self.sweeps:
+                continue
+            before = len(self.stage_lines)
+            with ThreadPoolExecutor(WORKERS) as pool:
+                results = list(pool.map(lambda j: self.run("nice", "-n", "10", tool, *j), jobs))
+            if name == "upgrade":
+                for (_, source, dest), result in zip(jobs, results):
+                    projects = re.findall(r"^(?:PASS|FAIL) project (\d+) from ", result, re.M)
+                    if projects != ["1", "2", "3", "4", "5", "6"]:
+                        self.take(f"FAIL upgrade {source.name} to {dest.name} | expected six project results, got {projects}\n")
+            text = "".join(results)
+            if name == "identity":
+                text = self.allow(text, rules)
+            self.take(text)
+            new = self.stage_lines[before:]
+            self.say(f"  {name}: {sum(k == 'PASS' for k, _ in new)} of {sum(k in ('PASS', 'FAIL') for k, _ in new)} cases")
+
+    def allow(self, text, rules):
+        """Intended sound changes since the reference, each with the largest difference it may make."""
+        out = []
+        for line in text.splitlines():
+            m = re.match(r"FAIL (.*?) \| peak difference ([-\d.]+) dBFS, cut difference ([-\d.e+]+) dB", line)
+            def match_rule(r):
+                if r[0] != "changed":
+                    return False
+                pat = r[1]
+                hit = fnmatch.fnmatchcase(m[1], pat) if "*" in pat else m[1].startswith(pat)
+                max_cut = float(r[3]) if len(r) >= 5 else 1e-6
+                return hit and float(m[2]) <= float(r[2]) and 0 <= float(m[3]) <= max_cut
+            rule = m and next((r for r in rules if match_rule(r)), None)
+            why = rule[4] if rule and len(rule) >= 5 else (rule[3] if rule else "")
+            out.append(line.replace("FAIL", "PASS", 1) + f" (allowed: {why})" if rule else line)
+        return "\n".join(out) + "\n"
+
+    def tags(self, oldest):
+        number = lambda t: [int(x) for x in re.findall(r"\d+", t)]
+        tags = subprocess.run(["git", "-C", str(ROOT), "tag", "-l", "v*"], capture_output=True, text=True).stdout.split()
+        return sorted((t for t in tags if number(t) >= number(oldest)), key=number)
+
+    def do_reaper(self):
+        reaper = self.env.get("SFS_REAPER") or shutil.which("reaper")
+        xvfb = self.env.get("SFS_XVFB") or shutil.which("Xvfb")
+        missing = [n for n, v in (("REAPER (SFS_REAPER)", reaper), ("Xvfb (SFS_XVFB)", xvfb), ("xdotool", shutil.which("xdotool")), ("xwd", shutil.which("xwd"))) if not v]
+        if missing:
+            self.take(f"FAIL real REAPER | not found: {', '.join(missing)}. See docs/TESTING.md\n")
+            return
+        made, work = self.build / "Shaper_artefacts/Release", self.lab / "reaper"
+        text = self.run(sys.executable, self.source / "tests/e2e/reaper/real_host.py", "--work", work, "--reaper", reaper, "--xvfb", xvfb,
+                        "--vst3", made / "VST3/Spectral Temper.vst3", "--clap", made / "CLAP/Spectral Temper.clap", self.source / EFFECT, *self.parts, timeout=900)
+        if (work / "pictures").is_dir():
+            for p in (work / "pictures").iterdir():
+                shutil.move(p, self.out / p.name)
+        shutil.rmtree(work, ignore_errors=True)   # renders are large
+        self.take(text)
+
+    # ---------------------------------------------------------------- the verdict
+    STAGES = {"build": "It compiles", "release": "Versions and public text", "portability": "Windows and macOS compile", "ctest": "Unit tests and the updater",
+              "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP"}
+
+    def go(self, stages, source=ROOT, needed=None, sweeps=(), parts=()):
+        self.source, self.sweeps, self.parts = Path(source), sweeps, parts
+        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * ("reaper" in stages) or ["PFFFT"]
+        self.env["SFS_KNOWN"] = str(E2E / "known.txt")
+        for stage in ["build", *(s for s in self.STAGES if s in stages and s != "build")]:
+            self.stage_lines, t = [], time.monotonic()
+            self.say(f"{stage}: {self.STAGES[stage]}")
+            try:
+                getattr(self, "do_" + stage)()
+            except (RuntimeError, OSError, subprocess.CalledProcessError, StopIteration) as e:
+                self.take(f"FAIL {stage} | {' '.join(str(e).split())}\n")
+            checks = [(k, d) for k, d in self.stage_lines if k in ("PASS", "FAIL")]
+            if not checks:
+                self.take(f"FAIL {stage} | ran no checks\n")
+                checks = self.stage_lines[-1:]
+            bad = [d for k, d in checks if k == "FAIL"]
+            self.rows.append((stage, len(checks), len(bad), len({d.split(' | ')[0] for k, d in self.stage_lines if k == 'KNOWN'}), time.monotonic() - t))
+            self.failed += [(stage, d) for d in bad]
+            if stage == "build" and bad:
+                break
+        return not self.failed
+
+    def table(self, partial):
+        pictures(self.out)
+        print(f"\n{'Stage':<12} {'What it proves':<36} {'Checks':>6} {'Failed':>6} {'Known':>5} {'Time':>6}")
+        for stage, checks, bad, known, t in self.rows:
+            print(f"{stage:<12} {self.STAGES[stage]:<36} {checks:>6} {bad or '-':>6} {known or '-':>5} {t:>5.0f}s")
+        for stage, d in self.failed[:12]:
+            print(f"  {stage}: {d[:260]}")
+        if len(self.failed) > 12:
+            print(f"  and {len(self.failed) - 12} more in {self.lab / 'gate.log'}")
+        verdict = "RED" if self.failed else "PARTIAL: some stages were left out" if partial else "GREEN"
+        print(f"\n{self.tier} gate: {verdict}   ({sum(r[4] for r in self.rows) / 60:.1f} min, log {self.lab / 'gate.log'})", flush=True)
+
+
+def pictures(folder):
+    """The C++ checks write PPM. Turn those into PNG."""
+    from PIL import Image
+    for p in folder.glob("*.ppm"):
+        Image.open(p).save(p.with_suffix(".png"))
+        p.unlink()
+
+
+# -------------------------------------------------------------------- older commits and seeded bugs
+def copy_tree(commit, target):
+    """The plug-in as it was at COMMIT, with today's end-to-end checks on top."""
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
+    if commit:
+        tar = subprocess.run(["git", "-C", str(ROOT), "archive", commit], capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(target)], input=tar, check=True)
+    else:
+        files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, check=True).stdout.split(b"\0")
+        for f in (os.fsdecode(f) for f in files if f):
+            if (ROOT / f).is_file():
+                (target / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / f, target / f)
+    shutil.copytree(E2E, target / "tests/e2e", dirs_exist_ok=True)
+    cmake = target / "tests/CMakeLists.txt"
+    if "add_subdirectory(e2e)" not in cmake.read_text():
+        with open(cmake, "a") as f:
+            f.write("\nadd_subdirectory(e2e)\n")
+
+
+def prove(build, env, only):
+    """A test that never failed proves nothing. Seed each bug in a copy and demand that the right stage sees it."""
+    sys.path.insert(0, str(E2E))
+    from seeded import BUGS
+    place, rows = build / "prove", []
+    for bug in BUGS:
+        if only and bug["name"] not in only:
+            continue
+        copy_tree(None, place / "src")
+        for file, old, new in bug["edits"]:
+            path = place / "src" / file
+            text = path.read_text()
+            if text.count(old) != 1:
+                print(f"FAIL {bug['name']} | the code moved on: update its entry in tests/e2e/seeded.py ({text.count(old)} matches in {file})")
+                rows.append((bug["name"], bug["stage"], False, "seed no longer fits", 0))
+                break
+            path.write_text(text.replace(old, new))
+        else:
+            t = time.monotonic()
+            g = Gate("prove", place / "build", dict(env), build / "_deps", quiet=True)
+            g.go([bug["stage"]], place / "src", bug.get("needed"), bug.get("sweeps", ()), bug.get("parts", ()))
+            hits = [d for s, d in g.failed if s == bug["stage"] and re.search(bug["expect"], d)]
+            rows.append((bug["name"], bug["stage"], bool(hits), (hits or [d for _, d in g.failed] or ["nothing noticed"])[0], time.monotonic() - t))
+            print(f"{'PASS' if hits else 'FAIL'} {bug['name']} | {rows[-1][3][:300]}", flush=True)
+    shutil.rmtree(place / "src", ignore_errors=True)
+    print(f"\n{'Seeded bug':<52} {'Stage':<12} {'Caught':<7} {'Time':>5}")
+    for name, stage, ok, _, t in rows:
+        print(f"{name:<52} {stage:<12} {'yes' if ok else 'NO':<7} {t:>4.0f}s")
+    good = bool(rows) and all(r[2] for r in rows)
+    print(f"\nprove: {'every seeded bug was caught' if good else 'RED'}", flush=True)
+    return good
+
+
+# -------------------------------------------------------------------- git
+def tree(commit="HEAD"):
+    """The files the gate vouches for: the commit's tree without gate/attestation.json."""
+    return attest.attested_tree(commit)
+
+
+def clean():
+    """No change but a fresh gate/attestation.json."""
+    lines = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=True).stdout.splitlines()
+    return all(line[3:] == attest.PATH for line in lines)
+
+
+HOOK = """#!/bin/sh
+# Installed by tools/gate hook. A push to main needs a green "tools/gate full" for exactly the pushed files.
+root=$(git rev-parse --show-toplevel)
+while read -r _ sha remote _; do
+  [ "$remote" = refs/heads/main ] || continue
+  [ "$sha" = 0000000000000000000000000000000000000000 ] && continue
+  "$root/tools/gate" check "$sha" || exit 1
+done
+"""
+
+COMMIT_MSG_HOOK = """#!/bin/sh
+# Installed by tools/gate hook. Refuses Co-Authored-By trailers, AI/agent words, third-person narration, and personal emails.
+root=$(git rev-parse --show-toplevel)
+python3 "$root/packaging/public_text.py" --repo "$root" --commit-msg "$1"
+"""
+
+
+def _install_hook(name, content, marker):
+    path = Path(subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-path", f"hooks/{name}"], capture_output=True, text=True, check=True).stdout.strip())
+    if path.exists() and marker not in path.read_text():
+        sys.exit(f"{path} already holds another hook; add this to it:\n\n{content}")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(content)
+    path.chmod(0o755)
+    print(f"Installed {path}. Delete the file to remove it.")
+
+
+def hook():
+    _install_hook("pre-push", HOOK, "tools/gate")
+    _install_hook("commit-msg", COMMIT_MSG_HOOK, "packaging/public_text.py")
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("command", choices=["quick", "full", "nightly", "prove", "at", "hook", "check"])
+    a.add_argument("commit", nargs="?", help="for at and check")
+    a.add_argument("--only", default="")
+    a.add_argument("--skip", default="")
+    a.add_argument("--build", type=Path, default=ROOT / "build-gate")
+    o = a.parse_args()
+    if o.command == "hook":
+        return hook()
+    build, env = o.build.resolve(), settings()
+    build.mkdir(parents=True, exist_ok=True)
+    green = build / "green"
+    if o.command == "check":
+        if green.exists() and tree(o.commit) in green.read_text().split():
+            print("tools/gate: this version passed the full gate")
+            return
+        if tree(o.commit) != tree() or not clean():
+            sys.exit("tools/gate: check out the version you are pushing, with no other changes, and run tools/gate full")
+        o.command = "full"
+    only, skip = set(filter(None, o.only.split(","))), set(filter(None, o.skip.split(",")))
+    if o.command != "prove" and (unknown := (only | skip) - set(Gate.STAGES)):
+        sys.exit(f"unknown stage {unknown}; there are: {', '.join(Gate.STAGES)}")
+    with open(build / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit(f"another gate is running in {build}")
+        sys.exit(perform(o, build, env, only, skip, green))
+
+
+def perform(o, build, env, only, skip, green):
+    """Run the chosen command and return the exit code: 0 green, 1 red, 3 partial."""
+    if o.command == "prove":
+        if not (build / "_deps/juce-src").exists():
+            sys.exit("run tools/gate quick first: prove reuses its downloads")
+        return int(not prove(build, env, only))
+    if o.command == "at":
+        if not o.commit:
+            sys.exit("which commit?")
+        place = build / "at"
+        copy_tree(o.commit, place / "src")
+        stages = only or set(Gate.STAGES) - skip
+        g = Gate("full", place / "build", env, build / "_deps")
+        ok = g.go(stages, place / "src")
+        g.table(False)
+        return int(not ok)
+    stages = only or set(Gate.STAGES) - skip - ({"reaper"} if o.command == "quick" else set())
+    before = (tree(), clean())
+    g = Gate(o.command, build, env)
+    ok = g.go(stages)
+    partial = bool(only or skip)
+    if ok and not partial and o.command == "nightly" and not prove(build, env, set()):
+        ok = False
+        g.failed.append(("prove", "a seeded bug went unnoticed"))
+    g.table(partial)
+    if ok and not partial and o.command != "quick" and before == (tree(), True) and clean():
+        with open(green, "a") as f:
+            f.write(before[0] + "\n")
+        # The proof a release needs: commit it with tools/release.
+        rows = [{"stage": st, "checks": n, "failed": bad, "known": known, "seconds": round(t)} for st, n, bad, known, t in g.rows]
+        r = attest.write(rows, o.command, env.get("SFS_REAPER") or shutil.which("reaper") or "")
+        print(f"{attest.PATH}: {r['verdict']} for these files (tree {r['tree'][:12]}); tools/release commits it with a version")
+    return 0 if ok and not partial else 3 if ok else 1
+
+
+if __name__ == "__main__":
+    main()

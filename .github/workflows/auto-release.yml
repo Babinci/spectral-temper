@@ -1,0 +1,66 @@
+name: Automatic release
+# A push to main that changes version.txt releases that version, but only when the commit carries a green
+# gate attestation (gate/attestation.json, written by tools/gate full) for exactly its own files, and the
+# headless tests and the three platform builds pass. Any failure: no tag. See tools/release and docs/TESTING.md.
+# Started by hand it is a dry run (checks and builds, no tag) unless dry_run is false on main.
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check and build only, create no tag
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      dry_run: ${{ steps.check.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The attestation rules themselves
+        run: python3 tests/attest_test.py
+      - name: Gate attestation, version and changelog
+        id: check
+        env:
+          DISPATCH_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 tools/attest.py verify HEAD --release
+          dry=true
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ] || [ "$DISPATCH_DRY_RUN" = false ]; then dry=false; fi
+          fi
+          echo "version=$(cat version.txt)" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry" >> "$GITHUB_OUTPUT"
+          echo "v$(cat version.txt): attestation OK; dry run: $dry" >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-release:
+    needs: verify
+    uses: ./.github/workflows/release.yml
+    secrets:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+      P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+      ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+      ASC_API_ISSUER: ${{ secrets.ASC_API_ISSUER }}
+      ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    permissions:
+      contents: write
+      actions: read
+    with:
+      tag: v${{ needs.verify.outputs.version }}
+      dry_run: ${{ needs.verify.outputs.dry_run == 'true' }}

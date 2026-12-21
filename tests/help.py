@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Keep the help inventory in sync with all 250 JSFX sliders (+32 native max-cut params)."""
+
+import re
+from pathlib import Path
+
+src = next((Path(__file__).resolve().parents[1] / "Effects").glob("*.jsfx")).read_text()
+sliders = {int(i) for i in re.findall(r"^slider(\d+):", src, re.M)}
+assert sliders == set(range(1, 252))
+
+gt_start = src.index("function guide_text(n)")
+gt_end = src.index("function draw_help_row(")
+gt_block = src[gt_start:gt_end]
+cards = re.findall(
+    r'n==(\d+) \? (?:\(\s*)?guide_lines\("([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]*)","([^"]*)","([^"]*)","([^"]*)"\)',
+    gt_block,
+)
+# 39 was the old delay readout. The engine switch, Lookahead, and Point max cut have distinct help.
+assert {int(n) for n, *_ in cards} == set(range(1, 60)) - {39}, f"Got {len(cards)} cards"
+assert len(cards) == 58
+assert any(c[:2] == ("58","Edge") and "12 dB" in c[7] for c in cards)
+for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
+    assert 12 <= len(t1) <= 95, f"Card {n} ({title}) row 1 length {len(t1)}: {t1!r}"
+    assert 12 <= len(t2) <= 95, f"Card {n} ({title}) row 2 length {len(t2)}: {t2!r}"
+    if t3:
+        assert 3 <= len(t3) <= 95, f"Card {n} ({title}) row 3 length {len(t3)}: {t3!r}"
+    if t4:
+        assert 3 <= len(t4) <= 95, f"Card {n} ({title}) row 4 length {len(t4)}: {t4!r}"
+
+assert "Lookahead is remembered for Efficient" in src and "Applies in Efficient only" in src
+assert '"Click: listen to this band. Drag: sweep it by ear - stops when you let go."' in src, "Missing updated Listen tooltip"
+assert "this point never cuts more than" in gt_block.lower(), "Missing plain-English per-point Max cut help"
+assert "Legacy" not in src and "Fixed FFT" not in src
+for jargon in ("samples", "FFT", "detector", "filter length", "crossfade", "prominence"):
+    assert jargon.lower() not in gt_block.lower(), f"Forbidden jargon in help copy: {jargon}"
+assert not re.search(r"\bring[a-z]*\b", gt_block, re.I), "Forbidden 'ring' language in help copy"
+slider_lines = "\n".join(re.findall(r"^slider\d+:.*$", src, re.M))
+assert not re.search(r"\bring[a-z]*\b", slider_lines, re.I), "Forbidden 'ring' language in slider names"
+# v1 checks: Filter type card covers Heron/Canopy/Swallow; Knee card covers 6 dB/3 dB; no latency readout text or Release/Legacy
+ft_slider = re.search(r"^slider251:.*$", src, re.M).group(0)
+assert "adds 3 ms" not in src.lower() and "release" not in ft_slider.lower() and "legacy" not in ft_slider.lower(), f"Stale Release/Legacy or latency text: {ft_slider}"
+ft_card = [c for c in cards if c[0] == "57" or "Filter type" in c[1]]
+assert ft_card, "Missing Filter type help card"
+ft_text = " ".join(ft_card[0])
+for name in ("Heron", "Canopy", "Swallow"):
+    assert name in ft_text, f"Filter type help missing {name}: {ft_text!r}"
+knee_card = [c for c in cards if "Knee" in c[1]]
+assert knee_card and "6 dB for Heron, 3 dB for Canopy and Swallow" in " ".join(knee_card[0]), f"Knee help mismatch: {knee_card}"
+print("58 complete help cards, 251 JSFX sliders (+32 native point max cut = 283), v1 Heron/Canopy/Swallow/Knee copy verified")

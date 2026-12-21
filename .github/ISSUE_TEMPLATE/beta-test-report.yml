@@ -1,0 +1,85 @@
+name: Test report
+description: Report how Spectral Temper installs, scans, sounds, or behaves on your DAW and OS.
+title: "[Report] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Spectral Temper. Short reports — including "installed and worked cleanly on my DAW" — help most, especially on Windows and macOS hardware.
+
+  - type: input
+    id: version
+    attributes:
+      label: Spectral Temper version
+      placeholder: "e.g. 1.4.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Linux (x86-64)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: daw
+    attributes:
+      label: DAW and version
+      placeholder: "e.g. REAPER 7.86, Ableton Live 12, Cubase 14, Bitwig 5.3"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: format
+    attributes:
+      label: Format tested
+      options:
+        - label: VST3
+        - label: CLAP
+        - label: REAPER JSFX
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_status
+    attributes:
+      label: Install and DAW scan
+      options:
+        - Installed and scanned cleanly
+        - Installed after OS security prompt (SmartScreen / Gatekeeper)
+        - Failed to install or failed to scan
+        - Updated in-place from a previous version
+    validations:
+      required: true
+
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked well
+      placeholder: "Track types tested (vocal, bus, master), how it felt to drag points, sound/CPU impressions, in-plugin updates..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: issues
+    attributes:
+      label: What broke or felt off
+      placeholder: "Steps to reproduce, unexpected sound/clicks, UI overlap/scaling issues, DAW automation or recall bugs, or leave blank if everything worked."
+    validations:
+      required: false
+
+  - type: input
+    id: audio_setup
+    attributes:
+      label: Optional audio setup (engine, sample rate, buffer)
+      placeholder: "e.g. Efficient / Live, 48 kHz, 128 samples"
+    validations:
+      required: false

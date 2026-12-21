@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Release a version (stable or `-beta` pre-release) through the gate. Nobody tags by hand.
+
+  1. Commit the version: version.txt, the "## <version>" section in CHANGELOG.md (moved from Unreleased),
+     docs/RELEASE-NOTES.md, the version line of the JSFX, setup.iss, index.xml, README.md and docs/INSTALL.md.
+     Run `tools/release --sync-links [<version>]` to rewrite direct download links and version labels in
+     README.md and docs/INSTALL.md to match `version.txt`.
+  2. tools/gate full    (green writes gate/attestation.json for exactly these files)
+  3. tools/release <version>
+
+tools/release refuses unless the attestation is green for the current files, the version is higher than
+the latest tag and CHANGELOG.md has its section. It commits the attestation, fetches and rebases on
+origin/main (and, if the rebase or link sync changed any file, runs tools/gate full again), then pushes
+to main. On GitHub, .github/workflows/auto-release.yml checks the attestation again, runs the headless
+suites and the three platform builds, and only then creates tag v<version> and publishes the GitHub release (marked as a pre-release only when the tag contains "-").
+"""
+import re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import attest  # noqa: E402
+
+LINK_DOCS = ("README.md", "docs/INSTALL.md")
+VER_PAT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
+DL_URL_RE = re.compile(rf"(https://github\.com/Babinci/spectral-temper/releases/download/)v{VER_PAT}(/)")
+BOLD_VER_RE = re.compile(rf"(\*\*v?){VER_PAT}(\*\*)")
+MAIN_BUILD_RE = re.compile(rf"(`){VER_PAT}(\+main\.\d+`)")
+
+
+def sync_download_links(version, root=ROOT):
+    """Rewrite direct release download links and version strings in README.md and docs/INSTALL.md."""
+    tag = "v" + version.removeprefix("v")
+    ver = version.removeprefix("v")
+    changed = []
+    for rel in LINK_DOCS:
+        path = Path(root) / rel
+        if not path.exists():
+            continue
+        before = path.read_text(encoding="utf-8")
+        after = DL_URL_RE.sub(rf"\g<1>{tag}\g<2>", before)
+        after = BOLD_VER_RE.sub(rf"\g<1>{ver}\g<2>", after)
+        after = MAIN_BUILD_RE.sub(rf"\g<1>{ver}\g<2>", after)
+        if after != before:
+            path.write_text(after, encoding="utf-8")
+            changed.append(rel)
+    return changed
+
+
+def git(*args, check=True):
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=check)
+
+
+def refuse(lines):
+    for line in lines:
+        print(f"REFUSED: {line}")
+    sys.exit(1)
+
+
+def attestation_matches_worktree():
+    """Before it is committed: the attestation in the work tree must describe HEAD, and nothing else changed."""
+    import json
+    path = ROOT / attest.PATH
+    if not path.exists():
+        return [f"no {attest.PATH}: run tools/gate full first"]
+    dirty = [l[3:] for l in git("status", "--porcelain", "--untracked-files=all").stdout.splitlines() if l[3:] != attest.PATH]
+    if dirty:
+        return [f"uncommitted changes besides the attestation: {', '.join(dirty[:5])}"]
+    r = json.loads(path.read_text())
+    want = attest.attested_tree("HEAD")
+    bad = [] if r.get("tree") == want else [f"the gate ran on tree {r.get('tree')}, HEAD is {want}: run tools/gate full again"]
+    if r.get("verdict") != "GREEN":
+        bad.append(f"the gate was {r.get('verdict')}")
+    return bad
+
+
+def commit_attestation(version):
+    git("add", attest.PATH)
+    if git("diff", "--cached", "--quiet", check=False).returncode:
+        git("commit", "-q", "-m", f"Gate attestation for {version}")
+
+
+def main():
+    if len(sys.argv) in (2, 3) and sys.argv[1] == "--sync-links":
+        version = (sys.argv[2] if len(sys.argv) == 3 else (ROOT / "version.txt").read_text().strip()).removeprefix("v")
+        if not re.fullmatch(VER_PAT, version):
+            refuse([f"not a valid version: {version}"])
+        changed = sync_download_links(version)
+        print(f"Synced download links to v{version}: {', '.join(changed) if changed else 'already up to date'}")
+        return
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        sys.exit(__doc__)
+    version = sys.argv[1].removeprefix("v")
+    if (ROOT / "version.txt").read_text().strip() != version:
+        refuse([f"version.txt is {(ROOT / 'version.txt').read_text().strip()}, not {version}: commit the version first"])
+    git("fetch", "-q", "--tags", "origin")
+    refuse_list = attestation_matches_worktree()
+    if refuse_list:
+        refuse(refuse_list)
+    commit_attestation(version)
+    if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
+        refuse(bad)
+    # Rebase on what others pushed and keep README/INSTALL direct download links on v<version>.
+    before = attest.attested_tree("HEAD")
+    need_gate = False
+    if git("merge-base", "--is-ancestor", "origin/main", "HEAD", check=False).returncode:
+        r = git("rebase", "origin/main", check=False)
+        if r.returncode:
+            git("rebase", "--abort", check=False)
+            refuse([f"rebase on origin/main failed: {r.stderr.strip()[:300]}"])
+        if attest.attested_tree("HEAD") != before:
+            need_gate = True
+    if changed := sync_download_links(version):
+        git("add", *changed)
+        git("commit", "-q", "-m", f"Sync download links for v{version}")
+        need_gate = True
+    if need_gate:
+        print("Files changed during rebase/link sync: running tools/gate full again")
+        if subprocess.run([str(ROOT / "tools/gate"), "full"]).returncode:
+            refuse(["tools/gate full is not green after rebase/link sync"])
+        commit_attestation(version)
+        if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
+            refuse(bad)
+    r = git("push", "origin", "HEAD:refs/heads/main", check=False)
+    if r.returncode:
+        refuse([f"push failed: {r.stderr.strip()[:300]}"])
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    print(f"Pushed {sha[:12]} to main. auto-release.yml now checks it and, if all passes, tags v{version}.")
+
+
+if __name__ == "__main__":
+    main()

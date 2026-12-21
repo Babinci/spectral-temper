@@ -1,0 +1,77 @@
+{
+ "schema": 1,
+ "tree": "411d92b6fc49b98e87dd31f05f6f1789a4a9686c",
+ "tested_commit": "1cb304b1ce33860d7d134b591b26e9de082a3ef9",
+ "version": "1.4.0",
+ "gate": "full",
+ "verdict": "GREEN",
+ "stages": [
+  {
+   "stage": "build",
+   "checks": 1,
+   "failed": 0,
+   "known": 0,
+   "seconds": 188,
+   "passed": true
+  },
+  {
+   "stage": "release",
+   "checks": 1,
+   "failed": 0,
+   "known": 0,
+   "seconds": 1,
+   "passed": true
+  },
+  {
+   "stage": "portability",
+   "checks": 9,
+   "failed": 0,
+   "known": 0,
+   "seconds": 7,
+   "passed": true
+  },
+  {
+   "stage": "ctest",
+   "checks": 16,
+   "failed": 0,
+   "known": 0,
+   "seconds": 44,
+   "passed": true
+  },
+  {
+   "stage": "twin",
+   "checks": 39,
+   "failed": 0,
+   "known": 0,
+   "seconds": 331,
+   "passed": true
+  },
+  {
+   "stage": "shell",
+   "checks": 16,
+   "failed": 0,
+   "known": 0,
+   "seconds": 26,
+   "passed": true
+  },
+  {
+   "stage": "sound",
+   "checks": 3007,
+   "failed": 0,
+   "known": 0,
+   "seconds": 340,
+   "passed": true
+  },
+  {
+   "stage": "reaper",
+   "checks": 61,
+   "failed": 0,
+   "known": 0,
+   "seconds": 192,
+   "passed": true
+  }
+ ],
+ "time": "2026-12-21T18:39:40Z",
+ "host": "Linux x86_64, 20 threads",
+ "reaper": "v7.86"
+}

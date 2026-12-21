@@ -1,0 +1,105 @@
+# Testing Spectral Temper
+
+The Edge sweep compares the scripts used by JSFX and the native engine. It checks both ends, all three channel choices and each Edge position at 44.1, 48 and 96 kHz. A stronger setting must reduce the outer tone more, keep the body within 0.03 dB of Off and add zero samples in Live.
+
+One command tests the whole plug-in on your own computer, from the sound engine to the picture on the screen:
+
+```sh
+tools/gate quick     # before a commit: about a minute, plus the build
+tools/gate full      # before every push to main: adds a real REAPER
+```
+
+It ends with one table and one word. **GREEN** means every check passed. **RED** lists what failed and where the pictures are. **PARTIAL** means you left stages out, so it does not count.
+
+## The idea
+
+Tests that compare with a saved picture break with every design change, and they only look where somebody thought to look. Most of this gate asks a different question:
+
+> Whatever a host and a user do to the plug-in, it must then look and sound exactly like a brand-new one that opens the same project.
+
+So the test lets one instance live through a random life: play, stop, seek, change the sample rate, close and open the window, save and load, drag points, click menus. Then it opens a new instance with the same project, plays both the same material and compares them, every pixel and every sample. Any difference is a bug. The test does not need to know what the plug-in should look like.
+
+The sequence `open run:300 play run:500` checks that the editor keeps repainting when playback starts.
+
+When a life fails, the test removes steps until only the needed ones are left, and prints them.
+
+## What runs
+
+| Stage | What it proves | quick | full | nightly |
+|---|---|---|---|---|
+| build | It compiles from clean, patched sources | yes | yes | yes |
+| release | Version numbers agree and public text passes privacy and author-voice checks | yes | yes | yes |
+| portability | Our sources compile for Windows and macOS. The Windows pass hides names that Microsoft’s compiler does not have | yes | yes | yes |
+| ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
+| twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
+| shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
+| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound | a sample | all | all |
+| reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo, freeze, save and restart, offline renders at three sample rates | no | yes | yes |
+| prove | Every old bug, put back on purpose, is still caught | no | no | yes |
+
+All test signals are synthetic and made by the tests from fixed seeds. The repository holds no recordings.
+
+The test REAPER is separate from yours. It has its own invisible screen, settings folder and home folder, uses no sound device and sees only the plug-ins under test. Your REAPER can stay open.
+
+## Set up once
+
+You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv](https://docs.astral.sh/uv/), REAPER, Xvfb, `xdotool` and `xwd`. If a tool is not on your `PATH`, name it in `~/.config/sfs-gate.env`:
+
+```sh
+SFS_REAPER=/opt/REAPER/reaper
+SFS_XVFB=/path/to/Xvfb
+SFS_SYSROOT=/path/to/usr      # only if development headers live outside /usr
+```
+
+To make Git refuse a push to main without a green full run of exactly those files:
+
+```sh
+tools/gate hook
+```
+
+## When something is red
+
+- The table names the check. The full log is `build-gate/lab/gate.log`. Pictures are in `build-gate/lab/failures`, one of the old instance and one of the new one.
+- A failed life prints its steps. Run it alone with `build-gate/tests/e2e/sfs_twin once build-gate/lab/working.jsfx build-gate/lab/working.native.jsfx /tmp "open run:300 play run:500"`.
+- `tools/gate full --only twin` runs one stage.
+- `tools/gate at COMMIT --only twin` runs today’s checks on an older commit. Use it to find when a bug appeared.
+
+## Found a new bug? Make it red first
+
+1. **Write it down as a failing check, before you fix it.**
+   - Something went wrong after some steps: add a line to [`regressions.txt`](../tests/e2e/regressions.txt). The steps are plain words, listed at the top of the file.
+   - It needs a real host: add a check to [`real_host.py`](../tests/e2e/reaper/real_host.py).
+   - It is about sound: add a case to [`cases.h`](../tests/e2e/cases.h), and every sweep will use it.
+2. Run the stage and see it fail for the right reason.
+3. Fix the bug and see it pass.
+4. Add the bug to [`seeded.py`](../tests/e2e/seeded.py): the edit that brings it back and the stage that must notice. Run `tools/gate prove`. From then on, the gate proves that it can still catch this bug.
+
+Ask also why no random life found it. A missing kind of step in `random_life` is worth more than one more fixed case.
+
+## Intended changes
+
+- **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
+- **The look changes on purpose.** Do nothing. No pictures are stored.
+- **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible.
+
+## Releasing a version
+
+Nobody tags by hand. A release is a commit whose files passed the full gate:
+
+1. Commit the new version: `version.txt`, the `## <version>` section of `CHANGELOG.md` (moved from Unreleased), `docs/RELEASE-NOTES.md`, the JSFX `version:` line and help title, `packaging/setup.iss` and `index.xml`.
+2. `tools/gate full`. When it is green it writes `gate/attestation.json`: the attested tree, every stage with its checks and failures, the time, the kind of computer and the REAPER version.
+3. `tools/release <version>`. It refuses unless the attestation is green for exactly the committed files, the version is higher than the latest tag and the changelog has its section. Then it commits the attestation, rebases on `origin/main` (running the full gate again if the rebase brought in other changes) and pushes to main.
+
+On GitHub, [`auto-release.yml`](../.github/workflows/auto-release.yml) runs because `version.txt` changed. It checks the attestation again, runs the unit tests and builds Linux, Windows and macOS. Only when all of that passes does it create the tag `v<version>` and publish the GitHub release (marked as a pre-release only when the tag contains `-`). Any failure leaves no tag.
+
+**The attested tree** is the Git tree of the commit with the single file `gate/attestation.json` left out (`tools/attest.py tree`). The attestation can therefore sit in the commit it describes, and any other changed byte makes the trees differ. [`tests/attest_test.py`](../tests/attest_test.py) checks this, and that a red, partial or doctored attestation, a stale version and a missing changelog section are refused.
+
+A manual run of `auto-release.yml` defaults to a dry run. Clearing `dry_run` on `main` publishes the release after the checks pass. Finish review before that run or a version push. Stable versions (without `-`) publish without the pre-release flag. Pushing a `v*` tag by hand still runs `release.yml`.
+
+## What it cannot see
+
+- Windows and macOS: the sources compile here, but the plug-ins run only on Linux. GitHub builds the installers, and nobody has tested them in a DAW there.
+- Other hosts than REAPER, and real sound cards.
+- Whether it sounds good. That needs ears.
+- High-DPI OS scaling in real desktop compositors: the headless resize suite verifies VST3 and CLAP pixel parity against JSFX at 760 × 470, 1120 × 680, and 1680 × 1020, while real fractional-DPI monitors still need visual checks.
+- CPU load. `tests/benchmark.py` measures it.

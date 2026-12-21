@@ -1,0 +1,308 @@
+name: Build and release
+on:
+  push:
+    tags: ['v*']
+  # auto-release.yml calls this after it has checked the gate attestation; then this workflow creates the tag.
+  workflow_call:
+    secrets:
+      SIGNPATH_API_TOKEN:
+        required: false
+      BUILD_CERTIFICATE_BASE64:
+        required: false
+      P12_PASSWORD:
+        required: false
+      ASC_API_KEY_ID:
+        required: false
+      ASC_API_ISSUER:
+        required: false
+      ASC_API_KEY:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+    inputs:
+      tag:
+        description: Tag to create on this commit once the builds pass
+        type: string
+        required: true
+      dry_run:
+        description: Build and test only, create no tag
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Build all packages or retest one runner
+        type: choice
+        default: all
+        options: [all, ubuntu-22.04, windows-2022, macos-latest, macos-15, macos-15-intel]
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((inputs.platform == 'all' || !inputs.platform) && '["ubuntu-22.04","windows-2022","macos-15-intel"]' || format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.15'
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev libfreetype6-dev libfontconfig1-dev libcurl4-openssl-dev
+      - name: Check release metadata
+        run: python packaging/check-release.py
+      - name: Configure
+        shell: bash
+        run: |
+          args=()
+          case "$RUNNER_OS" in
+            Linux) args+=(-DSFS_TESTS=ON);;
+            macOS) args+=("-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");;
+            Windows) args+=(-G "Visual Studio 17 2022" -A x64);;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
+      - run: cmake --build build --config Release --parallel 3
+      - name: Test JSFX and native processor
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build -C Release --verbose
+      - run: python packaging/stage.py
+      - name: Verify Windows binaries have no dynamic MSVC runtime imports
+        if: runner.os == 'Windows'
+        run: python packaging/check-win-imports.py
+      - name: Stage unsigned Windows binaries for SignPath
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force signpath-in-bins, signpath-out-bins -ErrorAction SilentlyContinue
+          $vstDir = "stage\Spectral Temper.vst3\Contents\x86_64-win"
+          $eng = Get-ChildItem $vstDir -Filter "engine-*.dll" | Select-Object -First 1
+          if (!$eng) { throw "Bundled engine DLL not found in $vstDir" }
+          New-Item -ItemType Directory -Force "signpath-in-bins\vst3" | Out-Null
+          Copy-Item "$vstDir\Spectral Temper.vst3" "signpath-in-bins\vst3\Spectral Temper.vst3"
+          Copy-Item $eng.FullName "signpath-in-bins\vst3\$($eng.Name)"
+          Copy-Item "stage\Spectral Temper.clap" "signpath-in-bins\Spectral Temper.clap"
+          Copy-Item "dist\Spectral-Temper-engine-Windows-x64.dll" "signpath-in-bins\Spectral-Temper-engine-Windows-x64.dll"
+      - name: Upload unsigned Windows binaries
+        id: upload-unsigned-win-bins
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-win-bins
+          path: signpath-in-bins/
+          if-no-files-found: error
+      - name: Sign Windows binaries via SignPath
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: 'windows-binaries'
+          github-artifact-id: '${{ steps.upload-unsigned-win-bins.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signpath-out-bins'
+      - name: Install signed Windows binaries into stage and dist
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $vstDir = "stage\Spectral Temper.vst3\Contents\x86_64-win"
+          $eng = Get-ChildItem $vstDir -Filter "engine-*.dll" | Select-Object -First 1
+          Copy-Item "signpath-out-bins\vst3\Spectral Temper.vst3" "$vstDir\Spectral Temper.vst3" -Force
+          Copy-Item "signpath-out-bins\vst3\$($eng.Name)" $eng.FullName -Force
+          Copy-Item "signpath-out-bins\Spectral Temper.clap" "stage\Spectral Temper.clap" -Force
+          Copy-Item "signpath-out-bins\Spectral-Temper-engine-Windows-x64.dll" "dist\Spectral-Temper-engine-Windows-x64.dll" -Force
+          Remove-Item -Recurse -Force signpath-in-bins, signpath-out-bins
+      - name: Build Windows installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc packaging/setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload unsigned Windows installer
+        id: upload-unsigned-win-installer
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-win-installer
+          path: dist/Spectral-Temper-Windows-x64.exe
+          if-no-files-found: error
+      - name: Sign Windows installer via SignPath
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: 'windows-installer'
+          github-artifact-id: '${{ steps.upload-unsigned-win-installer.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signpath-out-installer'
+      - name: Verify Windows Authenticode signatures
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item "signpath-out-installer\Spectral-Temper-Windows-x64.exe" "dist\Spectral-Temper-Windows-x64.exe" -Force
+          Remove-Item -Recurse -Force signpath-out-installer
+          $vstDir = "stage\Spectral Temper.vst3\Contents\x86_64-win"
+          $eng = Get-ChildItem $vstDir -Filter "engine-*.dll" | Select-Object -First 1
+          $files = @(
+            "$vstDir\Spectral Temper.vst3",
+            $eng.FullName,
+            "stage\Spectral Temper.clap",
+            "dist\Spectral-Temper-engine-Windows-x64.dll",
+            "dist\Spectral-Temper-Windows-x64.exe"
+          )
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature -FilePath $f
+            Write-Host "$f => $($sig.Status) ($($sig.SignerCertificate.Subject))"
+            if ($sig.Status -ne 'Valid') { throw "Invalid signature on ${f}: $($sig.Status) $($sig.StatusMessage)" }
+          }
+      - name: Sign, notarize, and staple macOS bundles
+        if: runner.os == 'macOS' && vars.APPLE_SIGNING_ENABLED == 'true'
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER: ${{ secrets.ASC_API_ISSUER }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          for var in BUILD_CERTIFICATE_BASE64 P12_PASSWORD ASC_API_KEY_ID ASC_API_ISSUER ASC_API_KEY APPLE_TEAM_ID; do
+            if [ -z "${!var:-}" ]; then
+              echo "ERROR: Missing required secret $var" >&2
+              exit 1
+            fi
+          done
+          CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_API_KEY_ID}.p8"
+          NOTARY_DIR="$RUNNER_TEMP/notary-stage"
+          NOTARY_ZIP="$RUNNER_TEMP/notary-upload.zip"
+
+          CERT_PATH="$CERT_PATH" python3 -c 'import base64, os; open(os.environ["CERT_PATH"], "wb").write(base64.b64decode("".join(os.environ["BUILD_CERTIFICATE_BASE64"].split())))'
+          printf '%s\n' "$ASC_API_KEY" > "$ASC_KEY_PATH"
+          chmod 600 "$ASC_KEY_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/Developer ID Application:/ {print $2; exit}')"
+          if [ -z "$IDENTITY" ]; then
+            echo "ERROR: No Developer ID Application identity found in keychain" >&2
+            exit 1
+          fi
+          echo "Signing with identity: $IDENTITY"
+
+          for bundle in "stage/Spectral Temper.vst3" "stage/Spectral Temper.clap"; do
+            for dylib in "$bundle/Contents/MacOS"/engine-*.dylib; do
+              [ -f "$dylib" ] || continue
+              codesign --force --options runtime --timestamp --sign "$IDENTITY" "$dylib"
+            done
+            codesign --force --options runtime --timestamp --sign "$IDENTITY" "$bundle"
+            codesign --verify --deep --strict --verbose=2 "$bundle"
+            TEAM_GOT="$(codesign -dv --verbose=2 "$bundle" 2>&1 | awk -F= '/^TeamIdentifier=/ {print $2; exit}')"
+            if [ "$TEAM_GOT" != "$APPLE_TEAM_ID" ]; then
+              echo "ERROR: TeamIdentifier mismatch on $bundle (got $TEAM_GOT, expected $APPLE_TEAM_ID)" >&2
+              exit 1
+            fi
+          done
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "dist/Spectral-Temper-engine-macOS-universal.dylib"
+          codesign --verify --strict --verbose=2 "dist/Spectral-Temper-engine-macOS-universal.dylib"
+
+          rm -rf "$NOTARY_DIR" "$NOTARY_ZIP"
+          mkdir -p "$NOTARY_DIR"
+          cp -R "stage/Spectral Temper.vst3" "$NOTARY_DIR/"
+          cp -R "stage/Spectral Temper.clap" "$NOTARY_DIR/"
+          cp "dist/Spectral-Temper-engine-macOS-universal.dylib" "$NOTARY_DIR/"
+          ditto -c -k --keepParent "$NOTARY_DIR" "$NOTARY_ZIP"
+
+          SUBMIT_JSON="$RUNNER_TEMP/notary-result.json"
+          xcrun notarytool submit "$NOTARY_ZIP" \
+            --key "$ASC_KEY_PATH" \
+            --key-id "$ASC_API_KEY_ID" \
+            --issuer "$ASC_API_ISSUER" \
+            --wait \
+            --output-format json > "$SUBMIT_JSON" || true
+          cat "$SUBMIT_JSON"
+          STATUS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status",""))' "$SUBMIT_JSON")"
+          SUB_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id",""))' "$SUBMIT_JSON")"
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "Notarization failed with status: $STATUS" >&2
+            if [ -n "$SUB_ID" ]; then
+              xcrun notarytool log "$SUB_ID" --key "$ASC_KEY_PATH" --key-id "$ASC_API_KEY_ID" --issuer "$ASC_API_ISSUER" || true
+            fi
+            exit 1
+          fi
+
+          # Bare .dylib files cannot be stapled; Gatekeeper checks their notarization ticket online.
+          xcrun stapler staple "stage/Spectral Temper.vst3"
+          xcrun stapler staple "stage/Spectral Temper.clap"
+          xcrun stapler validate "stage/Spectral Temper.vst3"
+          xcrun stapler validate "stage/Spectral Temper.clap"
+      - name: Clean up temporary Apple signing credentials
+        if: always() && runner.os == 'macOS' && vars.APPLE_SIGNING_ENABLED == 'true'
+        run: |
+          rm -f "$RUNNER_TEMP/build_certificate.p12" "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/notary-upload.zip" "$RUNNER_TEMP/notary-result.json"
+          rm -rf "$RUNNER_TEMP/notary-stage"
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc stage dist/Spectral-Temper-macOS-universal.zip
+      - if: runner.os == 'Linux'
+        run: |
+          tar -C stage -czf dist/Spectral-Temper-Linux-x86_64.tar.gz .
+          cp 'Effects/Spectral Flex Shaper.jsfx' dist/Spectral-Temper.jsfx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.tag && inputs.dry_run == false)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO_TAG: ${{ inputs.tag }}
+        run: |
+          # A pushed tag (the manual fallback) must exist; an automatic release creates its tag on this commit.
+          if [ -n "$AUTO_TAG" ]; then tag="$AUTO_TAG"; how=(--target "$GITHUB_SHA"); else tag="$GITHUB_REF_NAME"; how=(--verify-tag); fi
+          pre=()
+          case "$tag" in *-*) pre=(--prerelease);; esac
+          python3 packaging/check-release.py "$tag" dist
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" "${how[@]}" "${pre[@]}" --title "Spectral Temper $tag" --notes-file ../docs/RELEASE-NOTES.md

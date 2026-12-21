@@ -1,0 +1,2150 @@
+desc:Spectral Flex Shaper
+version:1.0.0-local.1
+author:Wojtek
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Wojtek and contributors
+// Standalone resonance processor, 2026-12-16. See README and PROVENANCE.md.
+// No warranty.
+
+options:no_meter gfx_hz=20
+in_pin:Left
+in_pin:Right
+in_pin:Key left
+in_pin:Key right
+out_pin:Left
+out_pin:Right
+
+slider1:30<0,100,0.1>-Depth
+slider2:3<-12,28,0.1>-Threshold dB
+slider3:50<0,100,0.1>-Timing
+slider4:50<0,100,0.1>-ReTilt Amount
+slider5:100<0,100,0.1>-Mix
+slider6:0<-12,12,0.1>-Output dB
+slider7:85<0,100,0.1>-Selectivity
+slider8:50<0,100,0.1>-Sharpness
+slider9:15<0.1,1000,0.1>-Attack ms
+slider10:70<1,5000,0.1>-Release ms
+slider11:60<0,100,0.1>-Frequency Timing Tilt
+slider12:60<0,100,0.1>-Transient Shield
+slider13:3<0,24,0.1>-Knee dB
+slider14:18<0,24,0.1>-Maximum Cut dB
+slider15:100<0,100,0.1>-Stereo Link
+slider16:0<-100,100,0.1>-Mid Side Weight
+slider17:0<0,2,1{Internal,Sidechain Duck,Sidechain Match}>-Mode
+slider18:1<0,2,1{Low,Balanced,High}>-Resolution
+slider19:800<100,5000,1>-ReTilt Pivot Hz
+slider20:250<20,4000,1>-ReTilt Speed ms
+slider21:20<20,20000,1>-Frequency Limit Low
+slider22:20000<20,20000,1>-Frequency Limit High
+slider23:0<0,1,1{Enabled,Bypassed}>-Points
+
+slider24:0<0,2,1{Empty,Active,Bypassed}>-P01 On
+slider25:1000<20,20000,0.1>-P01 Freq
+slider26:0<-36,36,0.01>-P01 Gain
+slider27:4<0.3,40,0.01>-P01 Q
+
+slider28:0<0,2,1{Empty,Active,Bypassed}>-P02 On
+slider29:1000<20,20000,0.1>-P02 Freq
+slider30:0<-36,36,0.01>-P02 Gain
+slider31:4<0.3,40,0.01>-P02 Q
+
+slider32:0<0,2,1{Empty,Active,Bypassed}>-P03 On
+slider33:1000<20,20000,0.1>-P03 Freq
+slider34:0<-36,36,0.01>-P03 Gain
+slider35:4<0.3,40,0.01>-P03 Q
+
+slider36:0<0,2,1{Empty,Active,Bypassed}>-P04 On
+slider37:1000<20,20000,0.1>-P04 Freq
+slider38:0<-36,36,0.01>-P04 Gain
+slider39:4<0.3,40,0.01>-P04 Q
+
+slider40:0<0,2,1{Empty,Active,Bypassed}>-P05 On
+slider41:1000<20,20000,0.1>-P05 Freq
+slider42:0<-36,36,0.01>-P05 Gain
+slider43:4<0.3,40,0.01>-P05 Q
+
+slider44:0<0,2,1{Empty,Active,Bypassed}>-P06 On
+slider45:1000<20,20000,0.1>-P06 Freq
+slider46:0<-36,36,0.01>-P06 Gain
+slider47:4<0.3,40,0.01>-P06 Q
+
+slider48:0<0,2,1{Empty,Active,Bypassed}>-P07 On
+slider49:1000<20,20000,0.1>-P07 Freq
+slider50:0<-36,36,0.01>-P07 Gain
+slider51:4<0.3,40,0.01>-P07 Q
+
+slider52:0<0,2,1{Empty,Active,Bypassed}>-P08 On
+slider53:1000<20,20000,0.1>-P08 Freq
+slider54:0<-36,36,0.01>-P08 Gain
+slider55:4<0.3,40,0.01>-P08 Q
+
+slider56:0<0,2,1{Empty,Active,Bypassed}>-P09 On
+slider57:1000<20,20000,0.1>-P09 Freq
+slider58:0<-36,36,0.01>-P09 Gain
+slider59:4<0.3,40,0.01>-P09 Q
+
+slider60:0<0,2,1{Empty,Active,Bypassed}>-P10 On
+slider61:1000<20,20000,0.1>-P10 Freq
+slider62:0<-36,36,0.01>-P10 Gain
+slider63:4<0.3,40,0.01>-P10 Q
+
+slider64:0<0,2,1{Empty,Active,Bypassed}>-P11 On
+slider65:1000<20,20000,0.1>-P11 Freq
+slider66:0<-36,36,0.01>-P11 Gain
+slider67:4<0.3,40,0.01>-P11 Q
+
+slider68:0<0,2,1{Empty,Active,Bypassed}>-P12 On
+slider69:1000<20,20000,0.1>-P12 Freq
+slider70:0<-36,36,0.01>-P12 Gain
+slider71:4<0.3,40,0.01>-P12 Q
+
+slider72:0<0,2,1{Empty,Active,Bypassed}>-P13 On
+slider73:1000<20,20000,0.1>-P13 Freq
+slider74:0<-36,36,0.01>-P13 Gain
+slider75:4<0.3,40,0.01>-P13 Q
+
+slider76:0<0,2,1{Empty,Active,Bypassed}>-P14 On
+slider77:1000<20,20000,0.1>-P14 Freq
+slider78:0<-36,36,0.01>-P14 Gain
+slider79:4<0.3,40,0.01>-P14 Q
+
+slider80:0<0,2,1{Empty,Active,Bypassed}>-P15 On
+slider81:1000<20,20000,0.1>-P15 Freq
+slider82:0<-36,36,0.01>-P15 Gain
+slider83:4<0.3,40,0.01>-P15 Q
+
+slider84:0<0,2,1{Empty,Active,Bypassed}>-P16 On
+slider85:1000<20,20000,0.1>-P16 Freq
+slider86:0<-36,36,0.01>-P16 Gain
+slider87:4<0.3,40,0.01>-P16 Q
+
+slider88:0<0,2,1{Empty,Active,Bypassed}>-P17 On
+slider89:1000<20,20000,0.1>-P17 Freq
+slider90:0<-36,36,0.01>-P17 Gain
+slider91:4<0.3,40,0.01>-P17 Q
+
+slider92:0<0,2,1{Empty,Active,Bypassed}>-P18 On
+slider93:1000<20,20000,0.1>-P18 Freq
+slider94:0<-36,36,0.01>-P18 Gain
+slider95:4<0.3,40,0.01>-P18 Q
+
+slider96:0<0,2,1{Empty,Active,Bypassed}>-P19 On
+slider97:1000<20,20000,0.1>-P19 Freq
+slider98:0<-36,36,0.01>-P19 Gain
+slider99:4<0.3,40,0.01>-P19 Q
+
+slider100:0<0,2,1{Empty,Active,Bypassed}>-P20 On
+slider101:1000<20,20000,0.1>-P20 Freq
+slider102:0<-36,36,0.01>-P20 Gain
+slider103:4<0.3,40,0.01>-P20 Q
+
+slider104:0<0,2,1{Empty,Active,Bypassed}>-P21 On
+slider105:1000<20,20000,0.1>-P21 Freq
+slider106:0<-36,36,0.01>-P21 Gain
+slider107:4<0.3,40,0.01>-P21 Q
+
+slider108:0<0,2,1{Empty,Active,Bypassed}>-P22 On
+slider109:1000<20,20000,0.1>-P22 Freq
+slider110:0<-36,36,0.01>-P22 Gain
+slider111:4<0.3,40,0.01>-P22 Q
+
+slider112:0<0,2,1{Empty,Active,Bypassed}>-P23 On
+slider113:1000<20,20000,0.1>-P23 Freq
+slider114:0<-36,36,0.01>-P23 Gain
+slider115:4<0.3,40,0.01>-P23 Q
+
+slider116:0<0,2,1{Empty,Active,Bypassed}>-P24 On
+slider117:1000<20,20000,0.1>-P24 Freq
+slider118:0<-36,36,0.01>-P24 Gain
+slider119:4<0.3,40,0.01>-P24 Q
+
+slider120:0<0,2,1{Empty,Active,Bypassed}>-P25 On
+slider121:1000<20,20000,0.1>-P25 Freq
+slider122:0<-36,36,0.01>-P25 Gain
+slider123:4<0.3,40,0.01>-P25 Q
+
+slider124:0<0,2,1{Empty,Active,Bypassed}>-P26 On
+slider125:1000<20,20000,0.1>-P26 Freq
+slider126:0<-36,36,0.01>-P26 Gain
+slider127:4<0.3,40,0.01>-P26 Q
+
+slider128:0<0,2,1{Empty,Active,Bypassed}>-P27 On
+slider129:1000<20,20000,0.1>-P27 Freq
+slider130:0<-36,36,0.01>-P27 Gain
+slider131:4<0.3,40,0.01>-P27 Q
+
+slider132:0<0,2,1{Empty,Active,Bypassed}>-P28 On
+slider133:1000<20,20000,0.1>-P28 Freq
+slider134:0<-36,36,0.01>-P28 Gain
+slider135:4<0.3,40,0.01>-P28 Q
+
+slider136:0<0,2,1{Empty,Active,Bypassed}>-P29 On
+slider137:1000<20,20000,0.1>-P29 Freq
+slider138:0<-36,36,0.01>-P29 Gain
+slider139:4<0.3,40,0.01>-P29 Q
+
+slider140:0<0,2,1{Empty,Active,Bypassed}>-P30 On
+slider141:1000<20,20000,0.1>-P30 Freq
+slider142:0<-36,36,0.01>-P30 Gain
+slider143:4<0.3,40,0.01>-P30 Q
+
+slider144:0<0,2,1{Empty,Active,Bypassed}>-P31 On
+slider145:1000<20,20000,0.1>-P31 Freq
+slider146:0<-36,36,0.01>-P31 Gain
+slider147:4<0.3,40,0.01>-P31 Q
+
+slider148:0<0,2,1{Empty,Active,Bypassed}>-P32 On
+slider149:1000<20,20000,0.1>-P32 Freq
+slider150:0<-36,36,0.01>-P32 Gain
+slider151:4<0.3,40,0.01>-P32 Q
+
+slider152:1<0,1,1{Live,Efficient}>-Engine
+slider153:0<0,1,1{Off,On}>-Delta
+
+slider154:100<0,200,0.1>-P01 Depth %
+slider155:100<0,200,0.1>-P02 Depth %
+slider156:100<0,200,0.1>-P03 Depth %
+slider157:100<0,200,0.1>-P04 Depth %
+slider158:100<0,200,0.1>-P05 Depth %
+slider159:100<0,200,0.1>-P06 Depth %
+slider160:100<0,200,0.1>-P07 Depth %
+slider161:100<0,200,0.1>-P08 Depth %
+slider162:100<0,200,0.1>-P09 Depth %
+slider163:100<0,200,0.1>-P10 Depth %
+slider164:100<0,200,0.1>-P11 Depth %
+slider165:100<0,200,0.1>-P12 Depth %
+slider166:100<0,200,0.1>-P13 Depth %
+slider167:100<0,200,0.1>-P14 Depth %
+slider168:100<0,200,0.1>-P15 Depth %
+slider169:100<0,200,0.1>-P16 Depth %
+slider170:100<0,200,0.1>-P17 Depth %
+slider171:100<0,200,0.1>-P18 Depth %
+slider172:100<0,200,0.1>-P19 Depth %
+slider173:100<0,200,0.1>-P20 Depth %
+slider174:100<0,200,0.1>-P21 Depth %
+slider175:100<0,200,0.1>-P22 Depth %
+slider176:100<0,200,0.1>-P23 Depth %
+slider177:100<0,200,0.1>-P24 Depth %
+slider178:100<0,200,0.1>-P25 Depth %
+slider179:100<0,200,0.1>-P26 Depth %
+slider180:100<0,200,0.1>-P27 Depth %
+slider181:100<0,200,0.1>-P28 Depth %
+slider182:100<0,200,0.1>-P29 Depth %
+slider183:100<0,200,0.1>-P30 Depth %
+slider184:100<0,200,0.1>-P31 Depth %
+slider185:100<0,200,0.1>-P32 Depth %
+slider186:0<0,40,1>-Lookahead ms
+
+@init
+// The four circular inputs occupy page zero. Each real FFT fits within one page.
+function reserve(size) local(start) (
+  start=cursor_mem;
+  cursor_mem+=size;
+  start;
+);
+dsp_mix_initialized=0;
+ext_nodenorm = 0;
+gfx_ext_retina = 1;
+RING_SIZE = 16384; RING_MASK = RING_SIZE-1; BANDS = 240;
+dsp_log_gain = log(10)/20; dsp_power_db = 10/log(10); dsp_LOG2 = log(2);
+dsp_ring_l = 0; dsp_ring_r = 16384; dsp_sc_l = 32768; dsp_sc_r = 49152;
+dsp_fft_a = 65536; dsp_fft_b = 73728; dsp_h_prev_l = 81920; dsp_h_cur_l = 90112;
+dsp_h_prev_r = 98304; dsp_h_cur_r = 106496;
+cursor_mem = 114688;
+// Separate 64K pages keep the audition FFT clear of UI and shaping buffers.
+tap_l=524288; tap_r=tap_l+16384;
+ear_design=557056;
+ear_mask=589824; ear_temp=606208; ear_old=622592;
+ear_l=638976; ear_r=ear_l+1024; ear_prior=ear_r+1024;
+
+// Sample the point's log-Gaussian on a fine grid. Keep a symmetric impulse
+// inside the available lookahead. Taper only the outer 15% to limit leakage.
+function listen_design(fc,q)
+local(h,k,v,a,t,x,n,support,norm,omega,lo,hi,scale)
+(
+  h=.5/q; h=log(h+sqrt(1+h*h));
+  memset(ear_design,0,32768);
+  lo=max(1,ceil(fc*32768/srate*exp(-5.1*h)));
+  hi=min(16384,floor(fc*32768/srate*exp(5.1*h)));
+  k=lo; scale=0;
+  loop(max(0,hi-lo+1),
+    x=log(k*srate/(32768*fc))/h;
+    v=exp(-log(2)*x*x);
+    ear_design[k==16384?1:2*k]=v; scale+=v;k+=1;
+  );
+  // Sub-bin bands still have a centre even if no grid sample falls inside.
+  scale<0.0000000001 ? ear_design[2*max(1,floor(fc*32768/srate+.5))]=1;
+  fft_ipermute(ear_design,16384);ifft_real(ear_design,32768);
+  n=ear_n; support=ear_d-ear_h;
+  memset(ear_mask,0,n);
+  omega=2*$pi*fc/srate;
+  norm=ear_mask[0]=ear_design[0];
+  k=1;
+  loop(support,
+    t=max(0,(k/support-.85)/.15);
+    a=ear_design[k]*(.5+.5*cos($pi*t));
+    ear_mask[k]=ear_mask[n-k]=a;
+    norm+=2*a*cos(k*omega);k+=1;
+  );
+  fft_real(ear_mask,n);fft_permute(ear_mask,ear_d);
+  // Measure both forward and round-trip gains of the host real FFT.
+  memset(ear_temp,0,n);ear_temp[0]=1;
+  fft_real(ear_temp,n);scale=ear_temp[0];ifft_real(ear_temp,n);
+  scale=1/(scale*norm*ear_temp[0]);
+  ear_mask[0]*=scale; ear_mask[1]*=scale;
+  k=2; loop(ear_d-1,
+    ear_mask[k]*=scale; ear_mask[k+1]=0;k+=2;
+  );
+  fft_ipermute(ear_mask,ear_d);
+  ear_fc=fc;ear_q=q;
+);
+function listen_filter(ring,dst,mask)
+local(pos,len,dc,ny)
+(
+  pos=(tap_head-ear_n)&16383;
+  len=min(16384-pos,ear_n);
+  memcpy(ear_temp,ring+pos,len);
+  len<ear_n ? memcpy(ear_temp+len,ring,ear_n-len);
+  fft_real(ear_temp,ear_n);
+  // The packed DC and Nyquist values need independent real multipliers.
+  dc=ear_temp[0]*mask[0];ny=ear_temp[1]*mask[1];
+  convolve_c(ear_temp,mask,ear_d);ear_temp[0]=dc;ear_temp[1]=ny;
+  ifft_real(ear_temp,ear_n);
+  memcpy(dst,ear_temp+ear_d,ear_h);
+);
+function listen_channel(ring,dst,changing)
+local(i)
+(
+  listen_filter(ring,dst,ear_mask);
+  changing ? (
+    listen_filter(ring,ear_prior,ear_old);
+    i=0;loop(ear_h,
+      dst[i]=ear_prior[i]+(dst[i]-ear_prior[i])*(i+1)/ear_h;
+      i+=1;
+    );
+  );
+);
+function listen_block()
+local(changing)
+(
+  changing=solo_running && (ear_fc!=solo_freq || ear_q!=solo_q);
+  changing ? memcpy(ear_old,ear_mask,ear_n);
+  changing || !solo_running ? listen_design(solo_freq,solo_q);
+  listen_channel(tap_l,ear_l,changing);listen_channel(tap_r,ear_r,changing);
+  solo_running=1;ear_pos=0;
+);
+
+dsp_out_l=reserve(2048);
+dsp_out_r=reserve(2048);
+dsp_freq_grid=reserve(BANDS);
+dsp_ear_mult=reserve(BANDS);
+power_alpha=reserve(BANDS);
+power_ema_l=reserve(BANDS);
+power_ema_r=reserve(BANDS);
+dsp_limit_grid=reserve(BANDS);
+dsp_attack_grid=reserve(BANDS);
+dsp_release_grid=reserve(BANDS);
+tilt_k_grid=reserve(BANDS);
+tilt_u_grid=reserve(BANDS);
+dsp_low_start=reserve(BANDS);
+dsp_low_count=reserve(BANDS);
+dsp_low_norm=reserve(BANDS);
+dsp_high_start=reserve(BANDS);
+dsp_high_count=reserve(BANDS);
+dsp_high_norm=reserve(BANDS);
+dsp_low_bins=reserve(512);
+dsp_low_weights=reserve(512);
+dsp_high_bins=reserve(2048);
+dsp_high_weights=reserve(2048);
+dsp_energy_l=reserve(BANDS);
+dsp_energy_r=reserve(BANDS);
+dsp_main_l=reserve(BANDS);
+dsp_main_r=reserve(BANDS);
+dsp_main_low_l=reserve(BANDS);
+dsp_main_low_r=reserve(BANDS);
+dsp_side_low_l=reserve(BANDS);
+dsp_side_low_r=reserve(BANDS);
+dsp_hann_lo=reserve(136);
+dsp_log_energy=reserve(BANDS);
+dsp_base0=reserve(BANDS);
+dsp_trimmed=reserve(BANDS);
+dsp_cut_l=reserve(BANDS);
+dsp_cut_r=reserve(BANDS);
+dsp_smooth_l=reserve(BANDS);
+dsp_smooth_r=reserve(BANDS);
+dsp_prev_db_l=reserve(BANDS);
+dsp_prev_db_r=reserve(BANDS);
+dsp_last_cut_l=reserve(BANDS);
+dsp_last_cut_r=reserve(BANDS);
+dsp_scratch=reserve(BANDS);
+dsp_point_offset=reserve(BANDS);
+dsp_point_gain=reserve(32);
+dsp_point_q=reserve(32);
+depth_current=reserve(32);
+depth_order=reserve(32);
+depth_count=reserve(BANDS);
+depth_offsets=reserve(BANDS*32);
+depth_amounts=reserve(BANDS*32);
+removed=reserve(32);
+dsp_window_low=reserve(8192);
+dsp_window_high=reserve(2048);
+cepstrum_base=reserve(4096);
+cepstrum_frac=reserve(4096);
+cepstrum_valid=reserve(4096);
+cepstrum_taper=reserve(8192);
+dsp_xfade_cur=reserve(2048);
+dsp_xfade_prev=reserve(2048);
+dsp_smooth_pad=reserve(250);
+dsp_log_freq_grid=reserve(BANDS);
+dsp_point_log_freq=reserve(32);
+dsp_point_cached_on=reserve(32);
+harmonic_prom=reserve(BANDS);
+harmonic_scores=reserve(BANDS);
+harmonic_width=reserve(BANDS);
+harmonic_taper=reserve(BANDS);
+dsp_point_state_l=reserve(BANDS);
+dsp_point_state_r=reserve(BANDS);
+dsp_point_combined=reserve(BANDS);
+dsp_point_score_z=reserve(BANDS);
+dsp_point_score_tmp=reserve(BANDS);
+harmonic_offsets=reserve(6);
+harmonic_offsets[0]=0;harmonic_offsets[1]=24;harmonic_offsets[2]=38;
+harmonic_offsets[3]=48;harmonic_offsets[4]=56;harmonic_offsets[5]=62;
+
+
+// Publish extrema without blocking the audio thread on a graphics read.
+function meter_atomic_max(address,value) local(previous) (
+  previous=atomic_get(address[0]);
+  while(value>previous && atomic_setifequal(address[0],previous,value)!=previous) (
+    previous=atomic_get(address[0]);
+  );
+);
+function meter_atomic_min(address,value) local(previous) (
+  previous=atomic_get(address[0]);
+  while(value<previous && atomic_setifequal(address[0],previous,value)!=previous) (
+    previous=atomic_get(address[0]);
+  );
+);
+
+// The detector and point smoother reuse the same mirrored band boundaries.
+mirror=reserve(BANDS+32)+16;
+idx=-16;
+loop(BANDS+32,
+  mirror[idx]=idx<0 ? -idx-1 : idx>=BANDS ? 2*BANDS-idx-1 : idx;
+  idx+=1;
+);
+
+// Each bank is inside a separate FFT page. Tap storage uses WDL real-FFT
+// normalization (a unit impulse is represented by 0.5 in the time buffer).
+function streaming_bank(addr) (720896+((addr-81920)/8192)*65536;);
+function partition(bank,taps,h,n)
+local(b)
+(
+  memcpy(bank,taps,16);
+  b=16;
+  while(b<h) (
+    memcpy(bank+2*b,taps,2*b);
+    fft_real(bank+2*b,2*b);
+    b*=2;
+  );
+  memcpy(bank+16384,taps,n);
+  fft_real(bank+16384,n);
+);
+function flat_bank(addr)
+(
+  memset(dsp_fft_a,0,filter_fft_size);dsp_fft_a[0]=.5;
+  partition(streaming_bank(addr),dsp_fft_a,dsp_hop,filter_fft_size);
+);
+// Multiply all packed pairs, restoring independent DC and Nyquist products.
+function inverse_product(buf,mask,n)
+local(dc,ny)
+(
+  dc=buf[0]*mask[0];ny=buf[1]*mask[1];
+  convolve_c(buf,mask,n/2);
+  buf[0]=dc;buf[1]=ny;ifft_real(buf,n);
+);
+// At the start of a hop, render its history with the unknown input zeroed.
+// At each later binary split, the completed left half contributes to the
+// right half exactly once. Only one FFT size is due per 16-sample tile.
+function stream_tile(ring,idx,pos,h,size,prev,cur,morph,dst)
+local(b,n,count,k,off,src,len,out,w,inv)
+(
+  pos==0 ? (b=h;n=size;count=n-h;off=16384;) : (
+    b=pos&(-pos);n=2*b;count=b;off=n;
+  );
+  src=(idx-count)&16383;
+  len=min(count,16384-src);
+  memcpy(stream_a,ring+src,len);
+  len<count ? memcpy(stream_a+len,ring,count-len);
+  memset(stream_a+count,0,b);
+  fft_real(stream_a,n);
+  morph ? (memcpy(stream_b,stream_a,n);inverse_product(stream_b,prev+off,n););
+  inverse_product(stream_a,cur+off,n);
+  inv=.5/n;k=0;out=dst+pos;
+  morph ? (
+    loop(b,
+      w=stream_fade[(size==16384?2048:0)+pos+k];
+      out[k]+=inv*(stream_b[count+k]+w*(stream_a[count+k]-stream_b[count+k]));
+      k+=1;
+    );
+  ) : (
+    loop(b,out[k]+=inv*stream_a[count+k];k+=1;);
+  );
+);
+function stream_sample(ring,idx,pos,h,n,prev,cur,morph,dst)
+local(k,old,new,z)
+(
+  pos==0 ? memset(dst,0,h);
+  (pos&15)==0 ? stream_tile(ring,idx,pos,h,n,prev,cur,morph,dst);
+  k=0;old=new=0;
+  morph ? (
+    loop((pos&15)+1,
+      z=ring[(idx-k)&16383];new+=z*cur[k];old+=z*prev[k];k+=1;
+    );
+    new=old+stream_fade[(n==16384?2048:0)+pos]*(new-old);
+  ) : (
+    loop((pos&15)+1,new+=ring[(idx-k)&16383]*cur[k];k+=1;);
+  );
+  dst[pos]+2*new;
+);
+stream_a=655360;stream_b=671744;stream_fade=688128;
+stream_mid=1048576;stream_side=1064960;
+ear_bank=1114112;ear_bank_old=1179648;
+ear_render_l=1245184;ear_render_r=1247232;
+
+// The symmetric audition filter needs future audio. In Live, factor its
+// log-Gaussian magnitude into a causal response with the same cepstral method.
+function live_band(fc,q)
+local(h,x,i,k,v,lr,li,n,bins,p)
+(
+  n=16384;bins=n/2;p=ear_design;
+  h=.5/q;h=log(h+sqrt(1+h*h));
+  memset(p,0,n);p[0]=-18;i=1;
+  loop(bins,
+    x=log(i*srate/(n*fc))/h;
+    p[i==bins?1:2*i]=max(-18,-log(2)*x*x);i+=1;
+  );
+  fft_ipermute(p,bins);ifft_real(p,n);
+  p[0]/=(2*n);i=1;loop(bins-1,p[i]*=1/n;i+=1;);
+  p[bins]/=(2*n);memset(p+bins+1,0,bins-1);
+  fft_real(p,n);fft_permute(p,bins);
+  p[0]=exp(p[0]);p[1]=exp(p[1]);k=2;
+  loop(bins-1,
+    lr=exp(p[k]);li=p[k+1];p[k]=lr*cos(li);p[k+1]=lr*sin(li);k+=2;
+  );
+  fft_ipermute(p,bins);ifft_real(p,n);
+  i=0;loop(n-512,p[i]*=(i<14848?1:.5+.5*cos($pi*(i-14848)/1024))/(2*n);i+=1;);
+  memset(p+n-512,0,512);
+  partition(ear_bank,p,512,n);
+  ear_fc=fc;ear_q=q;
+);
+function live_listen()
+local(i)
+(
+  !solo_running ? (ear_pos=0;ear_dry=ear_band=0;ear_gain=1;);
+  ear_pos==0 ? (
+    ear_morph=solo_running && (ear_fc!=solo_freq || ear_q!=solo_q);
+    ear_morph ? memcpy(ear_bank_old,ear_bank,32768);
+    ear_morph || !solo_running ? live_band(solo_freq,solo_q);
+    solo_running=1;
+  );
+  i=(tap_head-1)&16383;
+  ear_a=stream_sample(tap_l,i,ear_pos,512,16384,ear_bank_old,ear_bank,ear_morph,ear_render_l);
+  ear_b=stream_sample(tap_r,i,ear_pos,512,16384,ear_bank_old,ear_bank,ear_morph,ear_render_r);
+  ear_pos=(ear_pos+1)&511;
+);
+
+function dsp_clear_response(dsp_dst)
+local(dsp_k)
+(
+  memset(dsp_dst,0,filter_fft_size);
+  dsp_dst[0]=1; dsp_dst[1]=1;
+  dsp_k=1; loop(dsp_bins-1, dsp_dst[2*dsp_k]=1; dsp_k+=1;);
+);
+
+function dsp_prepare_weights(dsp_length,dsp_starts,dsp_counts,dsp_norms,dsp_indices,dsp_weights,dsp_low_limit,dsp_high_limit)
+local(dsp_b,dsp_hz,dsp_center,dsp_lo,dsp_hi,dsp_k,dsp_frac,dsp_weight,dsp_sum,dsp_pos,dsp_count)
+(
+  dsp_b=0;dsp_pos=0;
+  loop(BANDS,
+    dsp_hz=dsp_freq_grid[dsp_b];dsp_center=dsp_hz*dsp_length/srate;
+    (dsp_hz<=dsp_low_limit || dsp_hz>=dsp_high_limit) ? (
+      dsp_starts[dsp_b]=dsp_pos;dsp_counts[dsp_b]=0;dsp_norms[dsp_b]=0;
+    ) : (
+    dsp_lo=max(1,ceil(dsp_center*pow(2,-1.5/24)));
+    dsp_hi=min(dsp_length/2-1,floor(dsp_center*pow(2,1.5/24)));
+    dsp_starts[dsp_b]=dsp_pos;dsp_sum=0;dsp_count=0;
+    dsp_hi<dsp_lo ? (
+      dsp_k=max(1,min(dsp_length/2-2,floor(dsp_center)));
+      dsp_frac=max(0,min(1,dsp_center-dsp_k));
+      dsp_indices[dsp_pos]=dsp_k;dsp_weights[dsp_pos]=1-dsp_frac;
+      dsp_indices[dsp_pos+1]=dsp_k+1;dsp_weights[dsp_pos+1]=dsp_frac;
+      dsp_pos+=2;dsp_count=2;dsp_sum=1;
+    ) : (
+      dsp_k=dsp_lo;loop(dsp_hi-dsp_lo+1,
+        dsp_weight=.5+.5*cos($pi*24*log((dsp_k*srate/dsp_length)/dsp_hz)/(1.5*dsp_LOG2));
+        dsp_indices[dsp_pos]=dsp_k;
+        dsp_weights[dsp_pos]=dsp_weight;
+        dsp_sum+=dsp_weight;
+        dsp_pos+=1;
+        dsp_count+=1;
+        dsp_k+=1;
+      );
+    );
+    dsp_counts[dsp_b]=dsp_count;
+    dsp_norms[dsp_b]=(dsp_hz/1000)/(max(dsp_sum,0.00000000000000000001)*.375*dsp_length);
+    );
+    dsp_b+=1;
+  );
+);
+
+// Prepare two Hann analysis windows and the overlap-save filter for this rate.
+function prepare_filters(dsp_mode)
+local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp_blend)
+(
+  dsp_scale = srate >= 88200 ? 2 : 1;
+  long_fft_size=4096*dsp_scale; short_fft_size=1024*dsp_scale;
+  dsp_mode == 0 ? (filter_fft_size=2048*dsp_scale; dsp_hop=256*dsp_scale;) : (
+    filter_fft_size=4096*dsp_scale;
+    dsp_hop=dsp_mode==1 ? 1024*dsp_scale : 256*dsp_scale;
+  );
+  dsp_bins=filter_fft_size/2;
+  dsp_filter_len=filter_fft_size-dsp_hop+1;
+  live=slider152<.5;
+  look_ms=floor(max(0,min(40,slider186))+.5);
+  look_n=min(16383,floor(.001*srate*look_ms+.5));
+  dsp_delay=live?0:dsp_hop;
+  live ? (
+    flat_bank(dsp_h_prev_l);flat_bank(dsp_h_cur_l);
+    flat_bank(dsp_h_prev_r);flat_bank(dsp_h_cur_r);
+    memset(stream_mid,0,32768);
+    dsp_j=0;loop(512,stream_fade[2048+dsp_j]=.5-.5*cos($pi*(dsp_j+.5)/512);dsp_j+=1;);
+    dsp_j=0;loop(dsp_hop,
+      stream_fade[dsp_j]=.5-.5*cos($pi*(dsp_j+.5)/dsp_hop);
+      dsp_j+=1;
+    );
+  );
+  pdc_bot_ch=0; pdc_top_ch=2; pdc_delay=dsp_delay+look_n;
+  memset(dsp_ring_l,0,RING_SIZE);
+  memset(dsp_ring_r,0,RING_SIZE);
+  memset(dsp_sc_l,0,RING_SIZE);
+  memset(dsp_sc_r,0,RING_SIZE);
+  memset(dsp_out_l,0,2048); memset(dsp_out_r,0,2048);
+  memset(dsp_smooth_l,0,BANDS); memset(dsp_smooth_r,0,BANDS);
+  memset(dsp_last_cut_l,0,BANDS); memset(dsp_last_cut_r,0,BANDS);
+  dsp_clear_response(dsp_h_prev_l);
+  dsp_clear_response(dsp_h_cur_l);
+  dsp_clear_response(dsp_h_prev_r);
+  dsp_clear_response(dsp_h_cur_r);
+  memset(dsp_fft_a,0,filter_fft_size); dsp_fft_a[0]=1;
+  fft_real(dsp_fft_a,filter_fft_size);
+  fft_permute(dsp_fft_a,dsp_bins);
+  fft_ipermute(dsp_fft_a,dsp_bins);
+  ifft_real(dsp_fft_a,filter_fft_size);
+  dsp_inv_fft=1/dsp_fft_a[0];
+  dsp_j=0;
+  loop(long_fft_size,dsp_window_low[dsp_j]=.5-.5*cos(2*$pi*dsp_j/long_fft_size);
+  dsp_j+=1;);
+  dsp_j=0;
+  loop(short_fft_size,dsp_window_high[dsp_j]=.5-.5*cos(2*$pi*dsp_j/short_fft_size);
+  dsp_j+=1;);
+  tilt_k_norm=0;dsp_j=0;
+  loop(BANDS,
+    dsp_freq_grid[dsp_j]=20*pow(2,dsp_j/24);
+    dsp_blend=max(0,min(1,(dsp_freq_grid[dsp_j]-350)/350));
+    harmonic_width[dsp_j]=max((1-dsp_blend)*srate/long_fft_size+dsp_blend*srate/short_fft_size,.043*dsp_freq_grid[dsp_j]);
+    harmonic_taper[dsp_j]=max(0,min(1,(2400-dsp_freq_grid[dsp_j])/800));
+    dsp_log_freq_grid[dsp_j]=log(dsp_freq_grid[dsp_j]);
+    dsp_ear_mult[dsp_j]=(1-.35/(1+pow(dsp_freq_grid[dsp_j]/120,4)))
+      *(1+.25*exp(-.5*sqr(log(dsp_freq_grid[dsp_j]/3300)/(.65*dsp_LOG2))))
+      *(1-.30/(1+pow(14000/dsp_freq_grid[dsp_j],6)));
+    power_alpha[dsp_j]=1-exp(-dsp_hop/(max(.025,min(.080,.040*pow(1000/dsp_freq_grid[dsp_j],.30)))*srate));
+    tilt_k_grid[dsp_j]=(dsp_freq_grid[dsp_j]*dsp_freq_grid[dsp_j])/(dsp_freq_grid[dsp_j]*dsp_freq_grid[dsp_j]+60*60)
+      *(1+1.5119*dsp_freq_grid[dsp_j]*dsp_freq_grid[dsp_j]/(dsp_freq_grid[dsp_j]*dsp_freq_grid[dsp_j]+1500*1500));
+    tilt_u_grid[dsp_j]=log(dsp_freq_grid[dsp_j]/1000)/dsp_LOG2;
+    tilt_k_norm+=tilt_k_grid[dsp_j];
+    dsp_j+=1;
+  );
+  dsp_prepare_weights(long_fft_size,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights,0,700);
+  dsp_prepare_weights(short_fft_size,dsp_high_start,dsp_high_count,dsp_high_norm,dsp_high_bins,dsp_high_weights,350,1000000);
+  dsp_j=1;
+  loop(dsp_bins-1,
+    dsp_f=dsp_j*srate/filter_fft_size;
+    dsp_index=24*log(max(dsp_f,20)/20)/dsp_LOG2;
+    dsp_base=max(0,min(BANDS-2,floor(dsp_index)));
+    dsp_frac=max(0,min(1,dsp_index-dsp_base));
+    cepstrum_base[dsp_j]=dsp_base;
+    cepstrum_frac[dsp_j]=dsp_frac;
+    cepstrum_valid[dsp_j]=dsp_f>=20 && dsp_f<=20000;
+    dsp_j+=1;
+  );
+  dsp_tail=dsp_filter_len-dsp_hop-1;dsp_j=0;
+  loop(filter_fft_size,
+    dsp_z=dsp_j<dsp_tail ? 1 : dsp_j<dsp_filter_len ? .5+.5*cos($pi*(dsp_j-dsp_tail)/(dsp_filter_len-dsp_tail-1)) : 0;
+    cepstrum_taper[dsp_j]=dsp_inv_fft*dsp_z;dsp_j+=1;
+  );
+  dsp_j=0;loop(dsp_hop,
+    dsp_w=.5-.5*cos($pi*(dsp_j+.5)/dsp_hop);
+    dsp_xfade_cur[dsp_j]=dsp_w*dsp_inv_fft;
+    dsp_xfade_prev[dsp_j]=(1-dsp_w)*dsp_inv_fft;
+    dsp_j+=1;
+  );
+  dsp_blend_step=1/(.015*srate);
+  memset(dsp_point_log_freq,0,32);memset(dsp_point_cached_on,0,32);
+  memset(dsp_point_gain,0,32);
+  memset(dsp_point_q,0,32);
+  memset(dsp_point_offset,0,BANDS);memset(depth_count,0,BANDS);depth_negative=0;
+  memset(dsp_point_state_l,0,BANDS);memset(dsp_point_state_r,0,BANDS);
+  dsp_point_last_input_mode=-1;
+  dsp_last_points_bypass=-1;dsp_last_sharpness=-1;
+  // The detector always sees the current sample. Only the audio path waits.
+  det_l=1310720;det_r=det_l+16384;memset(det_l,0,32768);
+  dsp_position=0;
+  dsp_samples_seen=0;
+
+  dsp_out_position=0;
+  dsp_wet_ready=0;
+  dsp_wet_blend=0;
+  // Delay the wet enable flag alongside the signal, including a return
+  // from zero Depth in the middle of a hop.
+  wet_flags=1249280;
+  memset(wet_flags,0,dsp_hop);
+  dsp_response_changed_l=0;dsp_response_changed_r=0;
+  dsp_rebuild_tick=0;
+  dsp_low_tick=0;
+  dsp_low_cache_ready=0;
+  dsp_low_last_mode=-1;
+  dsp_low_last_ms=-1;
+  memset(dsp_main_low_l,0,BANDS);memset(dsp_main_low_r,0,BANDS);
+  memset(dsp_side_low_l,0,BANDS);memset(dsp_side_low_r,0,BANDS);
+  dsp_fast_power=0; dsp_slow_power=0; dsp_transient_hold=0;
+  memset(power_ema_l,0,BANDS);memset(power_ema_r,0,BANDS);
+  power_init_l=0;power_init_r=0;
+  tilt_slope=0;
+  dsp_shelf_A=1;
+  dsp_shelf_invA=1;
+  dsp_shelf_k=0;
+  dsp_shelf_state_l=0;
+  dsp_shelf_state_r=0;
+  dsp_shelf_had_state=0;
+  tilt_last_pivot=-1;
+  solo_blend=0; solo_running=0; tap_head=0;
+  memset(tap_l,0,32768);
+
+  dsp_last_timing=-1000;
+  dsp_last_attack=-1000;
+  dsp_last_release=-1000;
+  dsp_last_tilt=-1000;
+  dsp_last_low=-1000;dsp_last_high=-1000;dsp_linked_share=1;
+  dsp_current_mode=dsp_mode; dsp_current_rate=srate; engine_id=slider152;
+);
+
+function dsp_band_power_cached(dsp_buf,dsp_b,dsp_starts,dsp_counts,dsp_norms,dsp_indices,dsp_weights)
+local(dsp_pos,dsp_count,dsp_k,dsp_w,dsp_re,dsp_im,dsp_sum)
+(
+  dsp_pos=dsp_starts[dsp_b];dsp_count=dsp_counts[dsp_b];dsp_sum=0;
+  loop(dsp_count,
+    dsp_k=dsp_indices[dsp_pos];dsp_w=dsp_weights[dsp_pos];
+    dsp_re=dsp_buf[2*dsp_k];
+    dsp_im=dsp_buf[2*dsp_k+1];
+    dsp_sum+=dsp_w*(dsp_re*dsp_re+dsp_im*dsp_im);
+    dsp_pos+=1;
+  );
+  dsp_sum*dsp_norms[dsp_b];
+);
+
+// Copy each ring segment once for L/R. Mid/side still needs both inputs.
+function window_channel(a,b,ch,ms,w,n) local(i,pos,first,src,v) (
+  pos=(dsp_position-n+RING_SIZE)&RING_MASK;
+  i=0;
+  ms ? (
+    loop(n,
+      v=ch==0 ? .5*(a[pos]+b[pos]) : .5*(a[pos]-b[pos]);
+      dsp_fft_a[i]=v*w[i];
+      pos=(pos+1)&RING_MASK; i+=1;
+    );
+  ) : (
+    src=ch==0 ? a : b;
+    first=min(n,RING_SIZE-pos);
+    memcpy(dsp_fft_a,src+pos,first);
+    first<n ? memcpy(dsp_fft_a+first,src,n-first);
+    loop(n,dsp_fft_a[i]*=w[i]; i+=1;);
+  );
+);
+
+function dsp_spectrum_to_bands(dsp_input_a,dsp_input_b,dsp_channel,dsp_is_ms,dsp_dst,dsp_low_cache,dsp_refresh_low)
+local(dsp_j,dsp_blend,dsp_low,dsp_high)
+(
+  dsp_refresh_low ? (
+    window_channel(dsp_input_a,dsp_input_b,dsp_channel,dsp_is_ms,dsp_window_low,long_fft_size);
+    fft_real(dsp_fft_a,long_fft_size);
+    fft_permute(dsp_fft_a,long_fft_size/2);
+    dsp_j=0;
+    loop(BANDS,
+      dsp_low_cache[dsp_j]=dsp_freq_grid[dsp_j]<700 ? dsp_band_power_cached(dsp_fft_a,dsp_j,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights) : 0;
+      dsp_j+=1;
+    );
+  );
+  window_channel(dsp_input_a,dsp_input_b,dsp_channel,dsp_is_ms,dsp_window_high,short_fft_size);
+  fft_real(dsp_fft_a,short_fft_size); fft_permute(dsp_fft_a,short_fft_size/2);
+  dsp_j=0;
+  loop(BANDS,
+    dsp_blend=max(0,min(1,(dsp_freq_grid[dsp_j]-350)/350));
+    dsp_low=dsp_low_cache[dsp_j];
+    dsp_high=dsp_freq_grid[dsp_j]>350 ? dsp_band_power_cached(dsp_fft_a,dsp_j,dsp_high_start,dsp_high_count,dsp_high_norm,dsp_high_bins,dsp_high_weights) : 0;
+    dsp_dst[dsp_j]=dsp_low*(1-dsp_blend)+dsp_high*dsp_blend;
+    dsp_j+=1;
+  );
+);
+
+// Sum threshold offsets in log frequency. Smooth the automation over 5 ms.
+function dsp_calculate_points()
+local(
+  dsp_i, dsp_b, dsp_base, dsp_alpha, dsp_on,
+  dsp_half, dsp_x, dsp_target_log, dsp_target_gain, dsp_target_q,
+  dsp_old_log, dsp_old_gain, dsp_old_q, dsp_dirty, k, j, m, d, w, idx, total, p, a
+)
+(
+  dsp_alpha=1-exp(-dsp_hop/(.005*srate));
+  dsp_dirty=slider23!=dsp_last_points_bypass;
+  dsp_i=0;
+  loop(32,
+    dsp_base=24+4*dsp_i;
+    dsp_on=slider23<.5 && floor(slider(dsp_base)+.5)==1 && !removed[dsp_i];
+    d=dsp_on ? max(0,min(200,slider(154+dsp_i))) : 100;
+    d!=depth_current[dsp_i] ? (depth_current[dsp_i]=d;dsp_dirty=1;);
+    dsp_on!=dsp_point_cached_on[dsp_i] ? dsp_dirty=1;
+    dsp_on ? (
+      dsp_target_log=log(max(20,slider(dsp_base+1)));
+      dsp_target_gain=slider(dsp_base+2);
+      dsp_target_q=max(.3,slider(dsp_base+3));
+      dsp_old_log=dsp_point_log_freq[dsp_i];
+      dsp_old_gain=dsp_point_gain[dsp_i];
+      dsp_old_q=dsp_point_q[dsp_i];
+      dsp_old_log<=0 ? (dsp_old_log=dsp_target_log;
+      dsp_old_gain=dsp_target_gain;
+      dsp_old_q=dsp_target_q;
+      dsp_dirty=1;);
+      dsp_point_log_freq[dsp_i]=dsp_old_log+dsp_alpha*(dsp_target_log-dsp_old_log);
+      dsp_point_gain[dsp_i]=dsp_old_gain+dsp_alpha*(dsp_target_gain-dsp_old_gain);
+      dsp_point_q[dsp_i]=dsp_old_q+dsp_alpha*(dsp_target_q-dsp_old_q);
+      abs(dsp_point_log_freq[dsp_i]-dsp_old_log)>0.000001 || abs(dsp_point_gain[dsp_i]-dsp_old_gain)>0.000001 ||
+        abs(dsp_point_q[dsp_i]-dsp_old_q)>0.000001 ? dsp_dirty=1;
+    ) : (
+      dsp_point_log_freq[dsp_i]=0;dsp_point_gain[dsp_i]=0;dsp_point_q[dsp_i]=0;
+    );
+    dsp_point_cached_on[dsp_i]=dsp_on;dsp_i+=1;
+  );
+  dsp_dirty ? (
+    // A depth layer contains all points reaching that percentage. Keep the
+    // slot order for equal depths so the 100% path sums exactly as before.
+    memset(dsp_point_offset,0,BANDS);
+    memset(depth_count,0,BANDS);
+    depth_negative=0; total=0; dsp_i=0;
+    loop(32,
+      d=depth_current[dsp_i];
+      dsp_point_cached_on[dsp_i] && d>0 && abs(dsp_point_gain[dsp_i])>0.00000001 ? (
+        k=total;
+        while(k>0 && depth_current[depth_order[k-1]]<d) (
+          depth_order[k]=depth_order[k-1];k-=1;
+        );
+        depth_order[k]=dsp_i;total+=1;
+      );
+      dsp_i+=1;
+    );
+    k=0;
+    loop(total,
+      dsp_i=depth_order[k]; d=depth_current[dsp_i];
+      dsp_half=1/(2*dsp_point_q[dsp_i]);
+      dsp_half=log(dsp_half+sqrt(1+dsp_half*dsp_half));
+      dsp_b=0;
+      loop(BANDS,
+        dsp_x=(dsp_log_freq_grid[dsp_b]-dsp_point_log_freq[dsp_i])/dsp_half;
+        abs(dsp_x)<5.1 ? (
+          w=dsp_point_gain[dsp_i]*exp(-log(2)*dsp_x*dsp_x);
+          dsp_point_offset[dsp_b]+=w;
+          idx=dsp_b*32+depth_count[dsp_b];
+          depth_count[dsp_b]==0 || depth_amounts[idx-1]!=d ? (
+            depth_amounts[idx]=d;depth_count[dsp_b]+=1;idx+=1;
+          );
+          depth_offsets[idx-1]=dsp_point_offset[dsp_b];
+        );
+        dsp_b+=1;
+      );
+      k+=1;
+    );
+    dsp_b=0;
+    loop(BANDS,
+      p=32*dsp_b; m=depth_count[dsp_b];
+      m==1 && depth_amounts[p]==100 ? depth_count[dsp_b]=0 : (
+        j=0;loop(m,
+          depth_offsets[p+j]<0 ? depth_negative=1;
+          a=j+1<m ? depth_amounts[p+j+1] : 0;
+          depth_amounts[p+j]=(depth_amounts[p+j]-a)*.01;j+=1;
+        );
+      );
+      dsp_b+=1;
+    );
+  );
+  dsp_last_points_bypass=slider23;
+);
+
+function dsp_freq_limit_weight(dsp_freq)
+local(dsp_lo,dsp_hi,dsp_a,dsp_b,dsp_x,dsp_wlo,dsp_whi)
+(
+  dsp_lo=max(20,min(20000,slider21)); dsp_hi=max(20,min(20000,slider22));
+  dsp_lo > dsp_hi ? (dsp_x=dsp_lo;dsp_lo=dsp_hi;dsp_hi=dsp_x;);
+  dsp_a=dsp_lo*pow(2,-.25); dsp_b=dsp_hi*pow(2,.25);
+  dsp_wlo=dsp_lo <= 20 ? 1 : dsp_freq <= dsp_a ? 0 : dsp_freq >= dsp_lo ? 1 : .5-.5*cos($pi*log(dsp_freq/dsp_a)/log(dsp_lo/dsp_a));
+  dsp_whi=dsp_hi >= 20000 ? 1 : dsp_freq >= dsp_b ? 0 : dsp_freq <= dsp_hi ? 1 : .5+.5*cos($pi*log(dsp_freq/dsp_hi)/log(dsp_b/dsp_hi));
+  dsp_wlo*dsp_whi;
+);
+
+function dsp_update_detector_coefficients()
+local(dsp_i,dsp_timing,dsp_scale,dsp_attack,dsp_release)
+(
+  slider3!=dsp_last_timing || slider9!=dsp_last_attack || slider10!=dsp_last_release || slider11!=dsp_last_tilt ? (
+    dsp_timing=pow(2,2*(slider3-50)/50);dsp_i=0;
+    loop(BANDS,
+      dsp_scale=max(.35,min(3,pow(1000/dsp_freq_grid[dsp_i],.40*(slider11/100))));
+      dsp_attack=max(.1,slider9)*.001*dsp_timing*dsp_scale;
+      dsp_release=max(1,slider10)*.001*dsp_timing*dsp_scale;
+      dsp_attack_grid[dsp_i]=1-exp(-dsp_hop/(dsp_attack*srate));
+      dsp_release_grid[dsp_i]=1-exp(-dsp_hop/(dsp_release*srate));
+      dsp_i+=1;
+    );
+    dsp_last_timing=slider3;
+    dsp_last_attack=slider9;
+    dsp_last_release=slider10;
+    dsp_last_tilt=slider11;
+  );
+  slider21!=dsp_last_low || slider22!=dsp_last_high ? (
+    dsp_i=0;
+    loop(BANDS,dsp_limit_grid[dsp_i]=dsp_freq_limit_weight(dsp_freq_grid[dsp_i]);
+    dsp_i+=1;);
+    dsp_last_low=slider21;dsp_last_high=slider22;
+  );
+);
+
+function dsp_smooth_frequency(dsp_src,dsp_dst)
+local(
+  dsp_sig, dsp_r0, dsp_r1, dsp_blend, dsp_b,
+  dsp_j, dsp_index, dsp_sum0, dsp_sum1, dsp_out0,
+  dsp_out1, dsp_pass, dsp_u
+)
+(
+  slider8!=dsp_last_sharpness ? (
+    dsp_u=1-max(0,min(1,slider8/100));dsp_sig=.5+2.5*pow(dsp_u,2.321928);
+    dsp_cached_r0=max(0,min(4,floor((sqrt(1+4*dsp_sig*dsp_sig)-1)/2)));
+    dsp_cached_r1=min(5,dsp_cached_r0+1);
+    dsp_cached_blend=(dsp_sig*dsp_sig-dsp_cached_r0*(dsp_cached_r0+1))/max(1,dsp_cached_r1*(dsp_cached_r1+1)-dsp_cached_r0*(dsp_cached_r0+1));
+    dsp_last_sharpness=slider8;
+  );
+  dsp_r0=dsp_cached_r0;dsp_r1=dsp_cached_r1;dsp_blend=dsp_cached_blend;
+  memcpy(dsp_dst,dsp_src,BANDS);
+  dsp_pass=0;
+  loop(3,
+    memcpy(dsp_smooth_pad+5,dsp_dst,BANDS);dsp_j=0;
+    loop(5,dsp_smooth_pad[4-dsp_j]=dsp_dst[dsp_j];
+    dsp_smooth_pad[5+BANDS+dsp_j]=dsp_dst[BANDS-1-dsp_j];
+    dsp_j+=1;);
+    dsp_sum0=0;dsp_sum1=0;dsp_j=-dsp_r1;
+    loop(2*dsp_r1+1,
+      dsp_index=5+dsp_j;
+      dsp_sum1+=dsp_smooth_pad[dsp_index];
+      abs(dsp_j)<=dsp_r0 ? dsp_sum0+=dsp_smooth_pad[dsp_index];
+      dsp_j+=1;
+    );
+    dsp_b=0;
+    loop(BANDS,
+      dsp_out0=dsp_sum0/(2*dsp_r0+1); dsp_out1=dsp_sum1/(2*dsp_r1+1);
+      dsp_scratch[dsp_b]=dsp_out0*(1-dsp_blend)+dsp_out1*dsp_blend;
+      dsp_b<BANDS-1 ? (
+        dsp_sum0+=dsp_smooth_pad[5+dsp_b+dsp_r0+1]-dsp_smooth_pad[5+dsp_b-dsp_r0];
+        dsp_sum1+=dsp_smooth_pad[5+dsp_b+dsp_r1+1]-dsp_smooth_pad[5+dsp_b-dsp_r1];
+      );
+      dsp_b+=1;
+    );
+    memcpy(dsp_dst,dsp_scratch,BANDS); dsp_pass+=1;
+  );
+);
+
+// Subtract shared harmonic prominence only when at least four of six
+// harmonics agree. Transient/sidechain paths retain the unmodified detector.
+function dsp_harmonic_protect()
+local(dsp_k,dsp_j,dsp_v,dsp_t1,dsp_t2,dsp_t3,dsp_t4,dsp_total,dsp_confidence,dsp_merit,dsp_best_merit,dsp_best_k,dsp_best_c,
+      dsp_s0,dsp_s1,dsp_s2,dsp_s3,dsp_reference,dsp_i,dsp_f,dsp_f0,dsp_ratio,dsp_harmonic,dsp_mask,dsp_amount)
+(
+  dsp_best_merit=0;dsp_best_k=0;dsp_best_c=0;dsp_k=44;
+  loop(56,
+    dsp_t1=-1000000;
+    dsp_t2=-1000000;
+    dsp_t3=-1000000;
+    dsp_t4=-1000000;
+    dsp_total=0;
+    dsp_j=0;
+    loop(6,
+      dsp_v=harmonic_prom[dsp_k+harmonic_offsets[dsp_j]];
+      dsp_total+=max(0,min(12,dsp_v));
+      dsp_v>dsp_t1 ? (dsp_t4=dsp_t3;dsp_t3=dsp_t2;dsp_t2=dsp_t1;dsp_t1=dsp_v;) :
+      dsp_v>dsp_t2 ? (dsp_t4=dsp_t3;dsp_t3=dsp_t2;dsp_t2=dsp_v;) :
+      dsp_v>dsp_t3 ? (dsp_t4=dsp_t3;
+      dsp_t3=dsp_v;) : dsp_v>dsp_t4 ? dsp_t4=dsp_v;
+      dsp_j+=1;
+    );
+    dsp_confidence=max(0,min(1,(dsp_t4-3.5)/1.5));
+    dsp_merit=dsp_confidence*dsp_total;
+    dsp_merit>dsp_best_merit ? (dsp_best_merit=dsp_merit;
+    dsp_best_k=dsp_k;
+    dsp_best_c=dsp_confidence;);
+    dsp_k+=1;
+  );
+  dsp_best_merit>0 ? (
+    dsp_s0=harmonic_scores[dsp_best_k];dsp_s1=harmonic_scores[dsp_best_k+24];
+    dsp_s2=harmonic_scores[dsp_best_k+38];dsp_s3=harmonic_scores[dsp_best_k+48];
+    dsp_reference=dsp_best_c*max(0,min(18,(dsp_s0+dsp_s1+dsp_s2+dsp_s3-min(min(dsp_s0,dsp_s1),min(dsp_s2,dsp_s3))-max(max(dsp_s0,dsp_s1),max(dsp_s2,dsp_s3)))*.5));
+    dsp_f0=dsp_freq_grid[dsp_best_k];dsp_i=0;
+    loop(BANDS,
+      dsp_f=dsp_freq_grid[dsp_i];
+      dsp_ratio=dsp_f/dsp_f0;
+      dsp_harmonic=floor(dsp_ratio+.5);
+      dsp_harmonic>=1 && harmonic_taper[dsp_i]>0 && dsp_ratio<12 ? (
+        dsp_mask=max(0,min(1,(2-abs(dsp_f-dsp_harmonic*dsp_f0)/harmonic_width[dsp_i])/.75));
+        dsp_mask*=max(0,min(1,(12-dsp_ratio)/4))*harmonic_taper[dsp_i];
+        dsp_amount=dsp_reference*dsp_mask;
+        harmonic_scores[dsp_i]-=min(max(harmonic_scores[dsp_i],0),dsp_amount);
+      );
+      dsp_i+=1;
+    );
+  );
+);
+
+// Three reflected 9-band box averages: a stable local score for the
+// incremental cut created by negative point offsets.
+function dsp_smooth_point_scores()
+local(dsp_pass,dsp_i,dsp_j,dsp_sum)
+(
+  memcpy(dsp_point_score_z,harmonic_scores,BANDS);dsp_pass=0;
+  loop(3,
+    dsp_sum=0;
+    dsp_j=-4;
+    loop(9,dsp_sum+=dsp_point_score_z[mirror[dsp_j]];
+    dsp_j+=1;);
+    dsp_i=0;loop(BANDS,
+      dsp_point_score_tmp[dsp_i]=dsp_sum/9;
+      dsp_sum+=dsp_point_score_z[mirror[dsp_i+5]]-dsp_point_score_z[mirror[dsp_i-4]];
+      dsp_i+=1;
+    );
+    memcpy(dsp_point_score_z,dsp_point_score_tmp,BANDS);dsp_pass+=1;
+  );
+);
+
+function dsp_point_target(dsp_score,dsp_offset,dsp_i,dsp_channel_weight,dsp_knee)
+local(dsp_excess,dsp_soft,dsp_raw_cut,dsp_cap)
+(
+  dsp_excess=(dsp_score-slider2-dsp_offset)*dsp_floor_gate;
+  dsp_soft=dsp_excess<=0 ? 0 : dsp_excess>=dsp_knee ? dsp_excess-.5*dsp_knee : sqr(dsp_excess)/(2*dsp_knee);
+  dsp_raw_cut=3*(slider1/100)*dsp_ear_mult[dsp_i]*dsp_soft;
+  dsp_cap=max(0,1.35*dsp_score-min(0,dsp_offset)-min(0,slider2));
+  -min(slider14,min(dsp_cap,dsp_raw_cut))*dsp_limit_grid[dsp_i]*dsp_channel_weight;
+);
+
+// Compare local prominence to the point-adjusted threshold in each band.
+function dsp_detector(dsp_input,dsp_ema,dsp_previous,dsp_smooth,dsp_dst,dsp_channel_weight,dsp_channel,dsp_activity_ok,dsp_point_state)
+local(
+  dsp_i, dsp_j, dsp_sum, dsp_base, dsp_prom,
+  dsp_broad, dsp_score, dsp_excess, dsp_knee, dsp_soft,
+  dsp_target, dsp_coef, dsp_flux_count, dsp_frame_mean, dsp_mean_le,
+  dsp_raw, dsp_init, dsp_active, dsp_raw_cut, dsp_cap,
+  dsp_has_negative, dsp_has_tail, dsp_split, dsp_offset, dsp_extra,
+  dsp_penalty, dsp_point_coef, p, base_gr, neutral_gr, layer, ratio, cap
+)
+(
+  dsp_frame_mean=0;dsp_i=0;
+  loop(BANDS,dsp_frame_mean+=dsp_input[dsp_i];dsp_i+=1;);
+  dsp_frame_mean/=BANDS;
+  dsp_active=slider2<28 && dsp_samples_seen>=long_fft_size && dsp_frame_mean>0.000000000000000001 && dsp_activity_ok;
+  dsp_init=dsp_channel==0 ? power_init_l : power_init_r;
+  dsp_active ? (
+    dsp_i=0;dsp_flux_count=0;dsp_mean_le=0;
+    loop(BANDS,
+      dsp_raw=dsp_power_db*log(max(dsp_input[dsp_i],0.000000000001));
+      dsp_init ? dsp_ema[dsp_i]+=power_alpha[dsp_i]*(dsp_input[dsp_i]-dsp_ema[dsp_i]) : (dsp_ema[dsp_i]=dsp_input[dsp_i];
+      dsp_previous[dsp_i]=dsp_raw;);
+      dsp_log_energy[dsp_i]=dsp_power_db*log(max(dsp_ema[dsp_i],0.000000000001));
+      dsp_mean_le+=dsp_log_energy[dsp_i];
+      dsp_raw-dsp_previous[dsp_i]>4 ? dsp_flux_count+=1;
+      dsp_previous[dsp_i]=dsp_raw;dsp_i+=1;
+    );
+    dsp_init=1;dsp_mean_le/=BANDS;
+    dsp_sum=0;dsp_j=-15;
+    loop(31,dsp_sum+=dsp_log_energy[mirror[dsp_j]];dsp_j+=1;);
+    dsp_i=0;
+    loop(BANDS,
+      dsp_base0[dsp_i]=dsp_sum/31;
+      dsp_trimmed[dsp_i]=max(dsp_base0[dsp_i]-2.5,min(dsp_base0[dsp_i]+2.5,dsp_log_energy[dsp_i]));
+      dsp_sum+=dsp_log_energy[mirror[dsp_i+16]]-dsp_log_energy[mirror[dsp_i-15]];
+      dsp_i+=1;
+    );
+    dsp_transient_hold>0 ? dsp_transient_hold*=exp(-dsp_hop/(.015*srate));
+    10*log(max(dsp_fast_power,0.00000000000000000001)/max(dsp_slow_power,0.00000000000000000001))/log(10)>6 && dsp_flux_count/BANDS>.45 ? dsp_transient_hold=1;
+    dsp_knee=max(.001,slider13);dsp_sum=0;dsp_j=-15;
+    loop(31,dsp_sum+=dsp_trimmed[mirror[dsp_j]];dsp_j+=1;);
+    dsp_i=0;
+    loop(BANDS,
+      dsp_base=dsp_sum/31;
+      dsp_prom=dsp_log_energy[dsp_i]-dsp_base;
+      dsp_broad=dsp_log_energy[dsp_i]-dsp_mean_le;
+      dsp_sum+=dsp_trimmed[mirror[dsp_i+16]]-dsp_trimmed[mirror[dsp_i-15]];
+      harmonic_prom[dsp_i]=dsp_prom;
+      harmonic_scores[dsp_i]=(slider7/100)*dsp_prom+(1-slider7/100)*dsp_broad;
+      dsp_i+=1;
+    );
+    floor(slider17+.5)==0 ? dsp_harmonic_protect();
+    dsp_has_negative=depth_negative;dsp_has_tail=0;dsp_i=0;
+    loop(BANDS,
+      dsp_point_offset[dsp_i]<0 ? dsp_has_negative=1;
+      abs(dsp_point_state[dsp_i])<0.00000000000001 ? dsp_point_state[dsp_i]=0 : dsp_has_tail=1;
+      dsp_i+=1;
+    );
+    dsp_split=floor(slider17+.5)==0 && (dsp_has_negative || dsp_has_tail);
+    dsp_split && dsp_has_negative ? dsp_smooth_point_scores();
+    dsp_i=0;
+    loop(BANDS,
+      dsp_score=harmonic_scores[dsp_i];
+      dsp_cal=meter_cal_audio[dsp_i];
+      dsp_floor_gate=max(0,min(1,(dsp_log_energy[dsp_i]-dsp_cal+78)/6));
+      dsp_offset=dsp_point_offset[dsp_i];
+      dsp_split ? (
+        dsp_target=dsp_point_target(dsp_score,max(dsp_offset,0),dsp_i,dsp_channel_weight,dsp_knee);
+        dsp_extra=dsp_offset<0 ? dsp_point_target(dsp_point_score_z[dsp_i],dsp_offset,dsp_i,dsp_channel_weight,dsp_knee)
+          -dsp_point_target(dsp_point_score_z[dsp_i],0,dsp_i,dsp_channel_weight,dsp_knee) : 0;
+      ) : (
+        dsp_excess=(dsp_score-slider2-dsp_offset)*dsp_floor_gate;
+        dsp_soft=dsp_excess<=0 ? 0 : dsp_excess>=dsp_knee ? dsp_excess-.5*dsp_knee : sqr(dsp_excess)/(2*dsp_knee);
+        dsp_raw_cut=3*(slider1/100)*dsp_ear_mult[dsp_i]*dsp_soft;
+        dsp_cap=max(0,1.35*dsp_score-min(0,dsp_offset)-min(0,slider2));
+        dsp_target=-min(slider14,min(dsp_cap,dsp_raw_cut))*dsp_limit_grid[dsp_i]*dsp_channel_weight;
+      );
+      // Integrate the change in detector dB, not the threshold. In an overlap
+      // the common portion uses the summed offsets. The rest acts separately.
+      depth_count[dsp_i]>0 ? (
+        p=32*dsp_i;
+        base_gr=dsp_point_target(dsp_score,0,dsp_i,dsp_channel_weight,dsp_knee);
+        dsp_target=base_gr; dsp_extra=0;
+        dsp_split && dsp_has_negative ? neutral_gr=dsp_point_target(dsp_point_score_z[dsp_i],0,dsp_i,dsp_channel_weight,dsp_knee);
+        loop(depth_count[dsp_i],
+          layer=depth_offsets[p];ratio=depth_amounts[p];
+          dsp_split && layer<0 ? (
+            dsp_extra+=ratio*(dsp_point_target(dsp_point_score_z[dsp_i],layer,dsp_i,dsp_channel_weight,dsp_knee)-neutral_gr);
+          ) : dsp_target+=ratio*(dsp_point_target(dsp_score,layer,dsp_i,dsp_channel_weight,dsp_knee)-base_gr);
+          p+=1;
+        );
+        cap=slider14*dsp_limit_grid[dsp_i]*dsp_channel_weight;
+        dsp_target=max(-cap,min(0,dsp_target));
+        dsp_extra=max(-cap,dsp_extra);
+      );
+      // Maximum crossing across both independent detectors. Negative points
+      // have a separate incremental detector, in addition to the base path.
+      meter_monitor ? (
+        meter_ex=dsp_score-slider2-(dsp_split?max(0,dsp_offset):dsp_offset);
+        dsp_split && dsp_offset<0 ? meter_ex=max(meter_ex,dsp_point_score_z[dsp_i]-slider2-dsp_offset);
+        meter_ex=dsp_channel_weight>0 && dsp_limit_grid[dsp_i]>0 && dsp_floor_gate>0 ? meter_ex*dsp_floor_gate : -240;
+        meter_margin[dsp_i]=dsp_channel ? max(meter_margin[dsp_i],meter_ex) : meter_ex;
+      );
+      dsp_coef=dsp_target<dsp_smooth[dsp_i] ? dsp_attack_grid[dsp_i] : dsp_release_grid[dsp_i];
+      dsp_target<dsp_smooth[dsp_i] ? dsp_coef*=1-.85*(slider12/100)*dsp_transient_hold;
+      dsp_smooth[dsp_i]+=dsp_coef*(dsp_target-dsp_smooth[dsp_i]);
+      dsp_split ? (
+        dsp_point_coef=dsp_attack_grid[dsp_i];
+        dsp_extra<dsp_point_state[dsp_i] ? dsp_point_coef*=1-.85*(slider12/100)*dsp_transient_hold;
+        dsp_point_state[dsp_i]+=dsp_point_coef*(dsp_extra-dsp_point_state[dsp_i]);
+        dsp_penalty=slider14*dsp_limit_grid[dsp_i]*dsp_channel_weight;
+        dsp_point_combined[dsp_i]=max(-dsp_penalty,min(0,dsp_smooth[dsp_i]+dsp_point_state[dsp_i]));
+      );
+      dsp_i+=1;
+    );
+    dsp_split ? dsp_smooth_frequency(dsp_point_combined,dsp_dst) : dsp_smooth_frequency(dsp_smooth,dsp_dst);
+  ) : (
+    !dsp_channel ? memset(meter_margin,-240,240);
+    memset(dsp_dst,0,BANDS);
+    memset(dsp_smooth,0,BANDS);
+    memset(dsp_point_state,0,BANDS);
+    dsp_init=0;
+  );
+  dsp_channel==0 ? power_init_l=dsp_init : power_init_r=dsp_init;
+);
+
+// Reconstruct a causal minimum-phase impulse from the real cepstrum.
+function dsp_build_response(dsp_dst,dsp_gains)
+local(dsp_k,dsp_base,dsp_frac,dsp_db,dsp_lr,dsp_li,dsp_mag)
+(
+  memset(dsp_fft_b,0,filter_fft_size);
+  dsp_k=1;
+  loop(dsp_bins-1,
+    dsp_base=cepstrum_base[dsp_k];dsp_frac=cepstrum_frac[dsp_k];
+    dsp_db=cepstrum_valid[dsp_k] ? dsp_gains[dsp_base]*(1-dsp_frac)+dsp_gains[dsp_base+1]*dsp_frac : 0;
+    dsp_fft_b[2*dsp_k]=dsp_db*dsp_log_gain; dsp_fft_b[2*dsp_k+1]=0; dsp_k+=1;
+  );
+  fft_ipermute(dsp_fft_b,dsp_bins); ifft_real(dsp_fft_b,filter_fft_size);
+  dsp_fft_b[0]*=dsp_inv_fft; dsp_k=1;
+  loop(dsp_bins-1,dsp_fft_b[dsp_k]*=2*dsp_inv_fft;dsp_k+=1;);
+  dsp_fft_b[dsp_bins]*=dsp_inv_fft;
+  memset(dsp_fft_b+dsp_bins+1,0,filter_fft_size-dsp_bins-1);
+  fft_real(dsp_fft_b,filter_fft_size); fft_permute(dsp_fft_b,dsp_bins);
+  dsp_fft_b[0]=exp(dsp_fft_b[0]); dsp_fft_b[1]=exp(dsp_fft_b[1]); dsp_k=1;
+  loop(dsp_bins-1,
+    dsp_lr=dsp_fft_b[2*dsp_k];dsp_li=dsp_fft_b[2*dsp_k+1];dsp_mag=exp(dsp_lr);
+    dsp_fft_b[2*dsp_k]=dsp_mag*cos(dsp_li);
+    dsp_fft_b[2*dsp_k+1]=dsp_mag*sin(dsp_li);
+    dsp_k+=1;
+  );
+  fft_ipermute(dsp_fft_b,dsp_bins); ifft_real(dsp_fft_b,filter_fft_size);
+  dsp_k=0;
+  loop(dsp_filter_len,dsp_dst[dsp_k]=dsp_fft_b[dsp_k]*cepstrum_taper[dsp_k];
+  dsp_k+=1;);
+  memset(dsp_dst+dsp_filter_len,0,filter_fft_size-dsp_filter_len);
+  live ? partition(streaming_bank(dsp_dst),dsp_dst,dsp_hop,filter_fft_size) : (fft_real(dsp_dst,filter_fft_size);fft_permute(dsp_dst,dsp_bins););
+);
+
+// Overlap-save convolution. Blend successive responses across one hop.
+// DC and Nyquist share the first pair and have independent real gains.
+function apply_response(buf,mask) local(dc,ny) (
+  dc=buf[0]*mask[0];ny=buf[1]*mask[1];
+  convolve_c(buf,mask,dsp_bins);
+  buf[0]=dc;buf[1]=ny;
+);
+
+function dsp_filter_channel(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache)
+local(dsp_idx,dsp_j,dsp_a,dsp_b,dsp_k,dsp_prev_re,dsp_prev_im,dsp_source_ring,dsp_first)
+(
+  dsp_idx=(dsp_position-filter_fft_size+RING_SIZE*2)&RING_MASK;dsp_j=0;
+  !dsp_is_ms ? (
+    dsp_source_ring=dsp_channel==0 ? dsp_ring_l : dsp_ring_r;
+    dsp_first=min(filter_fft_size,RING_SIZE-dsp_idx);
+    memcpy(dsp_fft_a,dsp_source_ring+dsp_idx,dsp_first);
+    dsp_first<filter_fft_size ? memcpy(dsp_fft_a+dsp_first,dsp_source_ring,filter_fft_size-dsp_first);
+  ) : (
+    loop(filter_fft_size,
+      dsp_a=dsp_ring_l[dsp_idx];dsp_b=dsp_ring_r[dsp_idx];
+      dsp_fft_a[dsp_j]=dsp_channel==0 ? .5*(dsp_a+dsp_b) : .5*(dsp_a-dsp_b);
+      dsp_idx=(dsp_idx+1)&RING_MASK;dsp_j+=1;
+    );
+  );
+  fft_real(dsp_fft_a,filter_fft_size);fft_permute(dsp_fft_a,dsp_bins);
+  dsp_capture_low ? (
+    dsp_k=1;loop(67,
+      dsp_prev_re=dsp_k==1 ? dsp_fft_a[0] : dsp_fft_a[2*(dsp_k-1)];
+      dsp_prev_im=dsp_k==1 ? 0 : dsp_fft_a[2*(dsp_k-1)+1];
+      dsp_hann_lo[2*dsp_k]=.5*dsp_fft_a[2*dsp_k]-.25*(dsp_prev_re+dsp_fft_a[2*(dsp_k+1)]);
+      dsp_hann_lo[2*dsp_k+1]=.5*dsp_fft_a[2*dsp_k+1]-.25*(dsp_prev_im+dsp_fft_a[2*(dsp_k+1)+1]);
+      dsp_k+=1;
+    );
+    dsp_j=0;loop(BANDS,
+      dsp_low_cache[dsp_j]=dsp_freq_grid[dsp_j]<700 ? dsp_band_power_cached(dsp_hann_lo,dsp_j,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights) : 0;
+      dsp_j+=1;
+    );
+  );
+  !live ? (
+  dsp_changed ? memcpy(dsp_fft_b,dsp_fft_a,filter_fft_size);
+  apply_response(dsp_fft_a,dsp_current);
+  fft_ipermute(dsp_fft_a,dsp_bins);ifft_real(dsp_fft_a,filter_fft_size);
+  dsp_changed ? (
+    apply_response(dsp_fft_b,dsp_previous);
+    fft_ipermute(dsp_fft_b,dsp_bins);ifft_real(dsp_fft_b,filter_fft_size);
+    dsp_j=0;
+    loop(dsp_hop,
+      dsp_destination[dsp_j]=dsp_fft_b[filter_fft_size-dsp_hop+dsp_j]*dsp_xfade_prev[dsp_j]+dsp_fft_a[filter_fft_size-dsp_hop+dsp_j]*dsp_xfade_cur[dsp_j];
+      dsp_j+=1;
+    );
+  ) : (
+    dsp_j=0;
+    loop(dsp_hop,dsp_destination[dsp_j]=dsp_fft_a[filter_fft_size-dsp_hop+dsp_j]*dsp_inv_fft;
+    dsp_j+=1;);
+  );
+);
+
+);
+// Estimate the residual spectral slope for the compensating shelf.
+function dsp_update_retilt()
+local(
+  dsp_i, dsp_power, dsp_u, dsp_weight_sum, dsp_sum_u,
+  dsp_sum_g, dsp_sum_ug, dsp_sum_uu, dsp_cov, dsp_var,
+  dsp_alpha, dsp_value, dsp_decay
+)
+(
+  slider19!=tilt_last_pivot ? (
+    dsp_i=0;
+    loop(BANDS,tilt_u_grid[dsp_i]=log(dsp_freq_grid[dsp_i]/max(100,slider19))/dsp_LOG2;
+    dsp_i+=1;);
+    tilt_last_pivot=slider19;
+  );
+  dsp_weight_sum=0;dsp_sum_u=0;dsp_sum_g=0;dsp_sum_ug=0;dsp_sum_uu=0;dsp_i=0;
+  loop(BANDS,
+    dsp_power=.5*(dsp_main_l[dsp_i]+dsp_main_r[dsp_i])*tilt_k_grid[dsp_i];
+    dsp_u=tilt_u_grid[dsp_i];
+    dsp_value=.5*(dsp_cut_l[dsp_i]+dsp_cut_r[dsp_i]);
+    dsp_weight_sum+=dsp_power;
+    dsp_sum_u+=dsp_power*dsp_u;
+    dsp_sum_g+=dsp_power*dsp_value;
+    dsp_sum_ug+=dsp_power*dsp_u*dsp_value;
+    dsp_sum_uu+=dsp_power*dsp_u*dsp_u;
+    dsp_i+=1;
+  );
+  !dsp_wet_ready ? (
+    tilt_slope=0;dsp_shelf_state_l=0;dsp_shelf_state_r=0;
+  ) : dsp_weight_sum/tilt_k_norm<0.000001 ? (
+    dsp_decay=exp(-dsp_hop/(4*srate));tilt_slope*=dsp_decay;
+  ) : (
+    dsp_cov=dsp_sum_ug-dsp_sum_u*dsp_sum_g/dsp_weight_sum;
+    dsp_var=max(0,dsp_sum_uu-dsp_sum_u*dsp_sum_u/dsp_weight_sum);
+    dsp_alpha=1-exp(-dsp_hop/(max(20,slider20)*.001*srate));
+    tilt_slope+=dsp_alpha*(dsp_cov/(dsp_var+dsp_weight_sum)-tilt_slope);
+  );
+);
+
+// Sample the short window between hops so brief high notes reach the peak trace.
+function sample_mid_hop(ring,dst) local(idx,j) (
+ idx=(dsp_position-short_fft_size-dsp_hop/2+RING_SIZE*2)&RING_MASK;
+ j=0;loop(short_fft_size,
+   dsp_fft_a[j]=ring[idx]*dsp_window_high[j];idx=(idx+1)&RING_MASK;j+=1;
+ );
+ fft_real(dsp_fft_a,short_fft_size);fft_permute(dsp_fft_a,short_fft_size/2);
+ j=124;loop(116,
+   dst[j]=dsp_band_power_cached(dsp_fft_a,j,dsp_high_start,dsp_high_count,dsp_high_norm,dsp_high_bins,dsp_high_weights);
+   j+=1;
+ );
+);
+function publish_spectrum(capture_gr) local(i,level,g) (
+ meter_interleaved=dsp_hop==short_fft_size&&abs(slider16)<=.001;
+ meter_interleaved?(sample_mid_hop(det_l,meter_alt_l);
+ sample_mid_hop(det_r,meter_alt_r););
+ i=0;loop(240,
+ level=dsp_main_l[i]+dsp_main_r[i];
+ meter_interleaved&&i>=124?level=max(level,meter_alt_l[i]+meter_alt_r[i]);
+ level=dsp_power_db*log(max(.5*level,.000000000001));
+ g=capture_gr ? min(0,min(dsp_cut_l[i],dsp_cut_r[i])) : 0;
+ capture_gr?meter_atomic_max(meter_over+i,meter_margin[i]);
+ meter_atomic_max(meter_hop_level+i,level);
+ meter_atomic_min(meter_hop_gr+i,g);
+ i+=1;);
+);
+function dsp_process_hop()
+local(
+  dsp_is_ms, dsp_mode, dsp_link, dsp_i, dsp_p,
+  dsp_weight_l, dsp_weight_r, dsp_max_l, dsp_max_r, dsp_j,
+  dsp_m, dsp_s, dsp_activity_ok, dsp_main_mean, dsp_sc_mean,
+  dsp_linked_now, dsp_reuse_low, dsp_refresh_low, dsp_rebuild_l, dsp_rebuild_r,
+  dsp_swap
+)
+(
+  dsp_update_detector_coefficients();
+  dsp_is_ms=abs(slider16)>.001;
+  dsp_mode=floor(slider17+.5);
+  dsp_link=max(0,min(1,slider15/100));
+  dsp_mode!=dsp_point_last_input_mode ? (
+    memset(dsp_point_state_l,0,BANDS);memset(dsp_point_state_r,0,BANDS);
+    dsp_point_last_input_mode=dsp_mode;
+  );
+  // Match last hop's main spectrum with last hop's cuts before capturing new bins.
+  !live ? dsp_update_retilt();
+  dsp_linked_now=dsp_link>=.999 && !dsp_is_ms;
+  dsp_linked_now!=dsp_linked_share ? (
+    dsp_linked_now ? (
+      memcpy(dsp_smooth_r,dsp_smooth_l,BANDS);
+      memcpy(power_ema_r,power_ema_l,BANDS);
+      power_init_r=power_init_l;
+      memcpy(dsp_point_state_r,dsp_point_state_l,BANDS);
+      memcpy(dsp_prev_db_r,dsp_prev_db_l,BANDS);
+      memcpy(dsp_cut_r,dsp_cut_l,BANDS);
+      memcpy(dsp_last_cut_r,dsp_last_cut_l,BANDS);
+      memcpy(dsp_h_prev_r,dsp_h_prev_l,filter_fft_size);
+      memcpy(dsp_h_cur_r,dsp_h_cur_l,filter_fft_size);
+      dsp_response_changed_r=dsp_response_changed_l;
+    ) : (
+      memcpy(dsp_h_prev_r,dsp_h_prev_l,filter_fft_size);
+      memcpy(dsp_h_cur_r,dsp_h_cur_l,filter_fft_size);
+      dsp_response_changed_r=dsp_response_changed_l;
+    );
+    live ? (
+      memcpy(streaming_bank(dsp_h_prev_r),streaming_bank(dsp_h_prev_l),32768);
+      memcpy(streaming_bank(dsp_h_cur_r),streaming_bank(dsp_h_cur_l),32768);
+    );
+    dsp_linked_share=dsp_linked_now;
+  );
+  (dsp_mode!=dsp_low_last_mode || dsp_is_ms!=dsp_low_last_ms) ? dsp_low_cache_ready=0;
+  dsp_reuse_low=!look_n && filter_fft_size==long_fft_size && dsp_mode==0;
+  dsp_refresh_low=(look_n && filter_fft_size==long_fft_size && dsp_mode==0) || !dsp_low_cache_ready || dsp_low_tick==0;
+  dsp_low_tick=1-dsp_low_tick;
+  dsp_low_last_mode=dsp_mode;
+  dsp_low_last_ms=dsp_is_ms;
+  // Filter the completed hop with the response learned no later than its
+  // preceding hop. This prevents a transient's detector response from
+  // changing earlier samples within the current analysis block.
+  !live || dsp_reuse_low ? (
+  dsp_filter_channel(0,dsp_is_ms,dsp_h_prev_l,dsp_h_cur_l,dsp_out_l,dsp_response_changed_l,dsp_reuse_low,dsp_main_low_l);
+  dsp_linked_now ? dsp_filter_channel(1,dsp_is_ms,dsp_h_prev_l,dsp_h_cur_l,dsp_out_r,dsp_response_changed_l,dsp_reuse_low,dsp_main_low_r)
+             : dsp_filter_channel(1,dsp_is_ms,dsp_h_prev_r,dsp_h_cur_r,dsp_out_r,dsp_response_changed_r,dsp_reuse_low,dsp_main_low_r);
+  );
+  dsp_is_ms && !live ? (
+    dsp_j=0;
+    loop(dsp_hop,dsp_m=dsp_out_l[dsp_j];
+    dsp_s=dsp_out_r[dsp_j];
+    dsp_out_l[dsp_j]=dsp_m+dsp_s;
+    dsp_out_r[dsp_j]=dsp_m-dsp_s;
+    dsp_j+=1;);
+  );
+  dsp_spectrum_to_bands(det_l,det_r,0,dsp_is_ms,dsp_main_l,dsp_main_low_l,!dsp_reuse_low && dsp_refresh_low);
+  dsp_spectrum_to_bands(det_l,det_r,1,dsp_is_ms,dsp_main_r,dsp_main_low_r,!dsp_reuse_low && dsp_refresh_low);
+  dsp_activity_ok=1;
+  dsp_mode==0 ? (
+    memcpy(dsp_energy_l,dsp_main_l,BANDS);memcpy(dsp_energy_r,dsp_main_r,BANDS);
+  ) : (
+    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,0,dsp_is_ms,dsp_energy_l,dsp_side_low_l,dsp_refresh_low);
+    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,1,dsp_is_ms,dsp_energy_r,dsp_side_low_r,dsp_refresh_low);
+    dsp_main_mean=0;dsp_sc_mean=0;dsp_i=0;
+    loop(BANDS,
+      dsp_main_mean+=.5*(dsp_main_l[dsp_i]+dsp_main_r[dsp_i]);
+      dsp_sc_mean+=.5*(dsp_energy_l[dsp_i]+dsp_energy_r[dsp_i]);
+      dsp_i+=1;
+    );
+    dsp_activity_ok=dsp_main_mean/BANDS>0.000000000000000001 && dsp_sc_mean/BANDS>0.000000000000000001;
+    dsp_mode==2 ? (
+      dsp_i=0;loop(BANDS,
+        dsp_energy_l[dsp_i]=dsp_main_l[dsp_i]/max(dsp_energy_l[dsp_i],0.000000000001);
+        dsp_energy_r[dsp_i]=dsp_main_r[dsp_i]/max(dsp_energy_r[dsp_i],0.000000000001);
+        dsp_i+=1;
+      );
+    );
+  );
+  dsp_low_cache_ready=1;
+  dsp_i=0;loop(BANDS,
+    dsp_p=.5*(dsp_energy_l[dsp_i]+dsp_energy_r[dsp_i]);
+    dsp_energy_l[dsp_i]+=(dsp_p-dsp_energy_l[dsp_i])*dsp_link;
+    dsp_energy_r[dsp_i]+=(dsp_p-dsp_energy_r[dsp_i])*dsp_link;
+    dsp_i+=1;
+  );
+  dsp_calculate_points();
+  dsp_weight_l=dsp_is_ms ? max(0,min(1,1+slider16/100)) : 1;
+  dsp_weight_r=dsp_is_ms ? max(0,min(1,1-slider16/100)) : 1;
+  dsp_detector(dsp_energy_l,power_ema_l,dsp_prev_db_l,dsp_smooth_l,dsp_cut_l,dsp_weight_l,0,dsp_activity_ok,dsp_point_state_l);
+  dsp_linked_now ? (
+    memcpy(power_ema_r,power_ema_l,BANDS);
+    power_init_r=power_init_l;
+    memcpy(dsp_prev_db_r,dsp_prev_db_l,BANDS);
+    memcpy(dsp_point_state_r,dsp_point_state_l,BANDS);
+    memcpy(dsp_smooth_r,dsp_smooth_l,BANDS);memcpy(dsp_cut_r,dsp_cut_l,BANDS);
+  ) : dsp_detector(dsp_energy_r,power_ema_r,dsp_prev_db_r,dsp_smooth_r,dsp_cut_r,dsp_weight_r,1,dsp_activity_ok,dsp_point_state_r);
+  dsp_max_l=0;dsp_max_r=0;dsp_i=0;
+  loop(BANDS,
+    dsp_max_l=max(dsp_max_l,abs(dsp_cut_l[dsp_i]-dsp_last_cut_l[dsp_i]));
+    dsp_max_r=max(dsp_max_r,abs(dsp_cut_r[dsp_i]-dsp_last_cut_r[dsp_i]));
+    dsp_i+=1;
+  );
+  dsp_rebuild_tick=1-dsp_rebuild_tick;
+  dsp_rebuild_l=dsp_max_l>=(dsp_current_mode==1 ? .10 : dsp_rebuild_tick==0 ? .10 : 1);
+  dsp_rebuild_r=dsp_max_r>=(dsp_current_mode==1 ? .10 : dsp_rebuild_tick==0 ? .10 : 1);
+  dsp_rebuild_l ? (
+    dsp_swap=dsp_h_prev_l;dsp_h_prev_l=dsp_h_cur_l;dsp_h_cur_l=dsp_swap;
+    dsp_build_response(dsp_h_cur_l,dsp_cut_l);
+    memcpy(dsp_last_cut_l,dsp_cut_l,BANDS);
+  );
+  !dsp_linked_now && dsp_rebuild_r ? (
+    dsp_swap=dsp_h_prev_r;dsp_h_prev_r=dsp_h_cur_r;dsp_h_cur_r=dsp_swap;
+    dsp_build_response(dsp_h_cur_r,dsp_cut_r);
+    memcpy(dsp_last_cut_r,dsp_cut_r,BANDS);
+  );
+  dsp_linked_now && dsp_rebuild_l ? memcpy(dsp_last_cut_r,dsp_last_cut_l,BANDS);
+  dsp_response_changed_l=dsp_rebuild_l;
+  dsp_response_changed_r=dsp_linked_now ? dsp_rebuild_l : dsp_rebuild_r;
+  // The next hop plays immediately. Its shelf uses this hop's completed
+  // measurement, exactly what the queued version reads one hop later.
+  live ? (dsp_wet_ready=1;dsp_update_retilt(););
+  dsp_wet_ready=1;
+  time_precise()-paint_time<.3 ? publish_spectrum(1);
+);
+
+solo_slot=-1;
+dsp_current_mode=-1;dsp_current_rate=-1;
+prepare_filters(floor(slider18+.5));
+meter_display_low_l=reserve(240);
+meter_display_low_r=reserve(240);
+meter_hop_level=reserve(240);
+meter_hop_gr=reserve(240);
+meter_cal_44100=reserve(240);
+meter_cal_48000=reserve(240);
+meter_cal_audio=reserve(240);
+meter_margin=reserve(240);
+meter_over=reserve(240);
+meter_alt_l=reserve(240);
+meter_alt_r=reserve(240);
+bars=reserve(240);
+targets=reserve(240);
+stage_one=reserve(240);
+peaks=reserve(240);
+deadlines=reserve(240);
+cuts=reserve(240);
+margins=reserve(240);
+cut_targets=reserve(240);
+direction=reserve(240);
+turn_after=reserve(240);
+
+memset(meter_hop_level,-240,240);
+memset(meter_margin,-240,240);
+memset(meter_over,-240,240);
+memset(meter_hop_gr,0,240);
+memset(bars,-84,720);
+memset(direction,0,480);
+memset(peaks,-120,240);
+memset(deadlines,0,240);
+memset(cuts,0,240);
+memset(cut_targets,0,240);
+memset(margins,-240,240);
+last_frame=0;
+selected=-1;
+// Unit-RMS sine calibration for the 240 log-spaced display positions.
+meter_cal_44100[0]=19.857177381;
+meter_cal_44100[1]=20.189382792;
+meter_cal_44100[2]=20.623784634;
+meter_cal_44100[3]=20.759466618;
+meter_cal_44100[4]=20.854281073;
+meter_cal_44100[5]=20.489535268;
+meter_cal_44100[6]=20.370850539;
+meter_cal_44100[7]=20.257744297;
+meter_cal_44100[8]=20.175080650;
+meter_cal_44100[9]=20.150378780;
+meter_cal_44100[10]=20.207537648;
+meter_cal_44100[11]=20.360416148;
+meter_cal_44100[12]=20.609480757;
+meter_cal_44100[13]=20.942793521;
+meter_cal_44100[14]=21.339481876;
+meter_cal_44100[15]=21.772923987;
+meter_cal_44100[16]=22.373378641;
+meter_cal_44100[17]=22.510050550;
+meter_cal_44100[18]=22.558040712;
+meter_cal_44100[19]=21.973187976;
+meter_cal_44100[20]=21.774728872;
+meter_cal_44100[21]=21.668590152;
+meter_cal_44100[22]=21.717567728;
+meter_cal_44100[23]=21.952886983;
+meter_cal_44100[24]=22.357392041;
+meter_cal_44100[25]=22.873041376;
+meter_cal_44100[26]=23.620538267;
+meter_cal_44100[27]=23.755867514;
+meter_cal_44100[28]=23.734084241;
+meter_cal_44100[29]=22.959140223;
+meter_cal_44100[30]=22.782088494;
+meter_cal_44100[31]=22.868652006;
+meter_cal_44100[32]=23.255208327;
+meter_cal_44100[33]=24.335842268;
+meter_cal_44100[34]=24.638196510;
+meter_cal_44100[35]=24.712784533;
+meter_cal_44100[36]=23.965627447;
+meter_cal_44100[37]=23.676535990;
+meter_cal_44100[38]=23.766565988;
+meter_cal_44100[39]=24.286100757;
+meter_cal_44100[40]=25.341139395;
+meter_cal_44100[41]=25.498495096;
+meter_cal_44100[42]=25.304908525;
+meter_cal_44100[43]=24.395953360;
+meter_cal_44100[44]=24.607127196;
+meter_cal_44100[45]=25.832494341;
+meter_cal_44100[46]=26.152072201;
+meter_cal_44100[47]=26.009436747;
+meter_cal_44100[48]=25.024361395;
+meter_cal_44100[49]=25.299046348;
+meter_cal_44100[50]=26.562992852;
+meter_cal_44100[51]=26.720997600;
+meter_cal_44100[52]=26.251592011;
+meter_cal_44100[53]=25.672809492;
+meter_cal_44100[54]=27.005901558;
+meter_cal_44100[55]=27.231217533;
+meter_cal_44100[56]=26.667934312;
+meter_cal_44100[57]=26.784445942;
+meter_cal_44100[58]=27.620761382;
+meter_cal_44100[59]=27.538269148;
+meter_cal_44100[60]=26.486011128;
+meter_cal_44100[61]=27.844471664;
+meter_cal_44100[62]=28.060763767;
+meter_cal_44100[63]=27.087331069;
+meter_cal_44100[64]=28.174670061;
+meter_cal_44100[65]=28.425323353;
+meter_cal_44100[66]=27.231683798;
+meter_cal_44100[67]=28.681021822;
+meter_cal_44100[68]=28.590126440;
+meter_cal_44100[69]=28.253201924;
+meter_cal_44100[70]=29.159345070;
+meter_cal_44100[71]=28.101007786;
+meter_cal_44100[72]=29.305433532;
+meter_cal_44100[73]=29.045248875;
+meter_cal_44100[74]=29.297643092;
+meter_cal_44100[75]=29.552618562;
+meter_cal_44100[76]=29.330803264;
+meter_cal_44100[77]=29.880241631;
+meter_cal_44100[78]=29.494988207;
+meter_cal_44100[79]=30.088696781;
+meter_cal_44100[80]=29.935081675;
+meter_cal_44100[81]=30.000526736;
+meter_cal_44100[82]=30.518730734;
+meter_cal_44100[83]=29.504247746;
+meter_cal_44100[84]=30.917849471;
+meter_cal_44100[85]=29.941265959;
+meter_cal_44100[86]=30.451101926;
+meter_cal_44100[87]=31.235282596;
+meter_cal_44100[88]=30.122491508;
+meter_cal_44100[89]=30.644614996;
+meter_cal_44100[90]=31.578095395;
+meter_cal_44100[91]=30.889059091;
+meter_cal_44100[92]=30.502580776;
+meter_cal_44100[93]=31.100370034;
+meter_cal_44100[94]=31.693246409;
+meter_cal_44100[95]=31.626537729;
+meter_cal_44100[96]=31.337868478;
+meter_cal_44100[97]=31.188080539;
+meter_cal_44100[98]=31.252121908;
+meter_cal_44100[99]=31.418637108;
+meter_cal_44100[100]=31.504089415;
+meter_cal_44100[101]=31.509689089;
+meter_cal_44100[102]=31.518722805;
+meter_cal_44100[103]=31.505110499;
+meter_cal_44100[104]=31.445676685;
+meter_cal_44100[105]=31.384980844;
+meter_cal_44100[106]=31.360418215;
+meter_cal_44100[107]=31.258996828;
+meter_cal_44100[108]=31.066524233;
+meter_cal_44100[109]=31.169546450;
+meter_cal_44100[110]=31.092742088;
+meter_cal_44100[111]=30.812410210;
+meter_cal_44100[112]=30.901585162;
+meter_cal_44100[113]=30.814351889;
+meter_cal_44100[114]=30.388303615;
+meter_cal_44100[115]=30.613961382;
+meter_cal_44100[116]=30.465096848;
+meter_cal_44100[117]=30.093597286;
+meter_cal_44100[118]=30.371800616;
+meter_cal_44100[119]=29.558029042;
+meter_cal_44100[120]=30.073569856;
+meter_cal_44100[121]=29.651022230;
+meter_cal_44100[122]=29.599610100;
+meter_cal_44100[123]=29.579268624;
+meter_cal_44100[124]=29.330803263;
+meter_cal_44100[125]=29.880241631;
+meter_cal_44100[126]=29.494988207;
+meter_cal_44100[127]=30.088696781;
+meter_cal_44100[128]=29.935081675;
+meter_cal_44100[129]=30.000526736;
+meter_cal_44100[130]=30.518730734;
+meter_cal_44100[131]=29.504247746;
+meter_cal_44100[132]=30.917849471;
+meter_cal_44100[133]=29.941265959;
+meter_cal_44100[134]=30.451101926;
+meter_cal_44100[135]=31.235282596;
+meter_cal_44100[136]=30.122491508;
+meter_cal_44100[137]=30.644614996;
+meter_cal_44100[138]=31.578095395;
+meter_cal_44100[139]=30.889059091;
+meter_cal_44100[140]=30.502580776;
+meter_cal_44100[141]=31.100370034;
+meter_cal_44100[142]=31.693246409;
+meter_cal_44100[143]=31.626537730;
+meter_cal_44100[144]=31.337868478;
+meter_cal_44100[145]=31.188080538;
+meter_cal_44100[146]=31.252121908;
+meter_cal_44100[147]=31.418637108;
+meter_cal_44100[148]=31.585469525;
+meter_cal_44100[149]=31.697186022;
+meter_cal_44100[150]=31.779121311;
+meter_cal_44100[151]=31.858187662;
+meter_cal_44100[152]=31.935993927;
+meter_cal_44100[153]=31.988058859;
+meter_cal_44100[154]=32.017078412;
+meter_cal_44100[155]=32.044284384;
+meter_cal_44100[156]=32.104826747;
+meter_cal_44100[157]=32.188872694;
+meter_cal_44100[158]=32.215312327;
+meter_cal_44100[159]=32.274375508;
+meter_cal_44100[160]=32.311610571;
+meter_cal_44100[161]=32.315307214;
+meter_cal_44100[162]=32.431317730;
+meter_cal_44100[163]=32.379492703;
+meter_cal_44100[164]=32.491670035;
+meter_cal_44100[165]=32.457361422;
+meter_cal_44100[166]=32.534114725;
+meter_cal_44100[167]=32.547221517;
+meter_cal_44100[168]=32.586392627;
+meter_cal_44100[169]=32.605748208;
+meter_cal_44100[170]=32.618942106;
+meter_cal_44100[171]=32.645113630;
+meter_cal_44100[172]=32.678526080;
+meter_cal_44100[173]=32.700693442;
+meter_cal_44100[174]=32.720431931;
+meter_cal_44100[175]=32.745024314;
+meter_cal_44100[176]=32.770916879;
+meter_cal_44100[177]=32.784004231;
+meter_cal_44100[178]=32.791052167;
+meter_cal_44100[179]=32.808650506;
+meter_cal_44100[180]=32.823025602;
+meter_cal_44100[181]=32.844224751;
+meter_cal_44100[182]=32.851118256;
+meter_cal_44100[183]=32.866336636;
+meter_cal_44100[184]=32.875569853;
+meter_cal_44100[185]=32.890687601;
+meter_cal_44100[186]=32.904136172;
+meter_cal_44100[187]=32.911871564;
+meter_cal_44100[188]=32.919138285;
+meter_cal_44100[189]=32.927615095;
+meter_cal_44100[190]=32.939455063;
+meter_cal_44100[191]=32.946489956;
+meter_cal_44100[192]=32.956876377;
+meter_cal_44100[193]=32.959339333;
+meter_cal_44100[194]=32.969297158;
+meter_cal_44100[195]=32.974691762;
+meter_cal_44100[196]=32.982924472;
+meter_cal_44100[197]=32.987671303;
+meter_cal_44100[198]=32.991895485;
+meter_cal_44100[199]=32.997311044;
+meter_cal_44100[200]=33.003070819;
+meter_cal_44100[201]=33.008186772;
+meter_cal_44100[202]=33.011866086;
+meter_cal_44100[203]=33.015915025;
+meter_cal_44100[204]=33.020124351;
+meter_cal_44100[205]=33.024081703;
+meter_cal_44100[206]=33.027731848;
+meter_cal_44100[207]=33.031023194;
+meter_cal_44100[208]=33.034461399;
+meter_cal_44100[209]=33.036649869;
+meter_cal_44100[210]=33.039453780;
+meter_cal_44100[211]=33.042070410;
+meter_cal_44100[212]=33.045315861;
+meter_cal_44100[213]=33.047313295;
+meter_cal_44100[214]=33.049717192;
+meter_cal_44100[215]=33.051548047;
+meter_cal_44100[216]=33.053831906;
+meter_cal_44100[217]=33.055280408;
+meter_cal_44100[218]=33.057131884;
+meter_cal_44100[219]=33.058651881;
+meter_cal_44100[220]=33.060415626;
+meter_cal_44100[221]=33.061807740;
+meter_cal_44100[222]=33.063538040;
+meter_cal_44100[223]=33.064726619;
+meter_cal_44100[224]=33.065944672;
+meter_cal_44100[225]=33.067055770;
+meter_cal_44100[226]=33.068304044;
+meter_cal_44100[227]=33.069415436;
+meter_cal_44100[228]=33.070342410;
+meter_cal_44100[229]=33.071237664;
+meter_cal_44100[230]=33.072092113;
+meter_cal_44100[231]=33.072900433;
+meter_cal_44100[232]=33.073778128;
+meter_cal_44100[233]=33.074466389;
+meter_cal_44100[234]=33.075220059;
+meter_cal_44100[235]=33.075820352;
+meter_cal_44100[236]=33.076544253;
+meter_cal_44100[237]=33.077127267;
+meter_cal_44100[238]=33.077666716;
+meter_cal_44100[239]=33.078185413;
+meter_cal_48000[0]=19.321176011;
+meter_cal_48000[1]=19.613245383;
+meter_cal_48000[2]=19.922947280;
+meter_cal_48000[3]=20.246880095;
+meter_cal_48000[4]=20.833959492;
+meter_cal_48000[5]=21.001872264;
+meter_cal_48000[6]=21.135067876;
+meter_cal_48000[7]=20.957055586;
+meter_cal_48000[8]=20.849978552;
+meter_cal_48000[9]=20.731013276;
+meter_cal_48000[10]=20.619091515;
+meter_cal_48000[11]=20.539401427;
+meter_cal_48000[12]=20.519435182;
+meter_cal_48000[13]=20.582610344;
+meter_cal_48000[14]=20.741958940;
+meter_cal_48000[15]=20.997057425;
+meter_cal_48000[16]=21.335263136;
+meter_cal_48000[17]=21.735240686;
+meter_cal_48000[18]=22.170069556;
+meter_cal_48000[19]=22.752923624;
+meter_cal_48000[20]=22.884083488;
+meter_cal_48000[21]=22.925856246;
+meter_cal_48000[22]=22.326675485;
+meter_cal_48000[23]=22.132161280;
+meter_cal_48000[24]=22.034502780;
+meter_cal_48000[25]=22.095282448;
+meter_cal_48000[26]=22.342810132;
+meter_cal_48000[27]=22.756754449;
+meter_cal_48000[28]=23.734183703;
+meter_cal_48000[29]=24.001983840;
+meter_cal_48000[30]=24.127476972;
+meter_cal_48000[31]=23.619405793;
+meter_cal_48000[32]=23.309702397;
+meter_cal_48000[33]=23.146654661;
+meter_cal_48000[34]=23.253256404;
+meter_cal_48000[35]=23.657672140;
+meter_cal_48000[36]=24.730389871;
+meter_cal_48000[37]=25.018380550;
+meter_cal_48000[38]=25.077169571;
+meter_cal_48000[39]=24.307289283;
+meter_cal_48000[40]=24.036860448;
+meter_cal_48000[41]=24.156659844;
+meter_cal_48000[42]=24.699529329;
+meter_cal_48000[43]=25.729657420;
+meter_cal_48000[44]=25.864959014;
+meter_cal_48000[45]=25.646955655;
+meter_cal_48000[46]=24.758338154;
+meter_cal_48000[47]=25.010773365;
+meter_cal_48000[48]=26.235001581;
+meter_cal_48000[49]=26.525404463;
+meter_cal_48000[50]=26.350685299;
+meter_cal_48000[51]=25.384592251;
+meter_cal_48000[52]=26.263828308;
+meter_cal_48000[53]=26.959523761;
+meter_cal_48000[54]=27.078146113;
+meter_cal_48000[55]=26.040714570;
+meter_cal_48000[56]=26.076117365;
+meter_cal_48000[57]=27.411549916;
+meter_cal_48000[58]=27.587338221;
+meter_cal_48000[59]=26.968828035;
+meter_cal_48000[60]=27.234828486;
+meter_cal_48000[61]=28.012345745;
+meter_cal_48000[62]=27.866606909;
+meter_cal_48000[63]=26.869025817;
+meter_cal_48000[64]=28.260968639;
+meter_cal_48000[65]=28.402856381;
+meter_cal_48000[66]=27.345283357;
+meter_cal_48000[67]=28.599935986;
+meter_cal_48000[68]=28.762078585;
+meter_cal_48000[69]=27.723257356;
+meter_cal_48000[70]=29.091736627;
+meter_cal_48000[71]=28.894627220;
+meter_cal_48000[72]=28.735790574;
+meter_cal_48000[73]=29.523654880;
+meter_cal_48000[74]=28.314644905;
+meter_cal_48000[75]=29.721453994;
+meter_cal_48000[76]=29.318588258;
+meter_cal_48000[77]=29.755323283;
+meter_cal_48000[78]=29.851939622;
+meter_cal_48000[79]=29.826417830;
+meter_cal_48000[80]=30.188179063;
+meter_cal_48000[81]=30.032725372;
+meter_cal_48000[82]=30.373597464;
+meter_cal_48000[83]=30.452979514;
+meter_cal_48000[84]=30.188621609;
+meter_cal_48000[85]=30.956460361;
+meter_cal_48000[86]=29.781778893;
+meter_cal_48000[87]=31.277858995;
+meter_cal_48000[88]=30.502718033;
+meter_cal_48000[89]=30.633185419;
+meter_cal_48000[90]=31.662735999;
+meter_cal_48000[91]=30.636277131;
+meter_cal_48000[92]=30.842928934;
+meter_cal_48000[93]=31.906875875;
+meter_cal_48000[94]=31.452282701;
+meter_cal_48000[95]=30.886278646;
+meter_cal_48000[96]=31.313109820;
+meter_cal_48000[97]=31.982923241;
+meter_cal_48000[98]=32.072811465;
+meter_cal_48000[99]=31.842189465;
+meter_cal_48000[100]=31.575749267;
+meter_cal_48000[101]=31.480137503;
+meter_cal_48000[102]=31.499254988;
+meter_cal_48000[103]=31.504588718;
+meter_cal_48000[104]=31.512124932;
+meter_cal_48000[105]=31.565628422;
+meter_cal_48000[106]=31.549068229;
+meter_cal_48000[107]=31.428850910;
+meter_cal_48000[108]=31.357208051;
+meter_cal_48000[109]=31.348227144;
+meter_cal_48000[110]=31.221980842;
+meter_cal_48000[111]=30.956965570;
+meter_cal_48000[112]=31.109907443;
+meter_cal_48000[113]=31.004533907;
+meter_cal_48000[114]=30.579950813;
+meter_cal_48000[115]=30.767934187;
+meter_cal_48000[116]=30.657946481;
+meter_cal_48000[117]=30.064686746;
+meter_cal_48000[118]=30.436051288;
+meter_cal_48000[119]=30.143528816;
+meter_cal_48000[120]=29.773281973;
+meter_cal_48000[121]=30.086331767;
+meter_cal_48000[122]=28.800665148;
+meter_cal_48000[123]=29.749751990;
+meter_cal_48000[124]=29.318588258;
+meter_cal_48000[125]=29.755323283;
+meter_cal_48000[126]=29.851939622;
+meter_cal_48000[127]=29.826417830;
+meter_cal_48000[128]=30.188179063;
+meter_cal_48000[129]=30.032725372;
+meter_cal_48000[130]=30.373597464;
+meter_cal_48000[131]=30.452979514;
+meter_cal_48000[132]=30.188621609;
+meter_cal_48000[133]=30.956460361;
+meter_cal_48000[134]=29.781778893;
+meter_cal_48000[135]=31.277858995;
+meter_cal_48000[136]=30.502718033;
+meter_cal_48000[137]=30.633185419;
+meter_cal_48000[138]=31.662736000;
+meter_cal_48000[139]=30.636277131;
+meter_cal_48000[140]=30.842928934;
+meter_cal_48000[141]=31.906875875;
+meter_cal_48000[142]=31.452282701;
+meter_cal_48000[143]=30.886278646;
+meter_cal_48000[144]=31.313109820;
+meter_cal_48000[145]=31.982923240;
+meter_cal_48000[146]=32.072811465;
+meter_cal_48000[147]=31.842189465;
+meter_cal_48000[148]=31.657595262;
+meter_cal_48000[149]=31.644652486;
+meter_cal_48000[150]=31.756699581;
+meter_cal_48000[151]=31.905906860;
+meter_cal_48000[152]=32.034852267;
+meter_cal_48000[153]=32.136232879;
+meter_cal_48000[154]=32.227915560;
+meter_cal_48000[155]=32.296315788;
+meter_cal_48000[156]=32.340249795;
+meter_cal_48000[157]=32.369515769;
+meter_cal_48000[158]=32.414271203;
+meter_cal_48000[159]=32.491600052;
+meter_cal_48000[160]=32.557948142;
+meter_cal_48000[161]=32.587395468;
+meter_cal_48000[162]=32.650045321;
+meter_cal_48000[163]=32.667707469;
+meter_cal_48000[164]=32.698893976;
+meter_cal_48000[165]=32.789420446;
+meter_cal_48000[166]=32.753720168;
+meter_cal_48000[167]=32.858121786;
+meter_cal_48000[168]=32.841992415;
+meter_cal_48000[169]=32.895842280;
+meter_cal_48000[170]=32.921633105;
+meter_cal_48000[171]=32.949064098;
+meter_cal_48000[172]=32.984613456;
+meter_cal_48000[173]=32.994246138;
+meter_cal_48000[174]=33.012451089;
+meter_cal_48000[175]=33.041784341;
+meter_cal_48000[176]=33.070754197;
+meter_cal_48000[177]=33.095966108;
+meter_cal_48000[178]=33.122289814;
+meter_cal_48000[179]=33.139090956;
+meter_cal_48000[180]=33.145845778;
+meter_cal_48000[181]=33.158882259;
+meter_cal_48000[182]=33.177767123;
+meter_cal_48000[183]=33.196159422;
+meter_cal_48000[184]=33.207191016;
+meter_cal_48000[185]=33.224169244;
+meter_cal_48000[186]=33.234742891;
+meter_cal_48000[187]=33.244733298;
+meter_cal_48000[188]=33.254586122;
+meter_cal_48000[189]=33.270136085;
+meter_cal_48000[190]=33.280436739;
+meter_cal_48000[191]=33.288913569;
+meter_cal_48000[192]=33.300035820;
+meter_cal_48000[193]=33.308682482;
+meter_cal_48000[194]=33.315408179;
+meter_cal_48000[195]=33.322977645;
+meter_cal_48000[196]=33.329805104;
+meter_cal_48000[197]=33.337327189;
+meter_cal_48000[198]=33.342561042;
+meter_cal_48000[199]=33.349085085;
+meter_cal_48000[200]=33.355874687;
+meter_cal_48000[201]=33.361316181;
+meter_cal_48000[202]=33.367516572;
+meter_cal_48000[203]=33.371532729;
+meter_cal_48000[204]=33.376862515;
+meter_cal_48000[205]=33.380094501;
+meter_cal_48000[206]=33.384743401;
+meter_cal_48000[207]=33.387816962;
+meter_cal_48000[208]=33.392291662;
+meter_cal_48000[209]=33.396262429;
+meter_cal_48000[210]=33.399023681;
+meter_cal_48000[211]=33.402106604;
+meter_cal_48000[212]=33.405203468;
+meter_cal_48000[213]=33.408459517;
+meter_cal_48000[214]=33.410696844;
+meter_cal_48000[215]=33.412702817;
+meter_cal_48000[216]=33.415349989;
+meter_cal_48000[217]=33.417306971;
+meter_cal_48000[218]=33.419714067;
+meter_cal_48000[219]=33.421425929;
+meter_cal_48000[220]=33.423808233;
+meter_cal_48000[221]=33.425425099;
+meter_cal_48000[222]=33.427244034;
+meter_cal_48000[223]=33.428620470;
+meter_cal_48000[224]=33.430146302;
+meter_cal_48000[225]=33.431300579;
+meter_cal_48000[226]=33.432700008;
+meter_cal_48000[227]=33.434038828;
+meter_cal_48000[228]=33.435265807;
+meter_cal_48000[229]=33.436383146;
+meter_cal_48000[230]=33.437316919;
+meter_cal_48000[231]=33.438373556;
+meter_cal_48000[232]=33.439333167;
+meter_cal_48000[233]=33.440221567;
+meter_cal_48000[234]=33.441063257;
+meter_cal_48000[235]=33.441773024;
+meter_cal_48000[236]=33.442622782;
+meter_cal_48000[237]=33.443327469;
+meter_cal_48000[238]=33.443952951;
+meter_cal_48000[239]=33.444593855;
+
+@serialize
+// Keep deletion state across automation reads and include point edits in host undo.
+file_var(0,edit_revision);
+file_mem(0,removed,32);
+file_var(0,saved_tilt);
+file_var(0,lab_bypass);
+file_var(0,bank_b);
+file_var(0,has_other);
+file_mem(0,cursor_mem+35000,188);
+file_avail(0)==0 ? memset(cursor_mem+35188,100,32) : file_mem(0,cursor_mem+35188,32);
+file_avail(0)==0 ? cursor_mem[35220]=0 : file_var(0,cursor_mem[35220]);
+
+@slider
+(slider152!=engine_id || floor(slider186+.5)!=look_ms || floor(slider18+.5)!=dsp_current_mode || srate!=dsp_current_rate) ? prepare_filters(floor(slider18+.5));
+
+@block
+bypass_step=1/(.005*srate);
+meter_monitor=time_precise()-paint_time<.3;
+!meter_monitor && momentary ? (solo_slot=-1; momentary=0; drag=0;);
+slider153 || lab_bypass ? solo_slot=-1;
+!meter_monitor && atomic_get(wheel_active) && time_precise()-wheel_time>.30 ? (
+  atomic_setifequal(wheel_active,1,0)==1 ? slider_automate(slider(wheel_param),1);
+);
+meter_air_rate!=srate ? (
+  meter_air_rate=srate;dsp_srbase=srate/(srate>=88200?2:1);
+  dsp_cal_mix=max(0,min(1,(dsp_srbase-44100)/3900));
+  meter_j=0;
+  loop(240,meter_cal_audio[meter_j]=meter_cal_44100[meter_j]*(1-dsp_cal_mix)+meter_cal_48000[meter_j]*dsp_cal_mix+(srate>=88200?3.0102999566:0);
+  meter_j+=1;);
+);
+srate!=dsp_current_rate ? prepare_filters(floor(slider18+.5));
+dsp_fast_coefficient=1-exp(-1/(.003*srate));
+dsp_slow_coefficient=1-exp(-1/(.045*srate));
+dsp_out_gain=pow(10,slider6/20);
+dsp_mix_next=slider5*.01;
+dsp_wanted=slider2<28 && slider1>.0001 && (slider5>.0001 || slider153>=.5);
+!dsp_mix_initialized ? (
+  dsp_mix_target=dsp_mix_next;
+  dsp_mix_smooth=dsp_mix_next;
+  dsp_mix_ramp_remaining=0;
+  dsp_mix_initialized=1;
+) : dsp_mix_next!=dsp_mix_target ? (
+  dsp_mix_target=dsp_mix_next;
+  dsp_mix_ramp_remaining=max(1,floor(.005*srate+.5));
+  dsp_mix_ramp_step=(dsp_mix_target-dsp_mix_smooth)/dsp_mix_ramp_remaining;
+);
+slider4>0 ? (
+  dsp_tilt=max(-2.5,min(2.5,-(slider4/100)*tilt_slope));
+  dsp_tilt_v=max(-.55,min(.55,dsp_tilt/6.0206));
+  dsp_gain_total=max(-8,min(8,(20/log(10))*log((1+dsp_tilt_v)/(1-dsp_tilt_v))));
+  dsp_shelf_A=pow(10,dsp_gain_total/40);
+  dsp_shelf_gp=tan($pi*max(100,min(5000,slider19))/srate)*dsp_shelf_A;
+  dsp_shelf_k=dsp_shelf_gp/(1+dsp_shelf_gp);dsp_shelf_invA=1/dsp_shelf_A;
+  dsp_shelf_had_state=1;
+) : (
+  dsp_shelf_A=1;dsp_shelf_invA=1;dsp_shelf_k=0;
+  dsp_shelf_had_state ? (dsp_shelf_state_l=0;
+  dsp_shelf_state_r=0;
+  dsp_shelf_had_state=0;);
+);
+solo_index=max(0,min(31,floor(solo_slot)));
+solo_target=solo_slot>=0 && floor(slider(24+4*solo_index)+.5)>0 && !removed[solo_index];
+solo_target ? (
+  solo_freq=max(20,min(.4999*srate,slider(25+4*solo_index)));
+  solo_q=max(.3,min(40,slider(27+4*solo_index)));
+);
+slider153 ? (solo_running=0;solo_blend=0;);
+
+pdc_delay=dsp_delay+look_n;
+ear_d=dsp_delay;ear_n=2*ear_d;ear_h=min(512,ear_d/4);
+ear_rate=1-exp(-1/(.080*srate));
+
+@sample
+// Listen uses the same delayed input as the shaper.
+!live && (solo_target || solo_blend>0) ? (
+  !solo_running ? (ear_dry=ear_band=0;ear_gain=1;);
+  !solo_running || ear_pos>=ear_h ? listen_block();
+) : (!live || (!solo_target && solo_blend<=0)) ? solo_running=0;
+det_l[dsp_position]=spl0;det_r[dsp_position]=spl1;
+read_idx=(dsp_position-look_n)&RING_MASK;
+dsp_in_l=det_l[read_idx];dsp_in_r=det_r[read_idx];
+tap_l[tap_head]=dsp_in_l;tap_r[tap_head]=dsp_in_r;tap_head=(tap_head+1)&16383;
+dsp_ring_l[dsp_position]=dsp_in_l;
+dsp_ring_r[dsp_position]=dsp_in_r;
+dsp_sc_l[dsp_position]=spl2;
+dsp_sc_r[dsp_position]=spl3;
+dsp_dry_index=(dsp_position-dsp_delay+RING_SIZE)&RING_MASK;
+dsp_dry_l=dsp_ring_l[dsp_dry_index];dsp_dry_r=dsp_ring_r[dsp_dry_index];
+dsp_mono_power=.5*(spl0*spl0+spl1*spl1);
+dsp_fast_power+=dsp_fast_coefficient*(dsp_mono_power-dsp_fast_power);
+dsp_slow_power+=dsp_slow_coefficient*(dsp_mono_power-dsp_slow_power);
+
+!live ? (
+  wet_enabled=wet_flags[dsp_out_position];
+  wet_flags[dsp_out_position]=dsp_wanted;
+) : wet_enabled=dsp_wanted;
+wet_enabled ? (
+  dsp_wet_blend<1 ? dsp_wet_blend=min(1,dsp_wet_blend+dsp_blend_step);
+) : dsp_wet_blend>0 ? dsp_wet_blend=max(0,dsp_wet_blend-dsp_blend_step);
+live ? (
+  stream_mid[dsp_position]=.5*(dsp_in_l+dsp_in_r);
+  stream_side[dsp_position]=.5*(dsp_in_l-dsp_in_r);
+  dsp_out_position==0 ? (
+    live_ms=abs(slider16)>.001;
+    lp=streaming_bank(dsp_h_prev_l);lc=streaming_bank(dsp_h_cur_l);
+    live_share=dsp_linked_share || (slider15>=99.9 && !live_ms);
+    rp=live_share?lp:streaming_bank(dsp_h_prev_r);
+    rc=live_share?lc:streaming_bank(dsp_h_cur_r);
+  );
+  live_a=stream_sample(live_ms?stream_mid:dsp_ring_l,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,lp,lc,dsp_response_changed_l,dsp_out_l);
+  live_b=stream_sample(live_ms?stream_side:dsp_ring_r,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,rp,rc,live_share?dsp_response_changed_l:dsp_response_changed_r,dsp_out_r);
+  dsp_wet_l=live_ms?live_a+live_b:live_a;
+  dsp_wet_r=live_ms?live_a-live_b:live_b;
+) : (dsp_wet_l=dsp_out_l[dsp_out_position];dsp_wet_r=dsp_out_r[dsp_out_position];);
+slider4>0 && dsp_wet_blend>0 ? (
+  dsp_v_l=(dsp_wet_l-dsp_shelf_state_l)*dsp_shelf_k;
+  dsp_lp_l=dsp_v_l+dsp_shelf_state_l;
+  dsp_shelf_state_l=dsp_lp_l+dsp_v_l;
+  dsp_v_r=(dsp_wet_r-dsp_shelf_state_r)*dsp_shelf_k;
+  dsp_lp_r=dsp_v_r+dsp_shelf_state_r;
+  dsp_shelf_state_r=dsp_lp_r+dsp_v_r;
+  dsp_wet_l=dsp_shelf_invA*dsp_lp_l+dsp_shelf_A*(dsp_wet_l-dsp_lp_l);
+  dsp_wet_r=dsp_shelf_invA*dsp_lp_r+dsp_shelf_A*(dsp_wet_r-dsp_lp_r);
+);
+dsp_mix_ramp_remaining>0 ? (
+  dsp_mix_smooth+=dsp_mix_ramp_step;dsp_mix_ramp_remaining-=1;
+  dsp_mix_ramp_remaining<=0 ? dsp_mix_smooth=dsp_mix_target;
+);
+// Delta takes priority over Solo. Include the wet startup ramp and ReTilt.
+slider153>=.5 ? (
+  spl0=dsp_wet_blend*(dsp_dry_l-dsp_wet_l);
+  spl1=dsp_wet_blend*(dsp_dry_r-dsp_wet_r);
+) : (
+  dsp_mix=dsp_mix_smooth*dsp_wet_blend;
+  spl0=dsp_dry_l+dsp_mix*(dsp_wet_l-dsp_dry_l);
+  spl1=dsp_dry_r+dsp_mix*(dsp_wet_r-dsp_dry_r);
+spl0*=dsp_out_gain;spl1*=dsp_out_gain;
+solo_target ? solo_blend=min(1,solo_blend+dsp_blend_step) : solo_blend>0 ? solo_blend=max(0,solo_blend-dsp_blend_step);
+solo_blend>0 ? (
+  live ? live_listen() : (ear_a=ear_l[ear_pos];ear_b=ear_r[ear_pos];ear_pos+=1;);
+  // Stereo-linked energy compensation, bounded to 4x. Never raise silence.
+  ear_dry+=ear_rate*(sqr(dsp_dry_l)+sqr(dsp_dry_r)-ear_dry);
+  ear_band+=ear_rate*(sqr(ear_a)+sqr(ear_b)-ear_band);
+  ear_match=min(4,max(1,sqrt((ear_dry+0.000000000001)/(ear_band+0.000000000001))));
+  ear_gain+=ear_rate*(ear_match-ear_gain);
+  solo_blend>=1 ? (spl0=ear_gain*ear_a;spl1=ear_gain*ear_b;) : (
+    spl0+=(ear_gain*ear_a-spl0)*solo_blend;spl1+=(ear_gain*ear_b-spl1)*solo_blend;
+  );
+);
+);
+// Compare with the latency-aligned input while keeping the processor warm.
+lab_bypass || bypass_mix>0 ? (
+  bypass_mix=max(0,min(1,bypass_mix+(lab_bypass ? 1 : -1)*bypass_step));
+  bypass_mix==1 ? (spl0=dsp_dry_l; spl1=dsp_dry_r;) : (
+    spl0+=(dsp_dry_l-spl0)*bypass_mix;
+    spl1+=(dsp_dry_r-spl1)*bypass_mix;
+  );
+);
+dsp_position=(dsp_position+1)&RING_MASK;dsp_out_position+=1;
+dsp_samples_seen+=1;
+dsp_out_position>=dsp_hop ? (
+  dsp_out_position=0;
+  dsp_process_hop();
+);

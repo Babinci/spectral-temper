@@ -1,0 +1,28 @@
+# Bugs that reached a user or a release branch, as lives that must end like a new instance.
+# One per line: name | steps. tools/gate prints a failing life in exactly this form, ready to paste here.
+# Steps: play stop seek:s rate:hz block:n run:ms open close size:w,h state set:parameter,value (from 1)
+#        move:x,y click:x,y,mods,menu double:x,y right:x,y,menu drag:x,y,x,y,mods wheel:x,y,n,mods key:code
+beta.5 old frames pile up after play | open run:300 play run:500
+beta.5 old frames pile up on the second play | open run:300 play run:500 stop run:300 play run:500
+beta.5 text loses its font at another sample rate | open run:300 rate:96000 run:300
+editor opened during playback | play run:400 open run:400 close run:200 open run:300
+project loaded while playing with the editor open | open play run:400 set:24,1 set:25,300 set:26,-12 state run:400
+Mid and Side points through a Resolution change | open set:24,1 set:25,3000 set:26,-24 set:187,3 set:28,1 set:29,7400 set:30,-24 set:188,6 play run:400 set:18,0 run:300 set:18,2 run:300 stop run:200
+Efficient to Live while stopped | set:152,1 play run:400 stop run:300 set:152,0 run:300
+Efficient to Live while playing | set:152,1 play run:400 set:152,0 run:400 stop run:300
+small window | size:760,500 open run:300 play run:500
+double-resolution screen | size:2240,1360 open run:300 play run:500
+beta.7 "Applies at stop" before any audio | set:186,40
+longer Lookahead while playing | open set:186,0 play run:400 set:186,40 run:400 stop run:300
+point Sharpness and steep slope | open set:24,1 set:25,3000 set:26,-18 set:187,1.371 set:28,1 set:29,700 set:30,-12 set:188,7.79 play run:500 set:187,0.18 run:300 stop run:200
+depth zero zone tail parity | open double:508,267,4 wheel:648,73,-1,0
+smallest window multi-select strip | size:720,440 open run:100 drag:80,120,620,320,0 run:100
+default window multi-select strip | open run:100 drag:100,120,980,450,0 run:100
+menu closes open help card | open run:100 click:1098,22,0,0 run:100 move:200,22 run:100 click:318,22,0,0 run:100
+clipped point chevron inside plot | size:760,500 open set:29,1046 set:30,11.42 run:100
+headphones drag sweeps freq momentarily | open run:100 click:384,236,0,0 run:100 drag:384,260,485,260,0 run:100
+point max cut strip at smallest window | size:720,440 open run:100 click:248,225,0,0 run:100
+point max cut strip at default window | open run:100 click:384,236,0,0 run:100
+point max cut slider drag right and left | open run:100 click:384,236,0,0 run:100 drag:690,65,750,65,0 run:100 drag:750,65,650,65,0 run:100
+click to type sharpness 51 percent | open run:100 click:671,634,0,0 run:100 key:53 key:49 key:37 key:13 run:100
+click to type strip freq 3k and off | open run:100 click:384,236,0,0 run:100 click:153,65,0,0 run:100 key:51 key:107 key:13 run:100 click:714,65,0,0 run:100 key:51 key:13 run:100 click:714,65,0,0 run:100 key:111 key:102 key:102 key:13 run:100

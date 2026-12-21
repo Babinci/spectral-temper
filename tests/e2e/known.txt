@@ -1,0 +1,2 @@
+# Open cosmetic findings. One per line, the start of the message sfs_twin prints.
+# The gate lists them as KNOWN and stays green. Delete a line when its fix lands.

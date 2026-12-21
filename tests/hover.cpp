@@ -1,0 +1,1113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <ysfx.h>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <set>
+#include <sys/time.h>
+#include <vector>
+
+static double now_s=1.7e9;
+extern "C" int gettimeofday(struct timeval* __restrict tv,void* __restrict) noexcept {
+    tv->tv_sec=(time_t)now_s; tv->tv_usec=(suseconds_t)((now_s-(double)tv->tv_sec)*1e6); return 0;
+}
+
+int main() {
+    auto* cfg=ysfx_config_new();
+    auto* p=ysfx_new(cfg);
+    ysfx_config_free(cfg);
+    if (!ysfx_load_file(p,"ui.jsfx",ysfx_load_ignoring_imports) || !ysfx_compile(p,0)) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    ysfx_set_sample_rate(p,48000);
+    ysfx_init(p);
+    ysfx_time_info_t stopped{120,0,0,0,{4,4}};
+    ysfx_set_time_info(p,&stopped);
+    std::vector<uint8_t> pixels(1120*680*4);
+    ysfx_gfx_config_t gc{};
+    gc.pixels=pixels.data();
+    gc.pixel_width=1120; gc.pixel_height=680; gc.scale_factor=1;
+    ysfx_gfx_setup(p,&gc);
+    auto move=[&](int x,int y,int button=0) {
+        now_s+=.04;
+        ysfx_gfx_update_mouse(p,0,x,y,button,0,0);
+        ysfx_gfx_run(p);
+    };
+    auto click=[&](int x,int y){ now_s+=.55; move(x,y,1); move(x,y); };
+    auto var=[&](const char* n){ return double(*ysfx_find_var(p,n)); };
+    auto arr=[&](const char* n,int i){ ysfx_real v; ysfx_read_vmem(p,uint32_t(var(n))+i,&v,1); return double(v); };
+
+    move(0,0);
+    const int ty=int(var("ty")+var("thh")/2);
+    // Fresh load must equal Init: +22 dB threshold, 3 starting points (200 Hz, 3 kHz, 5 kHz), and stepping presets updates curve/points
+    {
+        if (std::abs(ysfx_slider_get_value(p,1)-22.0)>1e-4 ||
+            ysfx_slider_get_value(p,23)!=1 || std::abs(ysfx_slider_get_value(p,24)-200)>1e-3 || std::abs(ysfx_slider_get_value(p,26)-0.8)>1e-3 ||
+            ysfx_slider_get_value(p,27)!=1 || std::abs(ysfx_slider_get_value(p,28)-3000)>1e-3 ||
+            ysfx_slider_get_value(p,31)!=1 || std::abs(ysfx_slider_get_value(p,32)-5000)>1e-3 ||
+            ysfx_slider_get_value(p,35)!=0 ||
+            std::abs(ysfx_slider_get_value(p,ysfx_slider_exists(p,282)?282:250)-0.0)>1e-6 ||
+            std::abs(ysfx_slider_get_value(p,3)-50.0)>1e-4 ||
+            std::abs(ysfx_slider_get_value(p,12)-6.0)>1e-4) {
+            std::cerr<<"Failure line "<<__LINE__<<" fresh load defaults mismatch ft="<<ysfx_slider_get_value(p,250)<<" tilt="<<ysfx_slider_get_value(p,3)<<" knee="<<ysfx_slider_get_value(p,12)<<"\n"; return 1;
+        }
+        // Step right (>) on preset pill -> Vocal resonance (changes Threshold to +16 dB and points to 240/2800/6500 Hz)
+        const int pre_x=int(var("pre_x")), pre_w=int(var("pre_w"));
+        click(pre_x + pre_w - 12, ty);
+        if (std::abs(ysfx_slider_get_value(p,1)-16.0)>1e-4 ||
+            std::abs(ysfx_slider_get_value(p,24)-240)>1e-3 || std::abs(ysfx_slider_get_value(p,25)-6.0)>1e-3 ||
+            std::abs(ysfx_slider_get_value(p,28)-2800)>1e-3 || std::abs(ysfx_slider_get_value(p,32)-6500)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" preset Vocal resonance did not update points/curve\n"; return 1;
+        }
+        // Step left (<) back to Init -> restores exact fresh-load state
+        click(pre_x + 12, ty);
+        if (std::abs(ysfx_slider_get_value(p,1)-22.0)>1e-4 ||
+            std::abs(ysfx_slider_get_value(p,24)-200)>1e-3 || std::abs(ysfx_slider_get_value(p,25)+8.0)>1e-3 ||
+            std::abs(ysfx_slider_get_value(p,28)-3000)>1e-3 || std::abs(ysfx_slider_get_value(p,32)-5000)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" Init preset did not restore fresh-load curve\n"; return 1;
+        }
+        std::cout<<"Fresh Init defaults (200/3k/5k Hz, +22 dB) and curve-aware preset switching OK\n";
+    }
+    const int eng_x=int(var("engine_x")), eng_w=int(var("engine_w"));
+    auto latency=[&](){return ysfx_slider_get_value(p,151);};
+    if (latency()!=1) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    // Switch Efficient -> Live -> Efficient
+    click(eng_x + int(eng_w*0.80), ty);
+    if (latency()!=0) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    click(eng_x + int(eng_w*0.25), ty);
+    if (latency()!=1) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    // Toggle Delta on and off
+    const int del_cx=int(var("del_x")+var("del_w")/2);
+    click(del_cx, ty);
+    if (ysfx_slider_get_value(p,152)!=1) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    click(del_cx, ty);
+    if (ysfx_slider_get_value(p,152)!=0) {std::cerr<<"Failure line "<<__LINE__<<"\n"; return 1;}
+    // Open Help (?)
+    const int q_cx=int(var("q_x")+var("q_w")/2);
+    // Before opening ?, verify Efficient | Live hover tooltip shows without latency readout
+    {
+        auto hover_tip=[&](int hx,int hy){
+            move(hx,hy);
+            now_s+=0.7; move(hx,hy);
+        };
+        hover_tip(eng_x+int(eng_w*0.25), ty);
+        if (ysfx_find_var(p,"tip_lat_spls")!=nullptr) { std::cerr<<"Failure line "<<__LINE__<<" tooltip must not report latency\n"; return 1; }
+        click(eng_x+int(eng_w*0.80), ty); // Live
+        hover_tip(eng_x+int(eng_w*0.80), ty);
+        if (ysfx_find_var(p,"tip_lat_spls")!=nullptr) { std::cerr<<"Failure line "<<__LINE__<<" tooltip must not report latency\n"; return 1; }
+        click(eng_x+int(eng_w*0.25), ty); // back to Efficient
+        move(5,5);
+        std::cout<<"Efficient/Live tooltip (no latency readout) OK\n";
+    }
+    click(q_cx, ty);
+
+    bool ok=true;
+    std::set<int> seen;
+    auto expect=[&](int x,int y,int id) {
+        move(x,y);
+        const auto* v=ysfx_find_var(p,"help_id");
+        if (!v || int(*v)!=id) {
+            std::cerr<<"Hover "<<x<<","<<y<<" expected "<<id<<" got "<<(v?*v:-1)<<"\n";
+            ok=false;
+        } else seen.insert(id);
+    };
+    // Header controls (View & Freeze now sit right of Efficient|Live)
+    expect(eng_x+int(eng_w*0.25), ty, 34);
+    expect(eng_x+int(eng_w*0.80), ty, 34);
+    expect(int(var("vt_x0")+var("vt_w0")/2), ty, 50);
+    expect(int(var("vt_x2")+var("vt_w2")/2), ty, 42);
+    if (var("vt_x0")<eng_x+eng_w || var("vt_x2")<var("vt_x0")+var("vt_w0") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
+        std::cerr<<"Failure line "<<__LINE__<<" header View/Freeze overlap\n"; return 1;
+    }
+    expect(int(var("pre_x")+var("pre_w")/2), ty, 45);
+    expect(int(var("ab_x")+var("ab_w")/2), ty, 44);
+    expect(int(var("copy_x")+var("copy_w")/2), ty, 44);
+    expect(int(var("undo_x")+var("undo_w")/2), ty, 46);
+    expect(int(var("redo_x")+var("undo_w")/2), ty, 46);
+    expect(del_cx, ty, 36);
+    expect(int(var("byp_x")+var("byp_w")/2), ty, 43);
+    expect(int(var("more_x_btn")+var("more_w_btn")/2), ty, 35);
+    expect(q_cx, ty, 37);
+
+    // Top strip: Points stays on left, MAX CUT readout on right
+    const int sty=int(var("tools_y")+var("tool_h")/2);
+    expect(int(var("vt_x1")+var("vt_w1")/2), sty, 47);
+    expect(int(var("badge_x")+var("badge_w")/2), sty, 31);
+
+    // Graph and Low/High edge handles
+    expect(720, 150, 28);
+    expect(int(var("left"))+2, int(var("bottom"))-8, 21);
+    expect(int(var("right"))-2, int(var("bottom"))-8, 22);
+
+    // Main bar (8 cards): Depth, Threshold, Speed, Max cut, Sharpness (wide), Tilt, Mix, Output
+    int primary[]={1,2,3,14,8,13,5,6};
+    const int bcy=int(var("bar_y_top")+var("bar_h")/2);
+    for (int j=0;j<8;++j) {
+        int cx=int(arr("card_x",j)+arr("card_w",j)/2);
+        expect(cx, bcy, primary[j]);
+    }
+    // Verify Sharpness card is wide (>= 200 px at 1120 width) and covers x=600
+    if (arr("card_w",4)<200 || arr("card_x",4)>600 || arr("card_x",4)+arr("card_w",4)<600) {
+        std::cerr<<"Failure line "<<__LINE__<<" sharp card "<<arr("card_x",4)<<"+"<<arr("card_w",4)<<"\n"; return 1;
+    }
+
+    // Select point P01 on the graph and inspect all 13 cells in the fixed TOP STRIP
+    const int px0=int(arr("hx",0)), py0=int(arr("hy",0));
+    expect(px0, py0, 41);
+    click(px0, py0);
+    const int slot=int(var("selected"));
+    const int tcy=int(var("tray_y")+var("tray_h")/2);
+    int strip_ids[]={25,26,27,52,54,48,56,51,53,32,24,33,59}; // Freq, Thresh, Q, Listens, Sharp, Depth, Max cut, Shape, Ch, Listen, Bypass, Del, Steepness
+    for (int j=0;j<13;++j) {
+        expect(int(arr("strip_x",j)+arr("strip_w",j)/2), tcy, strip_ids[j]);
+    }
+    // Steepness divides the previous two slider slots into three. Keep their
+    // total footprint, Max cut and channel geometry, and verify all boundaries.
+    auto sliderLayout=[&](int originalWidth) {
+        double width=0;
+        for(int j:{4,5,12}) {
+            if(arr("strip_w",j)<std::floor(2*originalWidth/3.) ||
+               std::abs(arr("strip_w",j)-arr("strip_w",4))>2) return false;
+            width+=arr("strip_w",j);
+        }
+        for(auto pair:{std::pair{4,5},std::pair{5,12},std::pair{12,6}})
+            if(arr("strip_x",pair.first)+arr("strip_w",pair.first)!=arr("strip_x",pair.second)) return false;
+        return width>=2*originalWidth && arr("strip_w",6)>=originalWidth;
+    };
+    if (!sliderLayout(115) || arr("strip_w",8)>=74) {
+        std::cerr<<"Failure line "<<__LINE__<<" strip layout sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
+    }
+    {
+        const int spx=int(arr("strip_x",4)+arr("strip_w",4)/2);
+        move(spx, tcy); move(spx, tcy, 1); move(spx+40, tcy, 1); move(spx+40, tcy, 0);
+        const double v=ysfx_slider_get_value(p,186+slot), a=std::abs(v-std::round(v));
+        const double ps=a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100);
+        if (!(ps>30)) { std::cerr<<"Failure line "<<__LINE__<<" strip sharp drag "<<ps<<"\n"; return 1; }
+        // Alt-click resets back to neutral (0 raw = 50% display)
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,tcy,0,0,0); ysfx_gfx_run(p);
+        const double v2=ysfx_slider_get_value(p,186+slot), a2=std::abs(v2-std::round(v2));
+        if (a2>=.01) { std::cerr<<"Failure line "<<__LINE__<<" strip sharp reset "<<a2<<"\n"; return 1; }
+
+        // Per-point Depth slider drags smoothly 1:1 and resets back to 100%
+        const int dpx=int(arr("strip_x",5)+arr("strip_w",5)/2);
+        move(dpx, tcy); move(dpx, tcy, 1); move(dpx+40, tcy, 1); move(dpx+40, tcy, 0);
+        const double dv1=ysfx_slider_get_value(p,153+slot);
+        if (!(dv1>140.0 && dv1<=200.0)) { std::cerr<<"Failure line "<<__LINE__<<" strip depth drag "<<dv1<<"\n"; return 1; }
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,dpx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,dpx,tcy,0,0,0); ysfx_gfx_run(p);
+        if (std::abs(ysfx_slider_get_value(p,153+slot)-100.0)>1e-4) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip depth reset "<<ysfx_slider_get_value(p,153+slot)<<"\n"; return 1;
+        }
+
+        // Per-point Max cut slider (cell 6, right next to Depth): far left = Off (25.0), drags RIGHT to 0.5..24.0 dB,
+        // drags LEFT back to Off, wheel up/down steps from Off, Undo/Redo restores, and Alt-click resets back to Off (25.0)
+        if (arr("pt_max_cut", slot) <= 24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" pt_max_cut default not Off: "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        const int mcx=int(arr("strip_x",6)+arr("strip_w",6)/2);
+        const int undo_cx0=int(var("undo_x")+var("undo_w")/2), redo_cx0=int(var("redo_x")+var("undo_w")/2);
+        const int rev_mc0=int(var("edit_revision"));
+        move(mcx, tcy); move(mcx, tcy, 1); move(mcx+55, tcy, 1); move(mcx+55, tcy, 0);
+        const double mc1=arr("pt_max_cut", slot);
+        if (!(mc1>=4.0 && mc1<=12.0) || int(var("edit_revision"))!=rev_mc0+1 || int(var("entry"))!=0) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut drag right "<<mc1<<" rev="<<var("edit_revision")<<" entry="<<var("entry")<<"\n"; return 1;
+        }
+        click(undo_cx0, ty);
+        if (arr("pt_max_cut", slot)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut undo "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        click(redo_cx0, ty);
+        if (std::abs(arr("pt_max_cut", slot)-mc1)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut redo "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        // Drag far LEFT snaps back to Off (25.0)
+        move(mcx, tcy); move(mcx, tcy, 1); move(mcx-90, tcy, 1); move(mcx-90, tcy, 0);
+        if (arr("pt_max_cut", slot)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut drag left to Off "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        // Wheel up from Off steps to 0.5 dB, wheel down returns to Off
+        move(mcx, tcy); now_s+=.5;
+        ysfx_gfx_update_mouse(p,0,mcx,tcy,0,1.0,0); ysfx_gfx_run(p);
+        if (std::abs(arr("pt_max_cut", slot)-0.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut wheel up "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        ysfx_gfx_update_mouse(p,0,mcx,tcy,0,-1.0,0); ysfx_gfx_run(p);
+        now_s+=.4; move(mcx, tcy);
+        if (arr("pt_max_cut", slot)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut wheel down to Off "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+        // Drag right again, then Alt-click resets back to Off (25.0)
+        move(mcx, tcy); move(mcx, tcy, 1); move(mcx+40, tcy, 1); move(mcx+40, tcy, 0);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,mcx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,mcx,tcy,0,0,0); ysfx_gfx_run(p);
+        if (arr("pt_max_cut", slot)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip max cut alt-reset "<<arr("pt_max_cut", slot)<<"\n"; return 1;
+        }
+    }
+
+    // 3-way Shape switch in top strip sets Bell(0), Low shelf(1), High shelf(2) directly
+    const int sh_x=int(arr("strip_x",7)), sh_w=int(arr("strip_w",7));
+    for (int s=1; s<=3; ++s) {
+        int want=s%3;
+        click(sh_x + int(sh_w*(2*want+1)/6), tcy);
+        if (int(std::round(ysfx_slider_get_value(p,186+slot)))%3 != want) {
+            std::cerr<<"Failure line "<<__LINE__<<" shape "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1;
+        }
+    }
+    // 3-way Channel switch in top strip sets Stereo(0), Mid(1), Side(2) directly
+    const int ch_x=int(arr("strip_x",8)), ch_w=int(arr("strip_w",8));
+    for (int c=1; c<=3; ++c) {
+        int want=c%3;
+        click(ch_x + int(ch_w*(2*want+1)/6), tcy);
+        if (int(std::round(ysfx_slider_get_value(p,186+slot)))/3 != want) {
+            std::cerr<<"Failure line "<<__LINE__<<" chan "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1;
+        }
+    }
+
+    // Width grips, Ctrl-drag Q, grip-up Sharpness, Undo/Redo & A/B preservation
+    {
+        const int q=26+4*slot;
+        ysfx_slider_set_value(p,q,4); move(5,5); move(6,5);
+        const double hx=arr("hx",slot), hy=arr("hy",slot), w=var("width");
+        const double half=std::max(14.0,w*std::asinh(.5/4)/std::log(1000.));
+        const int gx=int(hx+half+3), gy=int(hy);
+        move(gx,gy);
+        if (int(var("qgrip"))!=2 || int(var("help_id"))!=27) {std::cerr<<"Failure line "<<__LINE__<<" grip "<<var("qgrip")<<"\n"; return 1;}
+        move(gx,gy,1); move(gx+40,gy,1); move(gx+40,gy,1); move(gx+40,gy);
+        const double wide=ysfx_slider_get_value(p,q), exp_q=1/(2*std::sinh((gx+40-hx)/w*std::log(1000.)));
+        if (!(wide<4) || std::abs(wide-exp_q)>1e-6) {std::cerr<<"Failure line "<<__LINE__<<" Q "<<wide<<" vs "<<exp_q<<"\n"; return 1;}
+        move(5,5); move(6,5);
+        const double half2=std::max(14.0,w*std::asinh(.5/wide)/std::log(1000.));
+        move(int(hx+half2+3),gy); move(int(hx+half2+3),gy,1); move(int(hx+3),gy,1); move(int(hx+3),gy,1); move(int(hx+3),gy);
+        if (ysfx_slider_get_value(p,q)!=16) {std::cerr<<"Failure line "<<__LINE__<<" clamp "<<ysfx_slider_get_value(p,q)<<"\n"; return 1;}
+
+        // Ctrl + drag up 60 px doubles Q (from 2), frequency and threshold stay
+        ysfx_slider_set_value(p,q,2); move(5,5); move(6,5);
+        const double f0=ysfx_slider_get_value(p,q-2), g0=ysfx_slider_get_value(p,q-1);
+        auto ctrl=[&](int x,int y,int b){ ysfx_gfx_update_mouse(p,ysfx_mod_ctrl,x,y,b,0,0); ysfx_gfx_run(p); };
+        ctrl(int(hx),gy,1); ctrl(int(hx),gy-30,1); ctrl(int(hx),gy-60,1); ctrl(int(hx),gy-60,0);
+        if (std::abs(ysfx_slider_get_value(p,q)-4)>1e-9 || ysfx_slider_get_value(p,q-2)!=f0 || ysfx_slider_get_value(p,q-1)!=g0)
+            {std::cerr<<"Failure line "<<__LINE__<<" ctrl Q "<<ysfx_slider_get_value(p,q)<<"\n"; return 1;}
+
+        // Grip dragged up/down sets point Sharpness (+100 per 120 px)
+        const int sc=186+slot; const double shape0=std::round(ysfx_slider_get_value(p,sc));
+        ysfx_slider_set_value(p,q,4); move(5,5); move(6,5);
+        const double half3=std::max(14.0,w*std::asinh(.5/4)/std::log(1000.));
+        const int gx3=int(hx+half3+3);
+        move(gx3,gy); move(gx3,gy,1); move(gx3,gy-30,1); move(gx3,gy-60,1); move(gx3,gy-60);
+        auto sharp=[&](){ const double v=ysfx_slider_get_value(p,sc),a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
+        if (sharp()!=50 || ysfx_slider_get_value(p,q)!=4 || std::round(ysfx_slider_get_value(p,sc))!=shape0)
+            {std::cerr<<"Failure line "<<__LINE__<<" sharp "<<sharp()<<" Q "<<ysfx_slider_get_value(p,q)<<"\n"; return 1;}
+        move(5,5); move(6,5); move(gx3,gy); move(gx3,gy,1); move(gx3,gy+60,1); move(gx3,gy+120,1); move(gx3,gy+120);
+        if (sharp()!=-50 || std::round(ysfx_slider_get_value(p,sc))!=shape0) {std::cerr<<"Failure line "<<__LINE__<<" sharp "<<sharp()<<"\n"; return 1;}
+
+        // Shape switch preserves Sharpness
+        move(5,5); move(6,5);
+        click(sh_x + int(sh_w*3/6), tcy); // Low shelf (1)
+        if (sharp()!=-50 || std::round(ysfx_slider_get_value(p,sc))!=1) {std::cerr<<"Failure line "<<__LINE__<<" shape kept "<<sharp()<<"\n"; return 1;}
+
+        // Undo / Redo / A|B preserve Sharpness
+        const int undo_cx=int(var("undo_x")+var("undo_w")/2), redo_cx=int(var("redo_x")+var("undo_w")/2);
+        const int bank_a=int(var("ab_x")+var("ab_w")*0.25), bank_b=int(var("ab_x")+var("ab_w")*0.75);
+        click(undo_cx, ty); if (sharp()!=-50 || std::round(ysfx_slider_get_value(p,sc))!=shape0) {std::cerr<<"Failure line "<<__LINE__<<" undo "<<sharp()<<"\n"; return 1;}
+        click(undo_cx, ty); if (sharp()!=50) {std::cerr<<"Failure line "<<__LINE__<<" undo2 "<<sharp()<<"\n"; return 1;}
+        click(redo_cx, ty); click(redo_cx, ty); if (sharp()!=-50) {std::cerr<<"Failure line "<<__LINE__<<" redo "<<sharp()<<"\n"; return 1;}
+        click(bank_b, ty);
+        move(5,5); move(6,5); move(gx3,gy); move(gx3,gy,1); move(gx3,gy-60,1); move(gx3,gy-120,1); move(gx3,gy-120);
+        const double inB=sharp();
+        click(bank_a, ty); const double backA=sharp();
+        click(bank_b, ty);
+        if (backA!=-50 || inB==-50 || sharp()!=inB) {std::cerr<<"Failure line "<<__LINE__<<" A/B "<<backA<<" "<<inB<<" "<<sharp()<<"\n"; return 1;}
+
+        // Alt+click (<4 px) on point toggles bypass (handle moves to curve when bypassed, so re-read hy)
+        auto alt=[&](int x,int y,int b){ ysfx_gfx_update_mouse(p,ysfx_mod_alt,x,y,b,0,0); ysfx_gfx_run(p); };
+        const double st0=ysfx_slider_get_value(p,23+4*slot);
+        alt(int(hx),gy,1); alt(int(hx),gy,0);
+        if (ysfx_slider_get_value(p,23+4*slot)==st0) {std::cerr<<"Failure line "<<__LINE__<<" alt bypass\n"; return 1;}
+        move(5,5);
+        const int gy2=int(arr("hy",slot));
+        alt(int(hx),gy2,1); alt(int(hx),gy2,0);
+        if (ysfx_slider_get_value(p,23+4*slot)!=st0) {std::cerr<<"Failure line "<<__LINE__<<" alt unbypass\n"; return 1;}
+
+        // Headphone Listen button quasi-mode:
+        //  - short click (< 4 px, <= 400 ms) = latch toggle ON/OFF
+        //  - press & drag (>= 4 px) from unlatched = momentary solo while dragging, stops on release
+        //  - long hold (< 4 px, > 400 ms) from unlatched = momentary solo while held, stops on release
+        //  - press & drag or hold while ALREADY latched = stays latched on release
+        //  - dragging point body while latched keeps solo; Esc / empty graph click ends solo; only 1 point soloed
+        move(5,5); move(6,5);
+        if (int(var("pt_lst_vis"))!=1 || var("pt_lst_y")<=arr("hy",slot)) {
+            std::cerr<<"Failure line "<<__LINE__<<" pt_lst placement\n"; return 1;
+        }
+        const int lcx=int(var("pt_lst_x")+var("pt_lst_w")/2), lcy=int(var("pt_lst_y")+var("pt_lst_h")/2);
+        expect(lcx, lcy, 32);
+        // 1. Short click (tolerating 2 px click jitter, <= 400 ms) latches Listen ON without moving freq or adding undo
+        const double f_init=ysfx_slider_get_value(p,24+4*slot), g_init=ysfx_slider_get_value(p,25+4*slot);
+        const int rev_before_click=int(var("edit_revision"));
+        now_s+=.55; move(lcx, lcy, 1); move(lcx+2, lcy, 1); move(lcx+2, lcy, 0);
+        if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0 ||
+            std::abs(ysfx_slider_get_value(p,24+4*slot)-f_init)>1e-4 || int(var("edit_revision"))!=rev_before_click) {
+            std::cerr<<"Failure line "<<__LINE__<<" pt_lst latch on solo="<<var("solo_slot")<<" mom="<<var("momentary")<<" rev="<<var("edit_revision")<<"\n"; return 1;
+        }
+        // 2. Pressing ALREADY-LATCHED headphones and dragging keeps Listen latched on release, sweeps freq, 1 undo restores
+        {
+            const int rev0=int(var("edit_revision"));
+            now_s+=.55; move(lcx, lcy, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" latched pt_lst dropped solo on press\n"; return 1; }
+            move(lcx-40, lcy+18, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" latched pt_lst dropped solo mid-drag\n"; return 1; }
+            move(lcx-40, lcy+18, 0);
+            const double f_lit=ysfx_slider_get_value(p,24+4*slot), g_lit=ysfx_slider_get_value(p,25+4*slot);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0 || f_lit>=f_init*0.9 || std::abs(g_lit-g_init)>1e-4 || int(var("edit_revision"))!=rev0+1) {
+                std::cerr<<"Failure line "<<__LINE__<<" latched pt_lst drag solo="<<var("solo_slot")<<" mom="<<var("momentary")<<" f="<<f_lit<<" g="<<g_lit<<" rev="<<var("edit_revision")<<"/"<<rev0+1<<"\n"; return 1;
+            }
+            click(undo_cx, ty);
+            if (std::abs(ysfx_slider_get_value(p,24+4*slot)-f_init)>1e-2) {
+                std::cerr<<"Failure line "<<__LINE__<<" latched pt_lst undo "<<ysfx_slider_get_value(p,24+4*slot)<<" vs "<<f_init<<"\n"; return 1;
+            }
+        }
+        // 3. Long hold (> 400 ms) while ALREADY latched stays latched on release
+        {
+            const int lcx_h=int(var("pt_lst_x")+var("pt_lst_w")/2), lcy_h=int(var("pt_lst_y")+var("pt_lst_h")/2);
+            if (int(var("solo_slot"))!=slot) click(lcx_h, lcy_h);
+            now_s+=.55; move(lcx_h, lcy_h, 1); now_s+=.55; move(lcx_h, lcy_h, 1); move(lcx_h, lcy_h, 0);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0) {
+                std::cerr<<"Failure line "<<__LINE__<<" latched long hold dropped solo="<<var("solo_slot")<<"\n"; return 1;
+            }
+        }
+        // 4. While latched ON, drag point body (freq + thresh): Listen stays latched, headphones icon follows point
+        const int lcx_cur=int(var("pt_lst_x")+var("pt_lst_w")/2), lcy_cur=int(var("pt_lst_y")+var("pt_lst_h")/2);
+        const double f_before=ysfx_slider_get_value(p,24+4*slot);
+        const int px_now=int(arr("hx",slot)), py_now=int(arr("hy",slot));
+        move(px_now, py_now, 1); move(px_now+40, py_now-14, 1); move(px_now+40, py_now-14, 0);
+        if (int(var("solo_slot"))!=slot || ysfx_slider_get_value(p,24+4*slot)<=f_before) {
+            std::cerr<<"Failure line "<<__LINE__<<" drag body while listening\n"; return 1;
+        }
+        const int lcx2=int(var("pt_lst_x")+var("pt_lst_w")/2), lcy2=int(var("pt_lst_y")+var("pt_lst_h")/2);
+        if (lcx2<=lcx_cur) { std::cerr<<"Failure line "<<__LINE__<<" pt_lst did not follow point\n"; return 1; }
+        // 5. Second short click unlatches Listen OFF
+        click(lcx2, lcy2);
+        if (int(var("solo_slot"))!=-1 || int(var("momentary"))!=0) {
+            std::cerr<<"Failure line "<<__LINE__<<" pt_lst toggle off solo="<<var("solo_slot")<<"\n"; return 1;
+        }
+        // 6. Long hold (> 400 ms, no movement) from UNLATCHED = momentary: solo while held, OFF on release, no undo step
+        {
+            const int rev0=int(var("edit_revision"));
+            const double f0=ysfx_slider_get_value(p,24+4*slot);
+            now_s+=.55; move(lcx2, lcy2, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=1) {
+                std::cerr<<"Failure line "<<__LINE__<<" long hold did not enter momentary solo="<<var("solo_slot")<<" mom="<<var("momentary")<<"\n"; return 1;
+            }
+            now_s+=.50; move(lcx2, lcy2, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=1) {
+                std::cerr<<"Failure line "<<__LINE__<<" long hold dropped mid-hold\n"; return 1;
+            }
+            move(lcx2, lcy2, 0);
+            if (int(var("solo_slot"))!=-1 || int(var("momentary"))!=0 ||
+                std::abs(ysfx_slider_get_value(p,24+4*slot)-f0)>1e-4 || int(var("edit_revision"))!=rev0) {
+                std::cerr<<"Failure line "<<__LINE__<<" long hold release did not stop solo="<<var("solo_slot")<<" rev="<<var("edit_revision")<<"\n"; return 1;
+            }
+        }
+        // 7. Press headphones (from Listen OFF), drag 1 octave right (+20 px vertical drift), release:
+        //    momentary solo while dragging, STOPS automatically on release, freq moved 1 octave, thresh steady, 1 undo restores
+        {
+            const double f0=ysfx_slider_get_value(p,24+4*slot), g0=ysfx_slider_get_value(p,25+4*slot);
+            const int rev0=int(var("edit_revision"));
+            const int dx_oct=int(std::round(var("width")*std::log(2.0)/std::log(1000.0)));
+            const int hx0=int(var("pt_lst_x")+var("pt_lst_w")/2), hy0=int(var("pt_lst_y")+var("pt_lst_h")/2);
+            now_s+=.55; move(hx0, hy0, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=1) { std::cerr<<"Failure line "<<__LINE__<<" pt_lst press did not start momentary Listen\n"; return 1; }
+            move(hx0+dx_oct/2, hy0+10, 1);
+            if (int(var("solo_slot"))!=slot || int(var("momentary"))!=1) { std::cerr<<"Failure line "<<__LINE__<<" pt_lst mid-drag lost momentary Listen\n"; return 1; }
+            move(hx0+dx_oct, hy0+20, 1);
+            move(hx0+dx_oct, hy0+20, 0);
+            const double f1=ysfx_slider_get_value(p,24+4*slot), g1=ysfx_slider_get_value(p,25+4*slot);
+            const double expected_f=std::min(20000.0, f0*2.0);
+            if (int(var("solo_slot"))!=-1 || int(var("momentary"))!=0 || std::abs(f1/expected_f-1.0)>0.03 || std::abs(g1-g0)>1e-4 || int(var("edit_revision"))!=rev0+1) {
+                std::cerr<<"Failure line "<<__LINE__<<" pt_lst 1-oct momentary drag solo="<<var("solo_slot")<<" mom="<<var("momentary")<<" f1="<<f1<<" want="<<expected_f<<" g1="<<g1<<" rev="<<var("edit_revision")<<"/"<<rev0+1<<"\n"; return 1;
+            }
+            if (int(var("pt_lst_x")+var("pt_lst_w")/2)<=hx0+dx_oct/2) {
+                std::cerr<<"Failure line "<<__LINE__<<" pt_lst did not track 1-oct drag\n"; return 1;
+            }
+            click(undo_cx, ty);
+            if (std::abs(ysfx_slider_get_value(p,24+4*slot)-f0)>1e-2) {
+                std::cerr<<"Failure line "<<__LINE__<<" pt_lst 1-oct undo failed "<<ysfx_slider_get_value(p,24+4*slot)<<" vs "<<f0<<"\n"; return 1;
+            }
+        }
+        // 8. Shift = fine modifier on headphones drag (0.1x travel), momentary stops on release, 1 undo restores
+        {
+            const double f0=ysfx_slider_get_value(p,24+4*slot);
+            const int hx0=int(var("pt_lst_x")+var("pt_lst_w")/2), hy0=int(var("pt_lst_y")+var("pt_lst_h")/2);
+            now_s+=.55;
+            ysfx_gfx_update_mouse(p,ysfx_mod_shift,hx0,hy0,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,ysfx_mod_shift,hx0+100,hy0,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,ysfx_mod_shift,hx0+100,hy0,0,0,0); ysfx_gfx_run(p);
+            const double f_fine=ysfx_slider_get_value(p,24+4*slot);
+            const double want_fine=f0*std::pow(1000.0, (100.0*0.1)/var("width"));
+            if (int(var("solo_slot"))!=-1 || std::abs(f_fine/want_fine-1.0)>0.03) {
+                std::cerr<<"Failure line "<<__LINE__<<" pt_lst shift-fine solo="<<var("solo_slot")<<" f="<<f_fine<<" want="<<want_fine<<"\n"; return 1;
+            }
+            click(undo_cx, ty);
+            if (std::abs(ysfx_slider_get_value(p,24+4*slot)-f0)>1e-2) {
+                std::cerr<<"Failure line "<<__LINE__<<" pt_lst shift-fine undo failed\n"; return 1;
+            }
+        }
+        // 9. Strip Listen button (cell 9) matches quasi-mode: short click latches on/off, unlatched drag stops on release,
+        //    latched drag keeps solo on, Esc and empty-graph click clear solo
+        const int slx=int(arr("strip_x",9)+arr("strip_w",9)/2);
+        click(slx, tcy);
+        if (int(var("solo_slot"))!=slot || int(var("momentary"))!=0) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip listen toggle on\n"; return 1;
+        }
+        click(slx, tcy);
+        if (int(var("solo_slot"))!=-1) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip listen toggle off\n"; return 1;
+        }
+        {
+            const double f0=ysfx_slider_get_value(p,24+4*slot);
+            now_s+=.55; move(slx, tcy, 1); move(slx+35, tcy, 1); move(slx+35, tcy, 0);
+            if (int(var("solo_slot"))!=-1 || ysfx_slider_get_value(p,24+4*slot)<=f0*1.1) {
+                std::cerr<<"Failure line "<<__LINE__<<" strip listen momentary drag solo="<<var("solo_slot")<<" f="<<ysfx_slider_get_value(p,24+4*slot)<<"\n"; return 1;
+            }
+            click(undo_cx, ty);
+            if (std::abs(ysfx_slider_get_value(p,24+4*slot)-f0)>1e-2) {
+                std::cerr<<"Failure line "<<__LINE__<<" strip listen drag undo failed\n"; return 1;
+            }
+            // Esc clears latched solo, and clicking empty graph clears latched solo
+            click(slx, tcy);
+            if (int(var("solo_slot"))!=slot) { std::cerr<<"Failure line "<<__LINE__<<" relatch for Esc\n"; return 1; }
+            now_s+=.04; ysfx_gfx_add_key(p,0,27,true); ysfx_gfx_add_key(p,0,27,false); ysfx_gfx_run(p);
+            if (int(var("solo_slot"))!=-1) { std::cerr<<"Failure line "<<__LINE__<<" Esc did not clear solo\n"; return 1; }
+            click(int(arr("hx",slot)), int(arr("hy",slot)));
+            click(slx, tcy);
+            if (int(var("solo_slot"))!=slot) { std::cerr<<"Failure line "<<__LINE__<<" relatch for empty click\n"; return 1; }
+            click(int(var("left"))+25, int(var("bottom"))-25);
+            if (int(var("solo_slot"))!=-1) { std::cerr<<"Failure line "<<__LINE__<<" empty click did not clear solo\n"; return 1; }
+            click(int(arr("hx",slot)), int(arr("hy",slot)));
+        }
+        std::cout<<"Top strip, Q grips, Sharpness, Max cut, Undo/Redo, A/B, Alt-click bypass, Point Listen quasi-mode OK\n";
+    }
+
+    // Open Advanced drawer (above main bar, 13 non-duplicate DSP controls including Resolution)
+    click(int(var("more_x_btn")+var("more_w_btn")/2), ty);
+    const int mrh=int(var("m_row_h"));
+    int more_ids[]={7,4,17,9,10,11,12,49,18,15,16,19,20};
+    for (int i=0;i<13;++i) {
+        expect(int(arr("more_x",i)+arr("more_w",i)/2), int(arr("more_y",i))+mrh/2, more_ids[i]);
+    }
+    // Always-visible Updates header chip across states 0..5: zero overlap, brand visible at 1120x680
+    *ysfx_find_var(p,"native_host")=1;
+    *ysfx_find_var(p,"native_host_reaper")=1;
+    for (int st=0; st<=5; ++st) {
+        *ysfx_find_var(p,"native_update_state")=st;
+        move(5,5); move(6,5);
+        if (var("upd_vis")!=1 || var("upd_w")<50 || var("more_x_btn")+var("more_w_btn")>=var("upd_x") || var("upd_x")+var("upd_w")>=var("q_x") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
+            std::cerr<<"Failure line "<<__LINE__<<" header Updates chip layout st="<<st<<"\n"; return 1;
+        }
+        if (st!=2 && var("brand")!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" header brand hidden at 1120px st="<<st<<"\n"; return 1;
+        }
+        expect(int(var("upd_x")+var("upd_w")/2), ty, 55);
+    }
+    // Clicking header Updates chip in native mode sets native_about=1 (opens card WITHOUT an unsolicited network check)
+    *ysfx_find_var(p,"native_update_state")=0;
+    *ysfx_find_var(p,"native_about")=0;
+    *ysfx_find_var(p,"native_about_open")=0;
+    move(5,5);
+    click(int(var("upd_x")+var("upd_w")/2), ty);
+    if (var("native_about")!=1 || var("guide")!=0) {
+        std::cerr<<"Failure line "<<__LINE__<<" header Updates native_about="<<var("native_about")<<" guide="<<var("guide")<<"\n"; return 1;
+    }
+    // Clicking header Updates chip in JSFX mode toggles upd_card (ReaPack update card) on and off
+    *ysfx_find_var(p,"native_about")=0;
+    *ysfx_find_var(p,"native_host")=0;
+    move(5,5);
+    click(int(var("upd_x")+var("upd_w")/2), ty);
+    if (var("upd_card")!=1) {
+        std::cerr<<"Failure line "<<__LINE__<<" JSFX Updates chip did not open upd_card\n"; return 1;
+    }
+    click(int(var("upd_x")+var("upd_w")/2), ty);
+    if (var("upd_card")!=0) {
+        std::cerr<<"Failure line "<<__LINE__<<" JSFX Updates chip did not close upd_card\n"; return 1;
+    }
+    // Re-open ? guide for remaining hover checks below
+    click(q_cx, ty);
+    move(5,5);
+    // Verify Main bar stays visible when Advanced is open!
+    for (int j=0;j<8;++j) {
+        int cx=int(arr("card_x",j)+arr("card_w",j)/2);
+        expect(cx, bcy, primary[j]);
+    }
+
+    // Verify unified Speed <-> Attack/Release UI sync (both directions)
+    {
+        // Dragging Speed card (card index 2) to the right raises Attack (>12 ms) and Release (>70 ms)
+        const int spx=int(arr("card_x",2)+arr("card_w",2)/2);
+        move(spx, bcy); move(spx, bcy, 1); move(spx+50, bcy, 1); move(spx+50, bcy, 0);
+        const double sp1=ysfx_slider_get_value(p,2), att1=ysfx_slider_get_value(p,8), rel1=ysfx_slider_get_value(p,9);
+        if (!(sp1>55 && att1>14 && rel1>80)) {
+            std::cerr<<"Failure line "<<__LINE__<<" speed drag sync "<<sp1<<" "<<att1<<" "<<rel1<<"\n"; return 1;
+        }
+        // Reset Speed via Alt+click -> restores 50% / 12 ms / 70 ms together
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,bcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,bcy,0,0,0); ysfx_gfx_run(p);
+        if (std::abs(ysfx_slider_get_value(p,2)-50)>1e-4 || std::abs(ysfx_slider_get_value(p,8)-12)>1e-3 || std::abs(ysfx_slider_get_value(p,9)-70)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" speed reset sync "<<ysfx_slider_get_value(p,2)<<" "<<ysfx_slider_get_value(p,8)<<" "<<ysfx_slider_get_value(p,9)<<"\n"; return 1;
+        }
+        // Advanced is already open above; drag Release (row index 4: 7,13,17,9,10,...) right -> Speed moves up!
+        const int rlx=int(arr("more_x",4)+arr("more_w",4)/2), rly=int(arr("more_y",4)+var("m_row_h")/2);
+        move(rlx, rly); move(rlx, rly, 1); move(rlx+80, rly, 1); move(rlx+80, rly, 0);
+        if (!(ysfx_slider_get_value(p,9)>150 && ysfx_slider_get_value(p,2)>55)) {
+            std::cerr<<"Failure line "<<__LINE__<<" release drag sync "<<ysfx_slider_get_value(p,9)<<" sp="<<ysfx_slider_get_value(p,2)<<"\n"; return 1;
+        }
+        // Restore defaults via Alt+click on Speed
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,bcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_alt,spx,bcy,0,0,0); ysfx_gfx_run(p);
+        std::cout<<"Unified Speed <-> Attack/Release UI sync OK\n";
+    }
+
+    // Verify double-click (even with 2 px hand jitter) & Ctrl-click reset sliders to default
+    {
+        auto dblclick=[&](int x,int y,int jitter=0){
+            now_s+=.55; move(x,y,1); if(jitter) move(x+jitter,y,1); move(x+jitter,y,0);
+            now_s+=.12; move(x+jitter,y,1); move(x+jitter,y,0);
+        };
+        // 1. Sharpness card double-click (with 2 px jitter on first click) resets 135 -> 50 (33% display)
+        ysfx_slider_set_value(p,7,135); move(5,5);
+        dblclick(int(arr("card_x",4)+arr("card_w",4)/2), bcy, 2);
+        if (std::abs(ysfx_slider_get_value(p,7)-50)>1e-4) {
+            std::cerr<<"Failure line "<<__LINE__<<" dblclick sharpness "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        // 2. Speed card double-click resets Speed=50, Attack=12, Release=70 together
+        ysfx_slider_set_value(p,8,0.1); ysfx_slider_set_value(p,9,5000); ysfx_slider_set_value(p,2,95); move(5,5);
+        dblclick(int(arr("card_x",2)+arr("card_w",2)/2), bcy);
+        if (std::abs(ysfx_slider_get_value(p,2)-50)>1e-4 || std::abs(ysfx_slider_get_value(p,8)-12)>1e-3 || std::abs(ysfx_slider_get_value(p,9)-70)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" dblclick speed "<<ysfx_slider_get_value(p,2)<<" "<<ysfx_slider_get_value(p,8)<<" "<<ysfx_slider_get_value(p,9)<<"\n"; return 1;
+        }
+        // 3. Advanced Release row double-click resets Release=70 and re-syncs Speed=50
+        ysfx_slider_set_value(p,9,5000); ysfx_slider_set_value(p,2,95); move(5,5);
+        dblclick(int(arr("more_x",4)+arr("more_w",4)/2), int(arr("more_y",4)+var("m_row_h")/2));
+        if (std::abs(ysfx_slider_get_value(p,9)-70)>1e-3 || std::abs(ysfx_slider_get_value(p,2)-50)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" dblclick release "<<ysfx_slider_get_value(p,9)<<" sp="<<ysfx_slider_get_value(p,2)<<"\n"; return 1;
+        }
+        // 4. Top-strip per-point Sharpness double-click resets back to neutral (0 raw = 50% display)
+        const int spx=int(arr("strip_x",4)+arr("strip_w",4)/2);
+        move(spx, tcy); move(spx, tcy, 1); move(spx+40, tcy, 1); move(spx+40, tcy, 0);
+        dblclick(spx, tcy, 1);
+        const double sv=ysfx_slider_get_value(p,186+slot), sa=std::abs(sv-std::round(sv));
+        if (sa>=.01) {
+            std::cerr<<"Failure line "<<__LINE__<<" dblclick strip sharp "<<sa<<"\n"; return 1;
+        }
+        // 5. Ctrl-click on Depth card resets 90 -> 50
+        ysfx_slider_set_value(p,0,90); move(5,5);
+        const int dpx=int(arr("card_x",0)+arr("card_w",0)/2);
+        now_s+=.55;
+        ysfx_gfx_update_mouse(p,ysfx_mod_ctrl,dpx,bcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_ctrl,dpx,bcy,0,0,0); ysfx_gfx_run(p);
+        if (std::abs(ysfx_slider_get_value(p,0)-50)>1e-4) {
+            std::cerr<<"Failure line "<<__LINE__<<" ctrl-click depth "<<ysfx_slider_get_value(p,0)<<"\n"; return 1;
+        }
+        std::cout<<"Double-click and Ctrl-click slider reset OK\n";
+    }
+
+    // Verify double-clicking the graph creates a new point with 2.5x wider default Q (0.8) and wider Listens-to width
+    {
+        // Close Advanced drawer so graph is completely open
+        click(int(var("more_x_btn")+var("more_w_btn")/2), ty);
+        auto dbl=[&](int x,int y){
+            now_s+=.55; move(x,y,1); move(x,y,0);
+            now_s+=.12; move(x,y,1); move(x,y,0);
+        };
+        const int gx=int(var("left")+var("width")*0.48);
+        const int gy=int(var("top")+var("height")*0.42);
+        dbl(gx, gy);
+        const int nslot=int(var("selected"));
+        if (nslot<3) {
+            std::cerr<<"Failure line "<<__LINE__<<" new point slot "<<nslot<<"\n"; return 1;
+        }
+        const double nq=ysfx_slider_get_value(p,26+4*nslot);
+        const double nd=ysfx_slider_get_value(p,153+nslot);
+        const double own_oct=2.0*std::asinh(0.5/nq)/std::log(2.0);
+        if (std::abs(nq-0.8)>1e-4 || std::abs(nd-100.0)>1e-4 || own_oct<1.65) {
+            std::cerr<<"Failure line "<<__LINE__<<" new point Q="<<nq<<" Depth="<<nd<<" oct="<<own_oct<<"\n"; return 1;
+        }
+        // Resetting Q on the strip also resets to 0.8
+        ysfx_slider_set_value(p,26+4*nslot,6.0); move(5,5);
+        dbl(int(arr("strip_x",2)+arr("strip_w",2)/2), tcy);
+        if (std::abs(ysfx_slider_get_value(p,26+4*nslot)-0.8)>1e-4) {
+            std::cerr<<"Failure line "<<__LINE__<<" Q reset "<<ysfx_slider_get_value(p,26+4*nslot)<<"\n"; return 1;
+        }
+        std::cout<<"New point default Q=0.8 (2.5x wider, "<<own_oct<<" oct) and Depth=100% OK\n";
+    }
+
+    // Verify rubber-band marquee selection, multi-point relative edits, typed set-all, group drag, single Undo, and menu-closes-guide
+    {
+        // Reset to clean Init (3 points: P01 @ 200 Hz, P02 @ 3 kHz, P03 @ 5 kHz)
+        const int pre_x=int(var("pre_x")), pre_w=int(var("pre_w"));
+        click(pre_x + pre_w - 12, ty); // Vocal
+        click(pre_x + 12, ty);         // Init
+        // Opening View menu while ? guide is open immediately closes guide (zero menu-over-help overlap)
+        if (int(var("guide"))!=1) click(q_cx, ty);
+        if (int(var("guide"))!=1) { std::cerr<<"Failure line "<<__LINE__<<" guide not open\n"; return 1; }
+        click(int(var("vt_x0")+var("vt_w0")/2), ty);
+        if (int(var("guide"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" View menu did not close guide\n"; return 1; }
+        move(5,5);
+
+        auto drag_mod=[&](int x0,int y0,int x1,int y1,int mod){
+            now_s+=.55;
+            ysfx_gfx_update_mouse(p,mod,x0,y0,0,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,x0,y0,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,(x0+x1)/2,(y0+y1)/2,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,x1,y1,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,x1,y1,0,0,0); ysfx_gfx_run(p);
+        };
+        auto click_mod=[&](int x,int y,int mod){
+            now_s+=.55;
+            ysfx_gfx_update_mouse(p,mod,x,y,0,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,x,y,1,0,0); ysfx_gfx_run(p);
+            ysfx_gfx_update_mouse(p,mod,x,y,0,0,0); ysfx_gfx_run(p);
+        };
+        auto send_key=[&](uint32_t k){
+            now_s+=.04;
+            ysfx_gfx_add_key(p,0,k,true); ysfx_gfx_add_key(p,0,k,false);
+            ysfx_gfx_run(p);
+        };
+        const int x0=int(arr("hx",0)), y0=int(arr("hy",0));
+        const int x1=int(arr("hx",1)), y1=int(arr("hy",1));
+        const int x2=int(arr("hx",2)), y2=int(arr("hy",2));
+        // 1. Plain click-drag on empty graph draws marquee and selects P02 & P03
+        drag_mod(x1-40, std::min(y1,y2)-40, x2+40, std::max(y1,y2)+40, 0);
+        if (int(var("sel_count"))!=2 || arr("sel_arr",0)!=0 || arr("sel_arr",1)!=1 || arr("sel_arr",2)!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" marquee plain sel_count="<<var("sel_count")<<"\n"; return 1;
+        }
+        // 2. Shift+drag adds P01 -> all 3 selected
+        drag_mod(x0-35, y0-35, x0+35, y0+35, ysfx_mod_shift);
+        if (int(var("sel_count"))!=3 || arr("sel_arr",0)!=1 || arr("sel_arr",1)!=1 || arr("sel_arr",2)!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" marquee shift-add sel_count="<<var("sel_count")<<"\n"; return 1;
+        }
+        // 3. Ctrl+drag over P02 toggles P02 off -> 2 selected
+        drag_mod(x1-25, y1-25, x1+25, y1+25, ysfx_mod_ctrl);
+        if (int(var("sel_count"))!=2 || arr("sel_arr",0)!=1 || arr("sel_arr",1)!=0 || arr("sel_arr",2)!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" marquee ctrl-toggle sel_count="<<var("sel_count")<<"\n"; return 1;
+        }
+        // 4. Ctrl+click on P02 toggles P02 back in -> 3 selected
+        click_mod(x1, y1, ysfx_mod_ctrl);
+        if (int(var("sel_count"))!=3 || arr("sel_arr",1)!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" ctrl-click toggle sel_count="<<var("sel_count")<<"\n"; return 1;
+        }
+        // 5. Esc clears selection; plain click empty clears selection
+        send_key(27);
+        if (int(var("sel_count"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" Esc clear failed\n"; return 1; }
+        drag_mod(x0-40, std::min({y0,y1,y2})-40, x2+40, std::max({y0,y1,y2})+40, 0);
+        if (int(var("sel_count"))!=3) { std::cerr<<"Failure line "<<__LINE__<<" marquee all-3 failed\n"; return 1; }
+        click(int(var("left"))+25, int(var("bottom"))-25);
+        if (int(var("sel_count"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" empty click clear failed\n"; return 1; }
+
+        // Give P01/P02/P03 distinct Depth (70/100/130%), Sharp (-30/0/+30 raw), Thresh (-8/-10/-12 dB), Q (0.8/1.2/2.0)
+        ysfx_slider_set_value(p, 153+0, 70);  ysfx_slider_set_value(p, 153+1, 100); ysfx_slider_set_value(p, 153+2, 130);
+        ysfx_slider_set_value(p, 186+0, 0.09); ysfx_slider_set_value(p, 186+1, 0.0); ysfx_slider_set_value(p, 186+2, 0.15); // -30, 0, +30 raw
+        ysfx_slider_set_value(p, 25+4*0, -8); ysfx_slider_set_value(p, 25+4*1, -10); ysfx_slider_set_value(p, 25+4*2, -12);
+        ysfx_slider_set_value(p, 26+4*0, 0.8); ysfx_slider_set_value(p, 26+4*1, 1.2); ysfx_slider_set_value(p, 26+4*2, 2.0);
+        move(5,5); move(6,5);
+        // Select all 3 via marquee
+        const int y0m=int(arr("hy",0)), y1m=int(arr("hy",1)), y2m=int(arr("hy",2));
+        drag_mod(int(arr("hx",0))-40, std::min({y0m,y1m,y2m})-40, int(arr("hx",2))+40, std::max({y0m,y1m,y2m})+40, 0);
+        if (int(var("sel_count"))!=3) { std::cerr<<"Failure line "<<__LINE__<<" re-select 3 failed\n"; return 1; }
+
+        auto sharp_of=[&](int i){ const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
+        const int undo_cx=int(var("undo_x")+var("undo_w")/2);
+
+        // 6. Relative drag on DEPTH slider keeps exact differences (+30% between points) and undoes in ONE step
+        const int d_cx=int(arr("strip_x",5)+arr("strip_w",5)/2);
+        // Use the same proportion of the resized track without hitting either stop.
+        const int distance=int(.30*(arr("strip_w",5)-16));
+        drag_mod(d_cx, tcy, d_cx-distance, tcy, 0);
+        const double d0=ysfx_slider_get_value(p,153+0), d1=ysfx_slider_get_value(p,153+1), d2=ysfx_slider_get_value(p,153+2);
+        if (!(d0<65 && std::abs((d1-d0)-30.0)<0.2 && std::abs((d2-d1)-30.0)<0.2)) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi relative depth "<<d0<<" "<<d1<<" "<<d2<<"\n"; return 1;
+        }
+        click(undo_cx, ty);
+        if (std::abs(ysfx_slider_get_value(p,153+0)-70)>1e-3 || std::abs(ysfx_slider_get_value(p,153+1)-100)>1e-3 || std::abs(ysfx_slider_get_value(p,153+2)-130)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi depth single undo failed\n"; return 1;
+        }
+
+        // 7. Relative drag on SHARP slider keeps exact differences and undoes in ONE step
+        const int s_cx=int(arr("strip_x",4)+arr("strip_w",4)/2);
+        drag_mod(s_cx, tcy, s_cx+distance, tcy, 0);
+        const double s0=sharp_of(0), s1=sharp_of(1), s2=sharp_of(2);
+        if (!(s1>10 && std::abs((s1-s0)-30.0)<=1.5 && std::abs((s2-s1)-30.0)<=1.5)) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi relative sharp "<<s0<<" "<<s1<<" "<<s2<<"\n"; return 1;
+        }
+        click(undo_cx, ty);
+        if (std::abs(sharp_of(0)+30)>1.5 || std::abs(sharp_of(1))>1.5 || std::abs(sharp_of(2)-30)>1.5) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi sharp single undo failed\n"; return 1;
+        }
+
+        // 8. Relative drag on THRESH and Q keeps differences/ratios
+        const int th_cx=int(arr("strip_x",1)+arr("strip_w",1)/2);
+        drag_mod(th_cx, tcy, th_cx+24, tcy, 0);
+        const double th0=ysfx_slider_get_value(p,25+4*0), th1=ysfx_slider_get_value(p,25+4*1), th2=ysfx_slider_get_value(p,25+4*2);
+        if (!(th0>-7.5 && std::abs((th0-th1)-2.0)<0.1 && std::abs((th1-th2)-2.0)<0.1)) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi relative thresh "<<th0<<" "<<th1<<" "<<th2<<"\n"; return 1;
+        }
+        click(undo_cx, ty);
+        const int q_x_s=int(arr("strip_x",2)+arr("strip_w",2)/2);
+        drag_mod(q_x_s, tcy, q_x_s+24, tcy, 0);
+        const double q0=ysfx_slider_get_value(p,26+4*0), q1=ysfx_slider_get_value(p,26+4*1), q2=ysfx_slider_get_value(p,26+4*2);
+        if (!(q0>0.9 && std::abs((q1/q0)-1.5)<0.05 && std::abs((q2/q1)-(2.0/1.2))<0.05)) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi relative Q "<<q0<<" "<<q1<<" "<<q2<<"\n"; return 1;
+        }
+        click(undo_cx, ty);
+
+        // 9. Typed value (Shift+double-click on DEPTH -> "85" + Enter) sets ALL 3 to 85%, single Undo restores
+        now_s+=.55;
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,d_cx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,d_cx,tcy,0,0,0); ysfx_gfx_run(p);
+        now_s+=.10;
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,d_cx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,d_cx,tcy,0,0,0); ysfx_gfx_run(p);
+        send_key('8'); send_key('5'); send_key(13);
+        if (std::abs(ysfx_slider_get_value(p,153+0)-85)>1e-3 || std::abs(ysfx_slider_get_value(p,153+1)-85)>1e-3 || std::abs(ysfx_slider_get_value(p,153+2)-85)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi typed set-all depth failed\n"; return 1;
+        }
+        click(undo_cx, ty);
+
+        // 9b. Multi-select MAX CUT: typed value sets all 3 to 4.5 dB, relative drag moves all 3 together, single Undo restores
+        const int mc_cx=int(arr("strip_x",6)+arr("strip_w",6)/2);
+        now_s+=.55;
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,mc_cx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,mc_cx,tcy,0,0,0); ysfx_gfx_run(p);
+        now_s+=.10;
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,mc_cx,tcy,1,0,0); ysfx_gfx_run(p);
+        ysfx_gfx_update_mouse(p,ysfx_mod_shift,mc_cx,tcy,0,0,0); ysfx_gfx_run(p);
+        send_key('4'); send_key('.'); send_key('5'); send_key(13);
+        if (std::abs(arr("pt_max_cut",0)-4.5)>1e-3 || std::abs(arr("pt_max_cut",1)-4.5)>1e-3 || std::abs(arr("pt_max_cut",2)-4.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi typed set-all max cut failed "<<arr("pt_max_cut",0)<<"\n"; return 1;
+        }
+        drag_mod(mc_cx, tcy, mc_cx+24, tcy, 0);
+        if (!(arr("pt_max_cut",0)>5.0 && std::abs(arr("pt_max_cut",0)-arr("pt_max_cut",1))<1e-3 && std::abs(arr("pt_max_cut",1)-arr("pt_max_cut",2))<1e-3)) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi relative max cut drag "<<arr("pt_max_cut",0)<<" "<<arr("pt_max_cut",1)<<"\n"; return 1;
+        }
+        click(undo_cx, ty); click(undo_cx, ty);
+        if (arr("pt_max_cut",0)<=24.05 || arr("pt_max_cut",1)<=24.05 || arr("pt_max_cut",2)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" multi max cut undo failed "<<arr("pt_max_cut",0)<<"\n"; return 1;
+        }
+
+        // 10. Shape and Channel set all 3, and dragging one selected point moves all 3 in freq/thresh
+        const int sh_cx_l=int(arr("strip_x",7)+arr("strip_w",7)*0.5); // Low shelf
+        click(sh_cx_l, tcy);
+        const int ch_cx_m=int(arr("strip_x",8)+arr("strip_w",8)*0.55); // Mid
+        click(ch_cx_m, tcy);
+        for (int i=0;i<3;++i) {
+            const int scv=int(std::round(ysfx_slider_get_value(p,186+i)));
+            if (scv%3!=1 || scv/3!=1) { std::cerr<<"Failure line "<<__LINE__<<" multi shape/ch slot "<<i<<"="<<scv<<"\n"; return 1; }
+        }
+        click(undo_cx, ty); click(undo_cx, ty);
+
+        const double f0b=ysfx_slider_get_value(p,24+4*0), f1b=ysfx_slider_get_value(p,24+4*1), f2b=ysfx_slider_get_value(p,24+4*2);
+        const double g0b=ysfx_slider_get_value(p,25+4*0), g1b=ysfx_slider_get_value(p,25+4*1), g2b=ysfx_slider_get_value(p,25+4*2);
+        const int px1=int(arr("hx",1)), py1=int(arr("hy",1));
+        drag_mod(px1, py1, px1+30, py1-20, 0);
+        const double r0=ysfx_slider_get_value(p,24+4*0)/f0b, r1=ysfx_slider_get_value(p,24+4*1)/f1b, r2=ysfx_slider_get_value(p,24+4*2)/f2b;
+        const double dg0=ysfx_slider_get_value(p,25+4*0)-g0b, dg1=ysfx_slider_get_value(p,25+4*1)-g1b, dg2=ysfx_slider_get_value(p,25+4*2)-g2b;
+        if (!(r0>1.1 && std::abs(r0-r1)<0.02 && std::abs(r1-r2)<0.02 && dg0>1.0 && std::abs(dg0-dg1)<0.1 && std::abs(dg1-dg2)<0.1)) {
+            std::cerr<<"Failure line "<<__LINE__<<" group drag ratios "<<r0<<"/"<<r1<<"/"<<r2<<" dg "<<dg0<<"/"<<dg1<<"/"<<dg2<<"\n"; return 1;
+        }
+        click(undo_cx, ty);
+        if (std::abs(ysfx_slider_get_value(p,24+4*0)-f0b)>1e-2 || std::abs(ysfx_slider_get_value(p,24+4*2)-f2b)>1e-2) {
+            std::cerr<<"Failure line "<<__LINE__<<" group drag single undo failed\n"; return 1;
+        }
+        // Plain click on one member of multi-select without drag narrows to that point
+        click(int(arr("hx",1)), int(arr("hy",1)));
+        if (int(var("sel_count"))!=1 || int(var("selected"))!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" narrow multi-select on plain click failed\n"; return 1;
+        }
+        // Verify Channel, Max cut, and Listen hover tooltips dwell cleanly (guide is off here)
+        const int ch_mid=int(arr("strip_x",8)+arr("strip_w",8)/2);
+        move(ch_mid, tcy); now_s+=0.7; move(ch_mid, tcy);
+        if (int(var("tip_show"))!=1 || int(var("tip_id"))!=53) {
+            std::cerr<<"Failure line "<<__LINE__<<" channel tooltip tip_show="<<var("tip_show")<<" id="<<var("tip_id")<<"\n"; return 1;
+        }
+        const int mc_mid=int(arr("strip_x",6)+arr("strip_w",6)/2);
+        move(mc_mid, tcy); now_s+=0.7; move(mc_mid, tcy);
+        if (int(var("tip_show"))!=1 || int(var("tip_id"))!=56) {
+            std::cerr<<"Failure line "<<__LINE__<<" max cut tooltip tip_show="<<var("tip_show")<<" id="<<var("tip_id")<<"\n"; return 1;
+        }
+        const int ptl_mx=int(var("pt_lst_x")+var("pt_lst_w")/2), ptl_my=int(var("pt_lst_y")+var("pt_lst_h")/2);
+        move(ptl_mx, ptl_my); now_s+=0.7; move(ptl_mx, ptl_my);
+        if (int(var("tip_show"))!=1 || int(var("tip_id"))!=32) {
+            std::cerr<<"Failure line "<<__LINE__<<" listen tooltip tip_show="<<var("tip_show")<<" id="<<var("tip_id")<<"\n"; return 1;
+        }
+        // Verify smallest 720x440 window keeps strip controls valid and uncramped (including per-point MAX CUT)
+        std::vector<uint8_t> small_px(720*440*4);
+        gc.pixels=small_px.data(); gc.pixel_width=720; gc.pixel_height=440;
+        ysfx_gfx_setup(p,&gc);
+        move(5,5); move(6,5);
+        if (!sliderLayout(80) || arr("strip_w",8)<44 || var("strip_icon_listen")!=1) {
+            std::cerr<<"Failure line "<<__LINE__<<" 720x440 strip cramped sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
+        }
+        gc.pixels=pixels.data(); gc.pixel_width=1120; gc.pixel_height=680;
+        ysfx_gfx_setup(p,&gc);
+        move(5,5); move(6,5);
+        std::cout<<"Marquee, multi-select relative/typed/group edits, single undo, menu-closes-guide and 720x440 strip OK\n";
+    }
+
+    // Verify single-click-to-type on EVERY numeric value in top strip and main bar (units, clamping, invalid, Esc, Tab, double-click reset)
+    {
+        auto type_str=[&](const char* s, uint32_t end_key){
+            for (const unsigned char* q=(const unsigned char*)s; *q; ++q) {
+                now_s+=.03; ysfx_gfx_add_key(p,0,*q,true); ysfx_gfx_add_key(p,0,*q,false); ysfx_gfx_run(p);
+            }
+            if (end_key) {
+                now_s+=.03; ysfx_gfx_add_key(p,0,end_key,true); ysfx_gfx_add_key(p,0,end_key,false); ysfx_gfx_run(p);
+            }
+        };
+        auto click_type=[&](int x, int y, const char* s, uint32_t end_key=13){
+            now_s+=.55;
+            move(x,y); move(x,y,1); move(x,y,0);
+            if (int(var("entry"))==0) return false;
+            type_str(s, end_key);
+            return true;
+        };
+        const int bcy=int(var("bar_y_top")+var("bar_h")/2);
+        auto card_cx=[&](int j){ return int(arr("card_x",j)+arr("card_w",j)/2); };
+        auto strip_cx=[&](int j){ return int(arr("strip_x",j)+arr("strip_w",j)/2); };
+        // Ensure point 1 is selected
+        const int s_cur=int(var("selected"));
+        if (s_cur<0) { click(int(arr("hx",0)), int(arr("hy",0))); }
+        const int ps=int(var("selected"));
+
+        // 1. All 8 bottom-bar cards: single-click opens entry and parses plain & unit values
+        if (!click_type(card_cx(0), bcy, "62%") || std::abs(ysfx_slider_get_value(p,0)-62.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Depth 62%\n"; return 1;
+        }
+        // A final 5 px of motion can arrive in the button-up frame.
+        // Compare with holding the same endpoint for an extra frame.
+        auto depth_drag=[&](bool hold, bool fine) {
+            if (!click_type(card_cx(0), bcy, "80%")) return -1.0;
+            now_s+=.55;
+            const int x=card_cx(0);
+            auto held=[&](int dx) {
+                now_s+=.04;
+                ysfx_gfx_update_mouse(p,fine ? ysfx_mod_shift : 0,x-dx,bcy,1,0,0);
+                ysfx_gfx_run(p);
+            };
+            held(0); held(25);
+            if (hold) held(30);
+            move(x-30,bcy,0);
+            return double(ysfx_slider_get_value(p,0));
+        };
+        for (bool fine : {false,true}) {
+            const double held=depth_drag(true,fine), released=depth_drag(false,fine);
+            if (held<=0 || held>=80 || std::abs(held-released)>1e-6) {
+                std::cerr<<"Depth at release "<<released<<" vs held "<<held<<" fine "<<fine<<"\n"; return 1;
+            }
+        }
+        if (!click_type(card_cx(1), bcy, "-6.5 dB") || std::abs(ysfx_slider_get_value(p,1)-(-6.5))>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Threshold -6.5 dB\n"; return 1;
+        }
+        if (!click_type(card_cx(1), bcy, "off") || std::abs(ysfx_slider_get_value(p,1)-28.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Threshold off\n"; return 1;
+        }
+        if (!click_type(card_cx(2), bcy, "75%") || std::abs(ysfx_slider_get_value(p,2)-75.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Speed 75%\n"; return 1;
+        }
+        if (!click_type(card_cx(3), bcy, "12 dB") || std::abs(ysfx_slider_get_value(p,13)-12.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Max cut 12 dB\n"; return 1;
+        }
+        // Sharpness: "51%" and "51" -> 51% display (internal 76.5)
+        if (!click_type(card_cx(4), bcy, "51%") || std::abs(ysfx_slider_get_value(p,7)-76.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Sharpness 51%: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        // Clicking again within 200 ms AFTER Enter must open typing again (not accidental double-click reset!)
+        now_s+=.18;
+        move(card_cx(4), bcy); move(card_cx(4), bcy, 1); move(card_cx(4), bcy, 0);
+        if (int(var("entry"))!=8) {
+            std::cerr<<"Failure line "<<__LINE__<<" post-Enter click did not reopen entry: "<<var("entry")<<"\n"; return 1;
+        }
+        // Clicking inside entry box keeps it open; typing "99" + Esc cancels and keeps 76.5
+        const int in_ex=int(var("entry_bx")+var("entry_bw")/2), in_ey=int(var("entry_by")+var("entry_bh")/2);
+        move(in_ex, in_ey, 1); move(in_ex, in_ey, 0);
+        if (int(var("entry"))!=8) {
+            std::cerr<<"Failure line "<<__LINE__<<" click inside entry closed it\n"; return 1;
+        }
+        type_str("99", 27);
+        if (int(var("entry"))!=0 || std::abs(ysfx_slider_get_value(p,7)-76.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" Esc cancel failed: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        // Invalid inputs ("abc", "51xyz") keep old value 76.5
+        if (!click_type(card_cx(4), bcy, "abc") || std::abs(ysfx_slider_get_value(p,7)-76.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" invalid abc mutated value: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        if (!click_type(card_cx(4), bcy, "51xyz") || std::abs(ysfx_slider_get_value(p,7)-76.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" invalid 51xyz mutated value: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        // Out-of-range clamps cleanly (500% -> 100% == 150.0, -20 -> 0%)
+        if (!click_type(card_cx(4), bcy, "500%") || std::abs(ysfx_slider_get_value(p,7)-150.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" out-of-range 500% clamp failed: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        if (!click_type(card_cx(4), bcy, "51") || std::abs(ysfx_slider_get_value(p,7)-76.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" plain 51 failed: "<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        // Knee, Mix, Output
+        if (!click_type(card_cx(5), bcy, "4.5 dB") || std::abs(ysfx_slider_get_value(p,12)-4.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Knee 4.5 dB\n"; return 1;
+        }
+        if (!click_type(card_cx(6), bcy, "80%") || std::abs(ysfx_slider_get_value(p,4)-80.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Mix 80%\n"; return 1;
+        }
+        if (!click_type(card_cx(7), bcy, "-3.5 dB") || std::abs(ysfx_slider_get_value(p,5)-(-3.5))>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" click-type Output -3.5 dB\n"; return 1;
+        }
+
+        // 2. All 7 numeric cells in the per-point top strip: FREQ, THRESH, Q, LISTENS TO, SHARP, DEPTH, MAX CUT
+        if (!click_type(strip_cx(0), tcy, "3k") || std::abs(ysfx_slider_get_value(p,24+4*ps)-3000.0)>1e-2) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip FREQ 3k: "<<ysfx_slider_get_value(p,24+4*ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(0), tcy, "3.2 kHz") || std::abs(ysfx_slider_get_value(p,24+4*ps)-3200.0)>1e-2) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip FREQ 3.2 kHz: "<<ysfx_slider_get_value(p,24+4*ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(0), tcy, "A4") || std::abs(ysfx_slider_get_value(p,24+4*ps)-440.0)>1e-2) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip FREQ A4: "<<ysfx_slider_get_value(p,24+4*ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(1), tcy, "-20") || std::abs(ysfx_slider_get_value(p,25+4*ps)-(-20.0))>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip THRESH -20: "<<ysfx_slider_get_value(p,25+4*ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(2), tcy, "4.5") || std::abs(ysfx_slider_get_value(p,26+4*ps)-4.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip Q 4.5: "<<ysfx_slider_get_value(p,26+4*ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(3), tcy, "2.5 oct") || std::abs(ysfx_slider_get_value(p,218+ps)-2.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO 2.5 oct: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(3), tcy, "off") || std::abs(ysfx_slider_get_value(p,218+ps))>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO off: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(4), tcy, "51%")) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip SHARP 51% open failed\n"; return 1;
+        }
+        {
+            const double sv=ysfx_slider_get_value(p,186+ps), sa=std::abs(sv-std::round(sv));
+            const double sp_raw=sa<.01?0.0:double((int(std::lround((sa-.02)/.001))%201)-100);
+            if (std::abs((sp_raw+100.0)*0.5 - 51.0) > 1e-3) {
+                std::cerr<<"Failure line "<<__LINE__<<" strip SHARP 51%: "<<(sp_raw+100.0)*0.5<<"\n"; return 1;
+            }
+        }
+        // A half-dB edit must retain Sharpness and the rounded shape, even
+        // though its stored increment is smaller than the usual EEL epsilon.
+        const double base=std::round(ysfx_slider_get_value(p,186+ps));
+        for(auto v:{std::pair{"48.5",85},std::pair{"49",86},std::pair{"100",180},std::pair{"3",0}}) {
+            const double tag=.422+1e-6*(181*102+v.second);
+            if(!click_type(strip_cx(12), tcy, v.first) ||
+               std::abs(ysfx_slider_get_value(p,186+ps)-(base+(base==8?-tag:tag)))>5e-7) {
+                std::cerr<<"Steepness edit failed "<<v.first<<"\n"; return 1;
+            }
+        }
+        if (!click_type(strip_cx(5), tcy, "135%") || std::abs(ysfx_slider_get_value(p,153+ps)-135.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip DEPTH 135%: "<<ysfx_slider_get_value(p,153+ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(6), tcy, "3.5 dB") || std::abs(arr("pt_max_cut",ps)-3.5)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip MAX CUT 3.5 dB: "<<arr("pt_max_cut",ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(6), tcy, "50") || std::abs(arr("pt_max_cut",ps)-24.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip MAX CUT clamp 50->24: "<<arr("pt_max_cut",ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(6), tcy, "0") || std::abs(arr("pt_max_cut",ps)-0.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip MAX CUT 0: "<<arr("pt_max_cut",ps)<<"\n"; return 1;
+        }
+        if (!click_type(strip_cx(6), tcy, "off") || arr("pt_max_cut",ps)<=24.05) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip MAX CUT off: "<<arr("pt_max_cut",ps)<<"\n"; return 1;
+        }
+        // Tab steps FREQ -> THRESH -> Q cleanly
+        if (!click_type(strip_cx(0), tcy, "1.5 kHz", 9)) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip Tab from FREQ failed\n"; return 1;
+        }
+        if (std::abs(ysfx_slider_get_value(p,24+4*ps)-1500.0)>1e-2 || int(var("entry"))!=26+4*ps) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip Tab did not advance to THRESH: entry="<<var("entry")<<"\n"; return 1;
+        }
+        type_str("-9", 13);
+        if (std::abs(ysfx_slider_get_value(p,25+4*ps)-(-9.0))>1e-3 || int(var("entry"))!=0) {
+            std::cerr<<"Failure line "<<__LINE__<<" strip Tab THRESH commit failed\n"; return 1;
+        }
+        // Double-click still resets cleanly and leaves entry == 0
+        now_s+=.55; move(card_cx(4), bcy, 1); move(card_cx(4), bcy, 0);
+        now_s+=.12; move(card_cx(4)+2, bcy+1, 1); move(card_cx(4)+2, bcy+1, 0);
+        if (int(var("entry"))!=0 || std::abs(ysfx_slider_get_value(p,7)-50.0)>1e-3) {
+            std::cerr<<"Failure line "<<__LINE__<<" double-click after click-type failed entry="<<var("entry")<<" v="<<ysfx_slider_get_value(p,7)<<"\n"; return 1;
+        }
+        std::cout<<"Click-to-type across all strip cells & main bar cards (units, clamping, invalid, Esc, Tab, reset) OK\n";
+    }
+
+    // Verify smooth display fade after transport stop (and Freeze holds across stop)
+    {
+        ysfx_slider_set_value(p,0,60); // Depth 60%
+        ysfx_slider_set_value(p,1,0);  // Threshold 0 dB
+        ysfx_time_info_t playing_t{120,1,0,0,{4,4}};
+        ysfx_set_time_info(p,&playing_t);
+        std::vector<double> chL(512), chR(512);
+        double* chs[2]={chL.data(), chR.data()};
+        auto feed=[&](double secs, bool sig){
+            long blocks=std::max(1L,long(secs*48000/512));
+            for (long b=0;b<blocks;++b) {
+                for (int i=0;i<512;++i) {
+                    const double t=(b*512+i)/48000.0;
+                    const double s=sig ? (0.35*std::sin(2*M_PI*1000*t)+0.25*std::sin(2*M_PI*3200*t)) : 0.0;
+                    chL[i]=chR[i]=s;
+                }
+                ysfx_process_double(p,chs,chs,2,2,512);
+                now_s+=512.0/48000.0;
+                if ((b%4)==0) { ysfx_gfx_update_mouse(p,0,-1,-1,0,0,0); ysfx_gfx_run(p); }
+            }
+        };
+        auto max_arr=[&](const char* n){ double m=-1e9; for(int i=0;i<240;++i) m=std::max(m,arr(n,i)); return m; };
+        auto min_arr=[&](const char* n){ double m=1e9;  for(int i=0;i<240;++i) m=std::min(m,arr(n,i)); return m; };
+        feed(0.5, true);
+        const double b0=max_arr("bars"), p0=max_arr("peaks"), c0=min_arr("cuts"), cp0=min_arr("cut_peaks"), h0=var("held_cut");
+        if (b0<-40 || p0<-40 || c0>-1.0 || cp0>-1.0 || h0>-1.0) {
+            std::cerr<<"Failure line "<<__LINE__<<" meter active "<<b0<<" "<<p0<<" "<<c0<<" "<<cp0<<" "<<h0<<"\n"; return 1;
+        }
+        ysfx_set_time_info(p,&stopped);
+        // Mid-fade (~0.28 s): smoothly decaying, neither frozen nor snapped instantly
+        for (int f=0;f<7;++f) { now_s+=.04; ysfx_gfx_update_mouse(p,0,-1,-1,0,0,0); ysfx_gfx_run(p); }
+        const double bm=max_arr("bars"), cm=min_arr("cuts"), hm=var("held_cut");
+        if (!(bm<b0-8.0 && bm>-84.0 && cm>c0*0.7 && cm<0.0 && hm>h0*0.85 && hm<0.0)) {
+            std::cerr<<"Failure line "<<__LINE__<<" mid-fade "<<bm<<"/"<<b0<<" "<<cm<<"/"<<c0<<" "<<hm<<"/"<<h0<<"\n"; return 1;
+        }
+        // Full settle (~1.2 s more): completely empty
+        for (int f=0;f<32;++f) { now_s+=.04; ysfx_gfx_update_mouse(p,0,-1,-1,0,0,0); ysfx_gfx_run(p); }
+        const double b1=max_arr("bars"), p1=max_arr("peaks"), c1=min_arr("cuts"), cp1=min_arr("cut_peaks"), h1=var("held_cut");
+        if (b1>-83.99 || p1>-119.9 || c1<-1e-6 || cp1<-1e-6 || h1<-1e-6 || var("meter_fading")!=0) {
+            std::cerr<<"Failure line "<<__LINE__<<" settled "<<b1<<" "<<p1<<" "<<c1<<" "<<cp1<<" "<<h1<<" f="<<var("meter_fading")<<"\n"; return 1;
+        }
+        // Freeze preserves display across stop
+        ysfx_set_time_info(p,&playing_t);
+        feed(0.4, true);
+        *ysfx_find_var(p,"freeze")=1;
+        ysfx_set_time_info(p,&stopped);
+        for (int f=0;f<35;++f) { now_s+=.04; ysfx_gfx_update_mouse(p,0,-1,-1,0,0,0); ysfx_gfx_run(p); }
+        if (max_arr("bars")<-40 || min_arr("cuts")>-1.0) {
+            std::cerr<<"Failure line "<<__LINE__<<" freeze across stop\n"; return 1;
+        }
+        std::cout<<"Display fade after stop and freeze hold OK\n";
+    }
+
+    // v1 checks: 3-type menu (Heron/Canopy/Swallow) and Knee range 0..24 dB
+    {
+        if (int(var("ft_cur_ui"))!=6) { std::cerr<<"Failure line "<<__LINE__<<" default ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,1); ysfx_gfx_run(p);
+        if (int(var("ft_cur_ui"))!=4) { std::cerr<<"Failure line "<<__LINE__<<" Canopy ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,2); ysfx_gfx_run(p);
+        if (int(var("ft_cur_ui"))!=7) { std::cerr<<"Failure line "<<__LINE__<<" Swallow ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,0); ysfx_gfx_run(p);
+        if (int(var("ft_cur_ui"))!=6) { std::cerr<<"Failure line "<<__LINE__<<" Heron restore ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        ysfx_slider_range_t kr{}; ysfx_slider_get_range(p,12,&kr);
+        if (kr.min!=0 || kr.max!=24 || std::abs(kr.def-6.0)>1e-6) {
+            std::cerr<<"Failure line "<<__LINE__<<" Knee range "<<kr.min<<".."<<kr.max<<" def="<<kr.def<<"\n"; return 1;
+        }
+        if (ysfx_slider_get_enum_size(p,ysfx_slider_exists(p,282)?282:250)!=3) {
+            std::cerr<<"Failure line "<<__LINE__<<" Filter type enum count="<<ysfx_slider_get_enum_size(p,ysfx_slider_exists(p,282)?282:250)<<"\n"; return 1;
+        }
+        std::cout<<"v1 defaults (Heron, Tilt 50% in Advanced, Knee 6 dB 0..24, 3-type menu Heron/Canopy/Swallow) OK\n";
+    }
+    ysfx_free(p);
+    std::cout<<seen.size()<<" distinct help targets, top strip, More drawer and toggles verified\n";
+    return ok ? 0 : 1;
+}

@@ -4254,27 +4254,24 @@ function ico_power(cx,cy,r,col,a) local(i,ang1,ang2) (
   );
   line2(cx,cy-r-1,cx,cy-1);
 );
-function ico_undo(cx,cy,dir,col,a) local(s) (
-  s=max(3,floor(4*k+.5));
+function ico_undo(cx,cy,dir,col,a) local(s,u,m,i,x0,y0,x1,y1,xc) (
+  s=max(3,floor(4*k+.5)); u=s/4; m=dir<0 ? 1 : -1; xc=cx+m*(s-3*u);
   ink(col,a);
-  // Arrow head at top-left (dir=-1) or top-right (dir=1), curved shaft below
-  dir<0 ? (
-    line2(cx-s,cy-1,cx-s+3,cy-4);
-    line2(cx-s,cy-1,cx-s+3,cy+2);
-    line2(cx-s+1,cy-1,cx+s-2,cy-1);
-    gfx_line(cx+s-2,cy-1,cx+s,cy+1,1);
-    gfx_line(cx+s,cy+1,cx+s,cy+3,1);
-    gfx_line(cx+s,cy+3,cx+s-2,cy+5,1);
-    line2(cx+s-2,cy+5,cx-1,cy+5);
-  ) : (
-    line2(cx+s,cy-1,cx+s-3,cy-4);
-    line2(cx+s,cy-1,cx+s-3,cy+2);
-    line2(cx+s-1,cy-1,cx-s+2,cy-1);
-    gfx_line(cx-s+2,cy-1,cx-s,cy+1,1);
-    gfx_line(cx-s,cy+1,cx-s,cy+3,1);
-    gfx_line(cx-s,cy+3,cx-s+2,cy+5,1);
-    line2(cx-s+2,cy+5,cx+1,cy+5);
+  // Arrow head on the left (Undo) or right (Redo), then a round turn back underneath
+  line2(cx-m*s,cy-u,cx-m*(s-3*u),cy-4*u);
+  line2(cx-m*s,cy-u,cx-m*(s-3*u),cy+2*u);
+  line2(cx-m*s,cy-u,xc,cy-u);
+  x0=xc; y0=cy-u; i=0;
+  loop(8,
+    i+=1; x1=xc+m*3*u*sin($pi*i/8); y1=cy+2*u-3*u*cos($pi*i/8);
+    line2(x0,y0,x1,y1); x0=x1; y0=y1;
   );
+  line2(xc,cy+5*u,cx-m*u,cy+5*u);
+);
+// Small filled triangle: there is a list here
+function ico_drop(cx,cy,col,a) local(w) (
+  w=max(2,floor(2.5*k+.5)); ink(col,a); cy-=floor(w*.5);
+  while(w>=0) (gfx_rect(cx-w,cy,2*w+1,1); w-=1; cy+=1;);
 );
 function ico_x(cx,cy,r,col,a) (
   ink(col,a);
@@ -4327,11 +4324,11 @@ function ico_update(cx,cy,r,col,a) local(w,h,tip) (
   gfx_line(cx-w,cy+h-2,cx-w,cy+h,1);
   gfx_line(cx+w,cy+h-2,cx+w,cy+h,1);
 );
-function ico_freeze(cx,cy,r,col,a) local(i,ang,dx,dy) (
+function ico_freeze(cx,cy,r,col,a) local(i,n,ang,dx,dy) (
   ink(col,a);
-  i=0;
-  loop(3,
-    ang=$pi*(.5+i/3); dx=r*cos(ang); dy=r*sin(ang);
+  i=0; n=k<1.5 ? 3 : 4; // eight arms run together in a small icon
+  loop(n,
+    ang=$pi*(.5+i/n); dx=r*cos(ang); dy=r*sin(ang);
     line2(cx-dx,cy-dy,cx+dx,cy+dy);
     i+=1;
   );
@@ -5938,7 +5935,7 @@ function layout_strip() local(j,x,kind,shelf,cp,act_w,right_x,seg_w,t0,t1,t2,sp,
     pass=0; strip_dials=strip_word=1; strip_stack=0;
     loop(3,
       dial_w=strip_dials ? floor(27*k+.5) : 0;
-      t2=ceil(txw(4,strip_word?"Steep 24.5 dB/oct":"24.5 dB/oct"))+(strip_dials?floor(14*k):0);
+      t2=ceil(txw(4,strip_word?"Steep 24.5 dB/oct":"24.5 dB/oct"))+(strip_dials?floor(11*k):0);
       rest=right_x-(tray_x+bdg_w)-6*cp-3*dial_w-t0-t1-t2;
       rest<4*sl_need ? (pass==0 ? strip_word=0 : pass==1 ? strip_dials=0;);
       pass+=1;
@@ -7353,7 +7350,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
             hot_c ? rbox(strip_x[12],line_c-1,strip_w[12],h_small+2,3,c_raised,1);
             sl_col=pslope(selected)>=6?c_gold:hot_c?c_text:c_dim;
             label(tx,line_c,4,sl_col,#sl_db_label);
-            strip_dials ? ico_chev(floor(tx+txw(4,#sl_db_label)+8*k),line_c+floor(h_small*.5),1,hot_c?c_text:c_dim,1);
+            strip_dials ? ico_drop(floor(tx+txw(4,#sl_db_label)+7*k),line_c+floor(h_small*.5)+1,hot_c?c_text:c_dim,1);
           );
         ) : (
           label(tx,line_a,4,sub_c,#sub);
@@ -7398,7 +7395,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
             txw(4,#sl_lbl)>sw-floor(8*k) ? #sl_lbl="MAX";
             y=tray_y+max(1,floor((tray_h-2*h_small-floor(5*k))*.5));
             center(sx,y,sw,h_small,4,sub_c,#sl_lbl);
-            center(sx,y+h_small,sw,h_small,txw(7,#value)>sw-4?4:7,vc,#value);
+            center(sx,y+h_small,sw,h_small,txw(7,#value)>sw-4?4:7,j==3&&is_ds?c_text:vc,#value);
             x=sx+sl_pad; lx=sw-2*sl_pad; y=y+2*h_small+1;
             box(x,y,lx,2,c_hair);
             j==6 || j==3 ? box(x,y,max(sl_norm>0?2:0,floor(lx*sl_norm+.5)),2,vc) :
@@ -7410,7 +7407,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
               txw(4,#sl_lbl)+txw(7,#value)+2*sl_pad+floor(4*k)>sw ? #sl_lbl="MAX";
             );
             label(sx+sl_pad,y,4,sub_c,#sl_lbl);
-            label_r(sx+sw-sl_pad,y,7,vc,#value);
+            label_r(sx+sw-sl_pad,y,7,j==3&&is_ds?c_text:vc,#value);
             j==3 ? (
               tx=sx+sl_pad+ceil(txw(4,#sl_lbl)); lx=floor(sx+sw-sl_pad-txw(7,#value)-tx);
               lx>=floor(26*k) ? (
@@ -7419,7 +7416,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
               );
             );
             x=j==3 ? floor(3*k+.5) : 0;
-            fader(sx+sl_pad+x,tray_y+floor(32.5*k)-floor(max(3,3*k)*.5),sw-2*sl_pad-x,sl_norm,j==6||j==3?0:.5,same_j?vc:c_dim,hot_c && (j!=3 || is_ds),j==4||j==5);
+            fader(sx+sl_pad+x,tray_y+floor(32.5*k)-floor(max(3,3*k)*.5),sw-2*sl_pad-x,sl_norm,j==3?sl_norm:j==6?0:.5,same_j?vc:c_dim,hot_c && (j!=3 || is_ds),j==4||j==5);
           );
         );
         j+=1;

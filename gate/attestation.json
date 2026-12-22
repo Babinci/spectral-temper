@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "tree": "411d92b6fc49b98e87dd31f05f6f1789a4a9686c",
- "tested_commit": "1cb304b1ce33860d7d134b591b26e9de082a3ef9",
- "version": "1.4.0",
+ "tree": "6b028f45725b197c1f1998809bcedfc469a6d1bb",
+ "tested_commit": "cb829f7e3ca59d7391a6a647e11eca0da2faa17a",
+ "version": "1.5.0",
  "gate": "full",
  "verdict": "GREEN",
  "stages": [
@@ -11,7 +11,7 @@
    "checks": 1,
    "failed": 0,
    "known": 0,
-   "seconds": 188,
+   "seconds": 210,
    "passed": true
   },
   {
@@ -27,7 +27,7 @@
    "checks": 9,
    "failed": 0,
    "known": 0,
-   "seconds": 7,
+   "seconds": 8,
    "passed": true
   },
   {
@@ -35,15 +35,15 @@
    "checks": 16,
    "failed": 0,
    "known": 0,
-   "seconds": 44,
+   "seconds": 49,
    "passed": true
   },
   {
    "stage": "twin",
-   "checks": 39,
+   "checks": 42,
    "failed": 0,
-   "known": 0,
-   "seconds": 331,
+   "known": 1,
+   "seconds": 538,
    "passed": true
   },
   {
@@ -51,7 +51,7 @@
    "checks": 16,
    "failed": 0,
    "known": 0,
-   "seconds": 26,
+   "seconds": 48,
    "passed": true
   },
   {
@@ -59,7 +59,7 @@
    "checks": 3007,
    "failed": 0,
    "known": 0,
-   "seconds": 340,
+   "seconds": 428,
    "passed": true
   },
   {
@@ -67,11 +67,11 @@
    "checks": 61,
    "failed": 0,
    "known": 0,
-   "seconds": 192,
+   "seconds": 202,
    "passed": true
   }
  ],
- "time": "2026-12-21T18:39:40Z",
+ "time": "2026-12-21T23:59:49Z",
  "host": "Linux x86_64, 20 threads",
  "reaper": "v7.86"
 }

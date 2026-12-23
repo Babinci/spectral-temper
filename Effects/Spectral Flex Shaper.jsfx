@@ -1223,9 +1223,9 @@ function ds_budget() local(i,a,b,m,s,x,y,r) (
   );
 );
 
-// Shelf points use the same detector as bells. Heron stops tracking
-// bass and Swallow follows individual notes. Fit the shelf portion to
-// minimum-phase sections independently in all three engines.
+// Shelf points use the same detector as bells. Heron plays the shelf's cut
+// with its own filter. For Canopy and Swallow the shelf portion is fitted to
+// separate minimum-phase sections.
 ft_m=ceil(ft_m/65536)*65536;
 sf_flag=ft_res(32); sf_list=ft_res(32); sf_edge=ft_res(32); sf_sharp=ft_res(32);
 sf_weight=ft_res(32*240); sf_reference=ft_res(240);
@@ -1237,7 +1237,7 @@ memset(sf_edge,0,32); memset(sf_flag,0,32);
 // Same 320-word section layout as the native sample loop. Only the
 // eight peak sections at +176 are used. Fixed centres keep state across
 // edits and note changes. No tracking, section reassignment or lookahead.
-sp_running=0; sp_clock=0; sp_n=0;
+sp_running=0; sp_clock=0; sp_n=0; sf_chan=0;
 sp_bank=ft_res(16*320); sp_list=ft_res(16); memset(sp_bank,0,16*320);
 sf_claim=ft_res(960); sf_target=ft_res(960); sf_g=ft_res(64); sf_d=ft_res(64);
 sf_shown=ft_res(480); sf_fit=ft_res(64); sf_kernel=ft_res(64*64); sf_sr=0;
@@ -2216,7 +2216,7 @@ local(
       dsp_old_q=dsp_point_q[dsp_i];
       dsp_old_log<=0 ? (dsp_old_log=dsp_target_log;
       dsp_old_gain=dsp_target_gain;
-      dsp_old_q=dsp_target_q;sh_point[dsp_i]=sp_on?0:psharp(dsp_i);pt_mc_cur[dsp_i]=pmaxcut(dsp_i);
+      dsp_old_q=dsp_target_q;sh_point[dsp_i]=sp_on?(ft_target ? 0 : max(0,psharp(dsp_i))):psharp(dsp_i);pt_mc_cur[dsp_i]=pmaxcut(dsp_i);
       dsp_dirty=1;);
       dsp_point_log_freq[dsp_i]=dsp_old_log+dsp_alpha*(dsp_target_log-dsp_old_log);
       dsp_point_gain[dsp_i]=dsp_old_gain+dsp_alpha*(dsp_target_gain-dsp_old_gain);
@@ -2239,7 +2239,8 @@ local(
   );
   // Point Sharpness, smoothed like Q.
   dsp_i=0;loop(32,
-    sh_x=dsp_point_filter[dsp_i] ? psharp(dsp_i) : 0;
+    // With Heron a shelf's Sharp above 50% tightens its peaks like a bell's.
+    sh_x=dsp_point_filter[dsp_i] ? psharp(dsp_i) : sf_flag[dsp_i] && !ft_target ? max(0,psharp(dsp_i)) : 0;
     sh_x!=sh_point[dsp_i] ? (
       sh_point[dsp_i]+=dsp_alpha*(sh_x-sh_point[dsp_i]);abs(sh_x-sh_point[dsp_i])<.0001 ? sh_point[dsp_i]=sh_x;dsp_dirty=1;
     );
@@ -2542,6 +2543,25 @@ local(dsp_k,dsp_j,dsp_v,dsp_t1,dsp_t2,dsp_t3,dsp_t4,dsp_total,dsp_confidence,dsp
   );
 );
 
+function sf_share(i,w,off) local(x) (
+  x=-dsp_point_gain[i]*w;
+  ft_smoothstep(min(x/3,1+(x+off)/6));
+);
+// Where a shelf sets the line, Heron compares each band's own score with it, so
+// a single peak above the shelf stays a single peak. Bells keep the average.
+function sf_scores() local(j,i,k,r) (
+  k=0;loop(BANDS,
+    r=j=0;loop(sf_count,
+      i=sf_list[j];
+      (!point_channel[i] || point_channel[i]==sf_chan) && dsp_point_gain[i]<-.00001 && depth_current[i]>0 ?
+        r=max(r,sf_share(i,sf_weight[240*i+k],dsp_point_offset[k]));
+      j+=1;
+    );
+    dsp_point_score_z[k]+=r*(harmonic_scores[k]-dsp_point_score_z[k]);
+    k+=1;
+  );
+);
+
 // Three reflected 9-band box averages: a stable local score for the
 // incremental cut created by negative point offsets.
 function dsp_smooth_point_scores()
@@ -2560,6 +2580,7 @@ local(dsp_pass,dsp_i,dsp_j,dsp_sum)
     );
     memcpy(dsp_point_score_z,dsp_point_score_tmp,BANDS);dsp_pass+=1;
   );
+  sf_count && !ft_target ? sf_scores();
 );
 
 function dsp_apply_detect()
@@ -3038,10 +3059,6 @@ function publish_spectrum(capture_gr) local(i,level,g,m,s,d,cl,cr) (
 // Read the detector once. Mix a common envelope and the individual
 // cuts in dB. Fade ownership over the last part of the turn instead of
 // letting the deepest neighbouring bell drive a whole shelf.
-function sf_share(i,w,off) local(x) (
-  x=-dsp_point_gain[i]*w;
-  ft_smoothstep(min(x/3,1+(x+off)/6));
-);
 function shelf_link(dst,chan,weight,out,power) local(j,i,w,k,peak,s,g,x,cap,a,e,r,u,l,h,total,sum,pk,claim) (
   claim=sf_claim+(out-sf_target); memset(claim,0,BANDS);
   memset(out,0,BANDS);
@@ -3068,14 +3085,15 @@ function shelf_link(dst,chan,weight,out,power) local(j,i,w,k,peak,s,g,x,cap,a,e,
       // Mean power left after each requested cut. It can never
       // exceed the strongest bell request, however wide the shelf.
       total>0 ? peak=min(peak,-10/log(10)*log(max(.000000001,sum/total)));
-      s=1-sf_sharp[i]; s*=1-1.6*s*sqr(1-s);
+      // Heron: 50% follows the main Sharpness, like a bell. Below it the side moves together.
+      ft_target ? (s=1-sf_sharp[i]; s*=1-1.6*s*sqr(1-s);) : s=max(0,1-2*sf_sharp[i]);
       peak>0 ? (
         k=0; loop(BANDS,
           x=w[k];
           x>.001 ? (
             // Listen for peaks within a third of an octave either way.
             // No prominence gate: even the lowest valley keeps a share.
-            a=-dst[k]*sf_reference[k]; r=sf_share(i,x,dsp_point_offset[k]);
+            a=-dst[k]*(ft_target ? sf_reference[k] : 1); r=sf_share(i,x,dsp_point_offset[k]);
             e=ft_smoothstep(1-(dsp_point_shape[i]==1 ? k/edge_low : (239-k)/edge_high));
             g=a+s*(peak*x-a);
             cap=min(slider14,zcap_cur[k])*dsp_limit_grid[k]*weight*zmsk_cur[k];
@@ -3089,6 +3107,17 @@ function shelf_link(dst,chan,weight,out,power) local(j,i,w,k,peak,s,g,x,cap,a,e,
       );
     );
     j+=1;
+  );
+  // Heron cuts the shelf itself, together with everything else, inside the same Max cut.
+  !ft_target ? (
+    k=0; loop(BANDS,
+      claim[k]>0 || out[k]>0 ? (
+        cap=max(-dst[k],min(slider14,zcap_cur[k])*dsp_limit_grid[k]*weight*zmsk_cur[k]);
+        dst[k]=max(-cap,min(0,dst[k]+claim[k])-out[k]);
+      );
+      k+=1;
+    );
+    memset(claim,0,BANDS); memset(out,0,BANDS);
   );
 );
 // Project three passes of the residual onto non-negative gains. A
@@ -3218,7 +3247,7 @@ local(i,hold,init_r,o,c,ofs,am,dn,zn,zw,zc,zs,zo)
   det_w=det_w0+(ch==0 ? 0 : 240*ms_zn_m);cut_w=cut_w0+(ch==0 ? 0 : 240*ms_zn_m);
   zs=sh_cur;zo=sh_on;sh_cur=ch==0 ? sh_fm : sh_fs;sh_on=ch==0 ? sh_onm : sh_ons;
   zatt_cur=ch==0 ? zatt_m : zatt_s;zbst_cur=ch==0 ? zbst_m : zbst_s;zmsk_cur=ch==0 ? zmsk_m : zmsk_s;poff_cur=ch==0 ? poff_m : poff_s;zcap_cur=ch==0 ? zcap_m : zcap_s;
-  dsp_detector(energy,ema,prev,smooth,cut,1,1,activity_ok,pstate);
+  sf_chan=ch+1; dsp_detector(energy,ema,prev,smooth,cut,1,1,activity_ok,pstate); sf_chan=0;
   sp_running ? (
     // The unlinked second stage must not render the shelf a second time.
     i=240*ch+(ms_merge ? 0 : 480);

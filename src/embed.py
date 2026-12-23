@@ -34,19 +34,19 @@ for filename in ("include/ysfx.h", "sources/ysfx_api_reaper.cpp"):
     path = root / filename
     old = path.read_text()
     updated = old
-    for count in ("152", "153", "186", "218", "250", "282"):
-        updated = updated.replace(f"ysfx_max_sliders = {count},", "ysfx_max_sliders = 283,").replace(f"for all {count}", "for all 283")
+    for count in ("152", "153", "186", "218", "250", "282", "283", "315"):
+        updated = updated.replace(f"ysfx_max_sliders = {count},", "ysfx_max_sliders = 347,").replace(f"for all {count}", "for all 347")
     if updated != old:
         path.write_text(updated)
 edit(
     "include/ysfx.h",
     "ysfx_max_sliders = 64,",
-    "ysfx_max_sliders = 283, // SFS: extended slider bank",
+    "ysfx_max_sliders = 347, // SFS: extended slider bank",
 )
 edit(
     "sources/ysfx_api_reaper.cpp",
     "mask = (uint64_t)1 << slider;",
-    "mask = slider < 64 ? (uint64_t)1 << slider : 0; // SFS uses value comparison for all 283",
+    "mask = slider < 64 ? (uint64_t)1 << slider : 0; // SFS uses value comparison for all 347",
 )
 edit(
     "sources/ysfx.cpp",

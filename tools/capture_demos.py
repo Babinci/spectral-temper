@@ -18,7 +18,7 @@ with one command; separate MP3 audio export is disabled by default and only runs
 --with-audio is passed explicitly.
 
 Examples:
-  # Regenerate all 6 silent use-case animations + README animated WebP loops + screenshots
+  # Regenerate all silent use-case animations + README animated WebP loops + screenshots
   # from an extracted release archive or local build:
   tools/capture_demos.py \\
       --vst3 path/to/"Spectral Temper.vst3" \\
@@ -99,6 +99,14 @@ for _i in range(32):
     PARAM_RANGES[153 + _i] = (0.0, 200.0)        # Pxx Depth %
     PARAM_RANGES[186 + _i] = (0.0, 8.0)          # Pxx Shape & channel
     PARAM_RANGES[218 + _i] = (0.0, 6.0)          # Pxx Listens to oct
+    PARAM_RANGES[283 + _i] = (0.0, 100.0)        # Pxx Edge % (VST3 and CLAP)
+    PARAM_RANGES[315 + _i] = (0.0, 24.0)         # Pxx Threshold below -36 dB (VST3 and CLAP)
+PARAM_RANGES[282] = (0.0, 2.0)                   # Filter type: Heron, Canopy, Swallow
+
+
+def shape_code(shape: int, steep: float = 12.0, sharp: float = 50.0, channel: int = 0) -> float:
+    """Shape (0 bell, 1 low, 2 high), Steepness in dB/oct, Sharp in % and channel (0 St, 1 M, 2 S) in one value."""
+    return shape + 3 * channel + 0.463 + 1e-6 * (181 * round(2 * sharp) + round(2 * (steep - 6)))
 
 SERVER_LUA = r"""
 local dir, n = os.getenv("CAPTURE_CMD_DIR"), 1
@@ -201,29 +209,21 @@ def guard_y(db: float) -> int:
     return int(round(92.0 + 10.0 + (483.0 - 20.0) * frac))
 
 
-def top_strip_cells() -> dict[str, tuple[int, int, int, int]]:
-    """Return (x, y, w, h) for the top-strip cells at 1120x680 when one bell is selected."""
-    names = ["freq", "thresh", "q", "sharp", "depth", "max_cut", "shape", "chan", "listen", "bypass", "delete"]
-    cells = [(95, 96), (191, 94), (285, 115), (400, 124), (524, 124), (648, 124), (779, 103), (886, 60),
-             (950, 27), (980, 27), (1010, 27)]
+def top_strip_cells(shelf: bool = False) -> dict[str, tuple[int, int, int, int]]:
+    """Return (x, y, w, h) for the top-strip cells at 1120x680 when one bell or shelf is selected."""
+    names = ["freq", "thresh", "q", "steep", "sharp", "depth", "max_cut", "shape", "chan", "listen", "bypass", "delete"]
+    sliders = [(527, 92), (619, 92), (711, 92)] if shelf else [(435, 123), (558, 122), (680, 123)]
+    cells = [(95, 91), (186, 89), (275, 73), (348, 87), *sliders, (809, 73), (885, 62), (950, 27), (980, 27), (1010, 27)]
+    if shelf:
+        names, cells = names + ["edge"], cells + [(435, 92)]
     return {name: (x, 40, w, 48) for name, (x, w) in zip(names, cells)}
 
 
 def main_bar_cards() -> dict[str, tuple[int, int, int, int]]:
     """Return exact (x, y, w, h) for the 8 main-bar cards at 1120x680."""
-    pad, g_in, bar_h, bar_y = 8, 4, 76, 596
-    mb_avail = W - 2 * pad - 5 * g_in - 2 * 16  # 1052
-    shares = [138, 138, 140, 92, 228, 100, 92, 100]
-    names = ["depth", "threshold", "speed", "max_cut", "sharpness", "knee", "mix", "output"]
-    mb_tot = sum(shares)
-    out: dict[str, tuple[int, int, int, int]] = {}
-    cur = float(pad)
-    for j, (name, sh) in enumerate(zip(names, shares)):
-        cx = int(math.floor(cur + 0.5))
-        cw = (W - pad - cx) if j == 7 else int(math.floor(mb_avail * sh / mb_tot + 0.5))
-        out[name] = (cx, bar_y, cw, bar_h)
-        cur = cx + cw + (16 if j in (1, 4) else g_in)
-    return out
+    cards = {"depth": (60, 134), "threshold": (198, 134), "speed": (348, 136), "max_cut": (488, 89),
+             "sharpness": (581, 222), "knee": (819, 97), "mix": (920, 89), "output": (1013, 99)}
+    return {name: (x, 596, w, 76) for name, (x, w) in cards.items()}
 
 
 def pt_listen_center(hz: float, total_db: float) -> tuple[int, int]:
@@ -470,6 +470,34 @@ def make_sharpness_band(path: Path, length: float = 16.0) -> None:
     write_wav24(path, stereo)
 
 
+def make_bright_top(path: Path, length: float = 16.0) -> None:
+    """Chords and noise with a bright, breathing top end and two notes that ring in it at 4.7 and 8.2 kHz."""
+    rng = np.random.default_rng(505)
+    n = int(length * RATE)
+    t = np.arange(n, dtype=np.float64) / RATE
+    chord = sum(np.sin(2 * np.pi * f * t + f) / (1 + 0.3 * j) for j, f in enumerate((98.0, 196.0, 246.9, 293.7, 392.0, 587.3, 987.8))) * 0.05
+    hit = 0.35 + 0.65 * np.exp(-5.0 * (t % 0.5))
+    swell = 0.55 + 0.45 * np.sin(2 * np.pi * 0.4 * t)
+    body = biquad_bandpass_fft(rng.standard_normal(n), 900.0, 3.6) * 0.30
+    top = (biquad_bandpass_fft(rng.standard_normal(n), 6500.0, 2.2) * 0.16 * hit)
+    ring = (0.10 * np.sin(2 * np.pi * 4700 * t) + 0.075 * np.sin(2 * np.pi * 9500 * t)) * swell
+    mono = chord + body + top + ring
+    write_wav24(path, np.stack([mono, mono], axis=1))
+
+
+def make_deep_low(path: Path, length: float = 16.0) -> None:
+    """A bass note that booms at 95 Hz, with rumble under it and quiet chords above."""
+    rng = np.random.default_rng(606)
+    n = int(length * RATE)
+    t = np.arange(n, dtype=np.float64) / RATE
+    boom = 0.30 * np.sin(2 * np.pi * 95 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.5 * t))
+    rumble = biquad_bandpass_fft(rng.standard_normal(n), 40.0, 2.4) * 2.2
+    body = biquad_bandpass_fft(rng.standard_normal(n), 700.0, 4.0) * 0.30
+    chord = sum(np.sin(2 * np.pi * f * t + f) / (1 + 0.4 * j) for j, f in enumerate((196.0, 293.7, 392.0, 587.3, 880.0))) * 0.03
+    mono = boom + rumble + body + chord
+    write_wav24(path, np.stack([mono, mono], axis=1))
+
+
 # ------------------------------------------------------------------ private REAPER rig
 def stop_proc(p: subprocess.Popen | None) -> None:
     if p is None or p.poll() is not None:
@@ -547,6 +575,9 @@ class DemoRig:
             XDG_CACHE_HOME=str(self.home / ".cache"),
             CAPTURE_CMD_DIR=str(self.cmd),
             LC_ALL="C.UTF-8",
+            XCURSOR_THEME="Adwaita",
+            XCURSOR_PATH="/usr/share/icons",
+            XCURSOR_SIZE="28",
         )
         return e
 
@@ -621,7 +652,7 @@ class DemoRig:
                 lines.append(f"reaper.TrackFX_SetParam(t, {fx_idx}, {idx}, {val:.6f})")
             else:
                 norm = max(0.0, min(1.0, (val - lo) / (hi - lo)))
-                lines.append(f"reaper.TrackFX_SetParamNormalized(t, {fx_idx}, {idx}, {norm:.10f})")
+                lines.append(f"reaper.TrackFX_SetParamNormalized(t, {fx_idx}, {idx}, {norm:.12f})")
         self.lua("\n".join(lines))
 
     def get_param(self, track_idx: int, fx_idx: int, idx: int) -> float:
@@ -640,11 +671,11 @@ class DemoRig:
         for i in range(32):
             d[23 + 4 * i] = 0.0
             d[153 + i] = 100.0
-            d[186 + i] = 0.0
+            d[186 + i] = shape_code(0)
             d[218 + i] = 0.0
         return d
 
-    def load_scene_project(self, wav_path: Path, fx_chain: list[str], show_fx_idx: int = 0) -> tuple[str, int, int]:
+    def load_scene_project(self, wav_path: Path, fx_chain: list[str], show_fx_idx: int = 0, length: float = 16.0, gain_db: float = 0.0) -> tuple[str, int, int]:
         """Build a clean single-track project with looping synthetic audio and open the target FX editor."""
         fx_adds = "\n".join(
             f'local fx{i} = reaper.TrackFX_AddByName(t, "{name}", false, -1)\n'
@@ -668,8 +699,9 @@ class DemoRig:
             reaper.SetOnlyTrackSelected(t)
             reaper.SetEditCurPos(0, false, false)
             reaper.InsertMedia("{wav_path}", 0)
+            reaper.SetMediaItemInfo_Value(reaper.GetTrackMediaItem(t, 0), "D_VOL", {10 ** (gain_db / 20):.6f})
             {fx_adds}
-            reaper.GetSet_LoopTimeRange(true, true, 0.0, 16.0, false)
+            reaper.GetSet_LoopTimeRange(true, true, 0.0, {length}, false)
             reaper.GetSetRepeat(1)
             reaper.SetEditCurPos(0, false, false)
             reaper.TrackFX_Show(t, {show_fx_idx}, 3)
@@ -950,7 +982,7 @@ def export_matched_audio(before_wav: Path, after_wav: Path, out_dir: Path, name:
     return out
 
 
-# ------------------------------------------------------------------ the 6 use-case scenes
+# ------------------------------------------------------------------ the use-case scenes
 def capture_drag_and_drop(
     rig: DemoRig, out_dir: Path, raw_dir: Path, hero_gif: Path | None, anim_webp_dir: Path | None = None
 ) -> dict:
@@ -1054,57 +1086,58 @@ def capture_de_essing(
     return info
 
 
-def capture_tonal_rebalance(
-    rig: DemoRig, out_dir: Path, raw_dir: Path, with_audio: bool, anim_webp_dir: Path | None = None
-) -> dict:
-    """Scene 3: full-mix tonal rebalancing — dragging Sharpness down to 0% Wide to tame boxy/harsh swells."""
-    wav = rig.media / "full_mix_boxy.wav"
-    wid, ox, oy = rig.load_scene_project(wav, [rig.fx_name()], 0)
+def capture_mix_balance(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """Balance of a full mix: two wide points and Canopy, a few dB, letting go in the quieter bars."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "mix.wav", [rig.fx_name()], 0, rig.mix_length)
     params = rig.clear_all_points_dict()
-    params.update({
-        0: 55.0, 1: 11.5, 2: 64.0, 3: 50.0, 6: 30.0, 7: 72.0, 13: 10.0,
-        23: 1.0, 24: 360.0, 25: -13.0, 26: 0.65, 153: 110.0,
-        27: 1.0, 28: 3100.0, 29: -13.5, 30: 0.70, 154: 105.0,
-    })
+    params.update({0: 100.0, 1: 26.0, 2: 62.0, 3: 0.0, 7: 30.0, 13: 4.0, 282: 1.0,
+                   23: 1.0, 24: 260.0, 25: 0.0, 26: 0.7, 27: 1.0, 28: 3200.0, 29: 0.0, 30: 0.7})
     rig.set_params(0, 0, params)
-    cards = main_bar_cards()
-    sx, sy, sw, sh = cards["sharpness"]
-    tx, ty, tw, th = cards["threshold"]
-    rig.lua("reaper.SetEditCurPos(0.0, false, true) reaper.OnPlayButton()")
-    time.sleep(1.3)
-
-    raw = raw_dir / "tonal-rebalance.mkv"
-    p_home = (520, 280)
-    p_shp_mid = (sx + int(sw * 0.56), sy + sh - 18)
-    p_shp_wide = (sx + 16, sy + sh - 18)
-    p_thr0 = (tx + int(tw * 0.60), ty + th - 18)
-    p_thr1 = (tx + int(tw * 0.48), ty + th - 18)
-    rig.xdo("mousemove", ox + p_home[0], oy + p_home[1])
+    play_from(rig, 0.0, 1.8)
+    raw = raw_dir / "mix-balance.mkv"
+    a0, a1, b0, b1 = ((x_at(f), guard_y(v)) for f, v in ((260, 26.0), (260, -5.0), (3200, 26.0), (3200, -6.0)))
+    rig.xdo("mousemove", ox + 420, oy + 330)
     rec = rig.start_record(raw, ox, oy)
     try:
-        time.sleep(0.85)
-        # Drag main Sharpness card smoothly down to Wide (0%) for broad mix-rebalance contour
-        rig.move_smooth(ox, oy, p_home, p_shp_mid, 0.65, steps=18)
-        rig.drag_smooth(ox, oy, p_shp_mid, p_shp_wide, 1.60, steps=26)
-        time.sleep(1.25)
-        # Gently pull global Threshold down a hair so the broad curve breathes cleanly across the mix
-        rig.move_smooth(ox, oy, p_shp_wide, p_thr0, 0.55, steps=16)
-        rig.drag_smooth(ox, oy, p_thr0, p_thr1, 1.05, steps=20)
-        rig.move_smooth(ox, oy, p_thr1, (195, 200), 0.50, steps=14)
-        time.sleep(1.65)
+        time.sleep(0.5)
+        rig.move_smooth(ox, oy, (420, 330), a0, 0.45, steps=14)
+        rig.drag_smooth(ox, oy, a0, a1, 1.3, steps=30)
+        time.sleep(0.7)
+        rig.move_smooth(ox, oy, a1, b0, 0.6, steps=16)
+        rig.drag_smooth(ox, oy, b0, b1, 1.3, steps=30)
+        time.sleep(0.3)
+        rig.move_smooth(ox, oy, b1, (560, 480), 0.4, steps=12)
+        time.sleep(2.0)
     finally:
         rig.stop_record(rec)
         rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "mix-balance", poster_time=7.0, anim_webp_dir=anim_webp_dir)
 
-    info = encode_deliverables(raw, out_dir, "tonal-rebalance", poster_time=6.4, anim_webp_dir=anim_webp_dir)
-    if with_audio:
-        after_wav = raw_dir / "tonal-rebalance-after.wav"
-        before_wav = raw_dir / "tonal-rebalance-before.wav"
-        rig.render_track_wav(after_wav)
-        rig.lua("reaper.TrackFX_SetEnabled(reaper.GetTrack(0, 0), 0, false)")
-        rig.render_track_wav(before_wav)
-        info["audio"] = export_matched_audio(before_wav, after_wav, out_dir, "tonal-rebalance")
-    return info
+
+def capture_shelf_gentle(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """One wide high shelf eases the top of a full mix by 3 dB on the loud hits. Sharp stays at 0%."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "mix.wav", [rig.fx_name()], 0, rig.mix_length)
+    params = rig.clear_all_points_dict()
+    params.update({0: 100.0, 1: 26.0, 2: 62.0, 3: 0.0, 7: 30.0, 13: 3.0, 282: 1.0, 23: 1.0, 24: 5000.0, 25: 0.0, 26: 0.8,
+                   186: shape_code(2, steep=6.0, sharp=0.0), 283: 0.0})
+    rig.set_params(0, 0, params)
+    cut_curtain(rig, ox, oy)
+    play_from(rig, 0.0, 1.8)
+    raw = raw_dir / "shelf-gentle.mkv"
+    p0, p1 = (x_at(5000), guard_y(26.0)), (x_at(5000), guard_y(-3.0))
+    rig.xdo("mousemove", ox + 520, oy + 330)
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.6)
+        rig.move_smooth(ox, oy, (520, 330), p0, 0.5, steps=14)
+        rig.drag_smooth(ox, oy, p0, p1, 1.8, steps=40)
+        time.sleep(0.3)
+        rig.move_smooth(ox, oy, p1, (420, 480), 0.5, steps=12)
+        time.sleep(3.4)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "shelf-gentle", poster_time=6.0, anim_webp_dir=anim_webp_dir)
 
 
 def capture_mid_side_width(
@@ -1116,8 +1149,8 @@ def capture_mid_side_width(
     params = rig.clear_all_points_dict()
     params.update({
         0: 66.0, 1: 16.0, 2: 40.0, 3: 30.0, 7: 55.0, 13: 12.0,
-        23: 1.0, 24: 2200.0, 25: -4.0, 26: 0.85, 153: 120.0, 186: 0.0,
-        27: 1.0, 28: 7600.0, 29: -4.0, 30: 1.1, 154: 115.0, 187: 0.0,
+        23: 1.0, 24: 2200.0, 25: -4.0, 26: 0.85, 153: 120.0,
+        27: 1.0, 28: 7600.0, 29: -4.0, 30: 1.1, 154: 115.0,
     })
     rig.set_params(0, 0, params)
     cells = top_strip_cells()
@@ -1157,14 +1190,10 @@ def capture_mid_side_width(
         time.sleep(0.25)
         rig.move_smooth(ox, oy, ch_side, p2_start, 0.40, steps=14)
         rig.drag_smooth(ox, oy, p2_start, p2_end, 0.95, steps=22)
-        if shots_dir is not None:
-            # Capture a clean refreshed controls screenshot with point 2 selected & both Mid/Side badges visible
-            time.sleep(0.45)
-            shots_dir.mkdir(parents=True, exist_ok=True)
-            img = rig.shot(wid)[-H:, :W]
-            Image.fromarray(img).save(shots_dir / "controls.png")
         rig.move_smooth(ox, oy, p2_end, (180, 190), 0.40, steps=14)
-        time.sleep(1.25)
+        time.sleep(0.6)
+        save_shot(rig, wid, shots_dir, "controls")
+        time.sleep(0.6)
     finally:
         rig.stop_record(rec)
         rig.lua("reaper.OnStopButton()")
@@ -1188,10 +1217,11 @@ def capture_band_sharpness(
     wid, ox, oy = rig.load_scene_project(wav, [rig.fx_name()], 0)
     params = rig.clear_all_points_dict()
     params.update({
-        0: 68.0, 1: 16.5, 2: 38.0, 3: 25.0, 7: 50.0, 13: 14.0,
-        23: 1.0, 24: 3200.0, 25: -22.5, 26: 0.85, 153: 125.0, 186: 0.0,
+        0: 68.0, 1: 16.5, 2: 38.0, 3: 25.0, 7: 50.0, 13: 14.0, 282: 1.0,  # Canopy: Sharp hardly changes a bell with Heron or Swallow
+        23: 1.0, 24: 3200.0, 25: -22.5, 26: 0.85, 153: 125.0,
     })
     rig.set_params(0, 0, params)
+    cut_curtain(rig, ox, oy)
     cells = top_strip_cells()
     sh_x, sh_y, sh_w, sh_h = cells["sharp"]
     # Select point 1 before recording so top strip SHARP slider is immediately visible
@@ -1306,6 +1336,205 @@ def capture_chain_first_last(
     return info
 
 
+def play_from(rig: DemoRig, at: float, settle: float) -> None:
+    rig.lua(f"reaper.SetEditCurPos({at}, false, true) reaper.OnPlayButton()")
+    time.sleep(settle)
+
+
+def save_shot(rig: DemoRig, wid: str, shots_dir: Path | None, name: str) -> None:
+    if shots_dir is not None:
+        shots_dir.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(rig.shot(wid)[-H:, :W]).save(shots_dir / f"{name}.png")
+
+
+def cut_curtain(rig: DemoRig, ox: int, oy: int) -> None:
+    """View > Cut curtain draws the cut as a curve from the top. A new copy starts in Carved spectrum."""
+    rig.click_at(ox, oy, (186, 20))
+    time.sleep(0.3)
+    rig.click_at(ox, oy, (212, 52))
+    time.sleep(0.2)
+
+
+def capture_first_opening(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """What a new copy shows: Carved spectrum, three example points and the line above the sound. No setting is touched."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "mix.wav", [rig.fx_name()], 0, rig.mix_length, -7.0)
+    rig.xdo("mousemove", 2550, 1490)
+    play_from(rig, 1.0, 3.0)
+    save_shot(rig, wid, shots_dir, "first-opening")
+    rig.lua("reaper.OnStopButton()")
+    return {"name": "first-opening", "threshold": round(rig.get_param(0, 0, 1), 2), "max_cut": round(rig.get_param(0, 0, 13), 2)}
+
+
+def capture_voice_harsh(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """One point goes onto the harsh spot of a voice. The cut comes when that spot sticks out and lets go when it does not."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "voice.wav", [rig.fx_name()], 0, rig.voice_length, -8.0)
+    params = rig.clear_all_points_dict()
+    params.update({0: 40.0, 1: 27.5, 2: 45.0, 3: 0.0, 7: 60.0, 13: 12.0, 20: 1500.0})
+    rig.set_params(0, 0, params)
+    play_from(rig, 0.8, 1.7)
+    raw = raw_dir / "voice-harsh.mkv"
+    p_home, p_new, p_spot = (520, 330), (x_at(2300), guard_y(27.5)), (x_at(rig.voice_hz), guard_y(rig.voice_db))
+    rig.xdo("mousemove", ox + p_home[0], oy + p_home[1])
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.5)
+        rig.move_smooth(ox, oy, p_home, p_new, 0.45, steps=14)
+        rig.double_click_at(ox, oy, p_new)
+        time.sleep(0.3)
+        rig.drag_smooth(ox, oy, p_new, p_spot, 1.7, steps=44)
+        time.sleep(0.4)
+        rig.move_smooth(ox, oy, p_spot, (300, 250), 0.5, steps=14)
+        time.sleep(1.0)
+        save_shot(rig, wid, shots_dir, "voice-harsh")
+        time.sleep(2.0)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "voice-harsh", poster_time=5.4, anim_webp_dir=anim_webp_dir)
+
+
+def capture_shelf_sharp(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """A high shelf is pulled down gently, then Sharp goes from the whole side to the peaks on it."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "bright_top.wav", [rig.fx_name()], 0)
+    params = rig.clear_all_points_dict()
+    params.update({0: 100.0, 1: 24.0, 2: 55.0, 3: 0.0, 7: 50.0, 13: 9.0, 23: 1.0, 24: 3000.0, 25: 0.0, 26: 0.8, 186: shape_code(2, sharp=0.0)})
+    rig.set_params(0, 0, params)
+    cut_curtain(rig, ox, oy)
+    play_from(rig, 0.0, 1.5)
+    x, y, w, h = top_strip_cells(shelf=True)["sharp"]
+    lo, hi, row = x + 12, x + w - 12, y + 32
+    raw = raw_dir / "shelf-sharp.mkv"
+    p0, p1 = (x_at(3000), guard_y(24.0)), (x_at(3000), guard_y(-3.0))
+    rig.xdo("mousemove", ox + 420, oy + 330)
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.5)
+        rig.move_smooth(ox, oy, (420, 330), p0, 0.45, steps=14)
+        rig.drag_smooth(ox, oy, p0, p1, 1.4, steps=30)
+        time.sleep(1.3)
+        rig.move_smooth(ox, oy, p1, (lo, row), 0.6, steps=16)
+        rig.drag_smooth(ox, oy, (lo, row), (hi, row), 2.4, steps=44)
+        time.sleep(1.8)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "shelf-sharp", poster_time=3.2, anim_webp_dir=anim_webp_dir)
+
+
+def capture_shelf_edge(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """Edge goes from 0 to 100% on a low shelf with Sharp up. Also the two shelf stills and the filter list."""
+    shelf = {0: 100.0, 1: 14.0, 2: 55.0, 3: 0.0, 7: 50.0, 13: 18.0}
+    raw = raw_dir / "shelf-edge.mkv"
+    wid, ox, oy = rig.load_scene_project(rig.media / "deep_low.wav", [rig.fx_name()], 0)
+    params = rig.clear_all_points_dict()
+    params.update(shelf | {23: 1.0, 24: 150.0, 25: -18.0, 26: 0.8, 186: shape_code(1, sharp=80.0), 283: 0.0})
+    rig.set_params(0, 0, params)
+    cut_curtain(rig, ox, oy)
+    play_from(rig, 0.0, 1.5)
+    x, y, w, h = top_strip_cells(shelf=True)["edge"]
+    lo, hi, row = x + 12, x + 12 + 2 * (w - 24), y + 32  # 100% is twice the way
+    dot = (x_at(150), guard_y(-4.0))
+    rig.click_at(ox, oy, dot)
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.8)
+        rig.move_smooth(ox, oy, dot, (lo, row), 0.6, steps=16)
+        time.sleep(0.5)
+        rig.drag_smooth(ox, oy, (lo, row), (hi, row), 2.6, steps=44)
+        rig.move_smooth(ox, oy, (hi, row), (620, 300), 0.4, steps=12)
+        time.sleep(1.8)
+        print(f"  Edge {rig.get_param(0, 0, 283):.0f}%", flush=True)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    info = encode_deliverables(raw, out_dir, "shelf-edge", poster_time=5.5, anim_webp_dir=anim_webp_dir)
+    if shots_dir is not None:
+        rig.set_params(0, 0, {283: 50.0})
+        play_from(rig, 0.0, 2.0)
+        rig.xdo("mousemove", 2550, 1490)
+        time.sleep(1.2)
+        save_shot(rig, wid, shots_dir, "edge-low")
+        rig.lua("reaper.OnStopButton()")
+        wid, ox, oy = rig.load_scene_project(rig.media / "bright_top.wav", [rig.fx_name()], 0)
+        params = rig.clear_all_points_dict()
+        params.update(shelf | {1: 24.0, 13: 9.0, 23: 1.0, 24: 4500.0, 25: -27.0, 26: 0.8, 186: shape_code(2, sharp=70.0), 283: 100.0})
+        rig.set_params(0, 0, params)
+        cut_curtain(rig, ox, oy)
+        play_from(rig, 0.0, 1.5)
+        rig.click_at(ox, oy, (x_at(4500), guard_y(-3.0)))
+        rig.xdo("mousemove", 2550, 1490)
+        time.sleep(1.5)
+        save_shot(rig, wid, shots_dir, "edge-high")
+        rig.click_at(ox, oy, (480, 20))
+        rig.xdo("mousemove", ox + 480, oy + 140)
+        time.sleep(1.0)
+        save_shot(rig, wid, shots_dir, "guide")
+        rig.lua("reaper.OnStopButton()")
+    return info
+
+
+def capture_q_steepness(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """One shelf: Q moves how far the flat side reaches, then Steepness changes how fast the line comes back."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "bright_top.wav", [rig.fx_name()], 0)
+    params = rig.clear_all_points_dict()
+    params.update({0: 100.0, 1: 24.0, 2: 55.0, 3: 0.0, 7: 50.0, 13: 6.0, 23: 1.0, 24: 4500.0, 25: -25.0, 26: 0.8, 186: shape_code(2, sharp=0.0)})
+    rig.set_params(0, 0, params)
+    cut_curtain(rig, ox, oy)
+    play_from(rig, 0.0, 1.5)
+    cells = top_strip_cells(shelf=True)
+    q, steep = ((cells[c][0] + cells[c][2] // 2, 64) for c in ("q", "steep"))
+    dot = (x_at(4500), guard_y(-1.0))
+    rig.click_at(ox, oy, dot)
+    raw = raw_dir / "q-steepness.mkv"
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.6)
+        rig.move_smooth(ox, oy, dot, q, 0.5, steps=14)
+        rig.drag_smooth(ox, oy, q, (q[0] + 60, q[1]), 1.5, steps=30)
+        time.sleep(0.9)
+        rig.move_smooth(ox, oy, (q[0] + 60, q[1]), steep, 0.3, steps=10)
+        rig.drag_smooth(ox, oy, steep, (steep[0] + 60, steep[1]), 1.7, steps=34)
+        time.sleep(0.5)
+        rig.move_smooth(ox, oy, (steep[0] + 60, steep[1]), (300, 250), 0.4, steps=12)
+        time.sleep(1.2)
+        print(f"  Q {rig.get_param(0, 0, 26):.2f}", flush=True)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "q-steepness", poster_time=6.5, anim_webp_dir=anim_webp_dir)
+
+
+def capture_group_q(rig: DemoRig, out_dir: Path, raw_dir: Path, shots_dir: Path | None, anim_webp_dir: Path | None) -> dict:
+    """Three points are selected with a box and Q is dragged once. Each keeps its Q in proportion to the others."""
+    wid, ox, oy = rig.load_scene_project(rig.media / "voice.wav", [rig.fx_name()], 0, rig.voice_length, -8.0)
+    params = rig.clear_all_points_dict()
+    params.update({0: 40.0, 1: 22.0, 2: 45.0, 3: 0.0, 7: 60.0, 13: 9.0})
+    for n, (hz, q) in enumerate(((420.0, 1.0), (1500.0, 2.0), (5200.0, 4.0))):
+        params.update({23 + 4 * n: 1.0, 24 + 4 * n: hz, 25 + 4 * n: -14.0, 26 + 4 * n: q})
+    rig.set_params(0, 0, params)
+    play_from(rig, 0.0, 1.2)
+    x, y, w, h = top_strip_cells()["q"]
+    dial = (x + w // 2, 64)
+    a, b = (x_at(250), guard_y(16.0)), (x_at(8200), guard_y(0.0))
+    raw = raw_dir / "group-q.mkv"
+    rig.xdo("mousemove", ox + a[0], oy + a[1])
+    rec = rig.start_record(raw, ox, oy)
+    try:
+        time.sleep(0.6)
+        rig.drag_smooth(ox, oy, a, b, 1.1, steps=26)
+        time.sleep(0.6)
+        rig.move_smooth(ox, oy, b, dial, 0.6, steps=16)
+        rig.drag_smooth(ox, oy, dial, (dial[0] + 34, dial[1]), 1.5, steps=30)
+        time.sleep(0.7)
+        rig.drag_smooth(ox, oy, (dial[0] + 34, dial[1]), (dial[0] - 6, dial[1]), 1.5, steps=30)
+        time.sleep(0.8)
+        print("  Q " + " ".join(f"{rig.get_param(0, 0, 26 + 4 * n):.2f}" for n in range(3)), flush=True)
+    finally:
+        rig.stop_record(rec)
+        rig.lua("reaper.OnStopButton()")
+    return encode_deliverables(raw, out_dir, "group-q", poster_time=4.6, anim_webp_dir=anim_webp_dir)
+
+
 def load_env_defaults() -> dict[str, str]:
     env = dict(os.environ)
     cfg = Path.home() / ".config/sfs-gate.env"
@@ -1330,7 +1559,10 @@ def main() -> None:
     ap.add_argument("--work", type=Path, help="Scratch directory for throwaway REAPER profile (default: temp dir)")
     ap.add_argument("--hero-gif", type=Path, help="Optional output path for the looping README hero GIF")
     ap.add_argument("--anim-webp-dir", type=Path, help="Optional directory to write silent animated WebP loops for each captured scene")
-    ap.add_argument("--screenshots-dir", type=Path, help="Optional directory to also write fresh spectrum.png and controls.png")
+    ap.add_argument("--screenshots-dir", type=Path, help="Optional directory for the still pictures")
+    ap.add_argument("--voice", type=Path, help="Sung recording for the voice-harsh scene. screenshots/SOURCES.md names the recordings behind the published pictures. Made-up sound without it")
+    ap.add_argument("--mix", type=Path, help="Full mix for the mix-balance and shelf-gentle scenes")
+    ap.add_argument("--voice-spot", default="3400,5", help="Where the point goes on that voice: Hz, dB on the gold scale")
     ap.add_argument("--only", default="", help="Comma-separated subset of scenes to capture")
     ap.add_argument("--with-audio", action="store_true", help="Off by default: also render separate Before/After MP3 clips (video streams remain silent -an)")
     ap.add_argument("--keep-work", action="store_true", help="Keep scratch REAPER work directory after completion")
@@ -1347,9 +1579,16 @@ def main() -> None:
         sys.exit("--jsfx path is required when --format jsfx")
 
     all_scenes = [
+        "first-opening",
+        "voice-harsh",
+        "mix-balance",
+        "shelf-gentle",
+        "shelf-sharp",
+        "shelf-edge",
+        "q-steepness",
+        "group-q",
         "drag-and-drop",
         "de-essing",
-        "tonal-rebalance",
         "mid-side-width",
         "band-sharpness",
         "chain-first-last",
@@ -1380,15 +1619,24 @@ def main() -> None:
             make_full_mix_boxy(rig.media / "full_mix_boxy.wav")
             make_wide_stereo_band(rig.media / "wide_stereo_band.wav")
             make_sharpness_band(rig.media / "sharpness_band.wav")
+            make_bright_top(rig.media / "bright_top.wav")
+            make_deep_low(rig.media / "deep_low.wav")
+            for name, given, spare in (("voice", args.voice, "vocal_sibilance"), ("mix", args.mix, "full_mix_boxy")):
+                to = rig.media / f"{name}.wav"
+                shutil.copy2(given or rig.media / f"{spare}.wav", to)
+                probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(to)]
+                setattr(rig, f"{name}_length", float(subprocess.run(probe, capture_output=True, text=True, check=True).stdout))
+            rig.voice_hz, rig.voice_db = (float(v) for v in (args.voice_spot if args.voice else "2850,-6").split(","))
 
             for scene in wanted:
                 print(f"Capturing scene: {scene} ...", flush=True)
-                if scene == "drag-and-drop":
+                new = {"first-opening": capture_first_opening, "voice-harsh": capture_voice_harsh, "mix-balance": capture_mix_balance, "shelf-gentle": capture_shelf_gentle, "shelf-sharp": capture_shelf_sharp, "shelf-edge": capture_shelf_edge, "q-steepness": capture_q_steepness, "group-q": capture_group_q}
+                if scene in new:
+                    info = new[scene](rig, args.out, raw_dir, args.screenshots_dir, args.anim_webp_dir)
+                elif scene == "drag-and-drop":
                     info = capture_drag_and_drop(rig, args.out, raw_dir, args.hero_gif, args.anim_webp_dir)
                 elif scene == "de-essing":
                     info = capture_de_essing(rig, args.out, raw_dir, args.with_audio, args.screenshots_dir, args.anim_webp_dir)
-                elif scene == "tonal-rebalance":
-                    info = capture_tonal_rebalance(rig, args.out, raw_dir, args.with_audio, args.anim_webp_dir)
                 elif scene == "mid-side-width":
                     info = capture_mid_side_width(rig, args.out, raw_dir, args.with_audio, args.screenshots_dir, args.anim_webp_dir)
                 elif scene == "band-sharpness":

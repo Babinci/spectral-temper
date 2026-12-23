@@ -1,13 +1,15 @@
 # Testing Spectral Temper
 
-The Edge sweep compares the scripts used by JSFX and the native engine. It checks both ends, all three channel choices and each Edge position at 44.1, 48 and 96 kHz. A stronger setting must reduce the outer tone more, keep the body within 0.03 dB of Off and add zero samples in Live.
+The shelf sweep plays two peaks and a quiet tone at the far end through low and high shelves. It covers all three filters, Live and Efficient, Stereo, Mid and Side, at 44.1, 48 and 96 kHz. The cut at the peaks must stay within 2 dB from Sharp 0% to 100%, the coral curve must match the measured cut within 1.5 dB and nothing may pass Max cut by more than 0.3 dB. Each quarter of Sharp must do its part of the way from wide to narrow, and at high Sharp more Edge must always mean more cut at the end. A second sweep checks that shelves saved by 1.4 and 1.5 still work as they did.
 
 One command tests the whole plug-in on your own computer, from the sound engine to the picture on the screen:
 
 ```sh
 tools/gate quick     # before a commit: about a minute, plus the build
-tools/gate full      # before every push to main: adds a real REAPER
+tools/gate full      # before every push to main: adds a real REAPER (about 19 min on 20 threads)
 ```
+
+`tools/gate full` leaves 3 threads free (or takes the worker count from `PC_SHARE_WORKERS`; `--mode fast|normal|gentle` sets it through `pc-share`), runs the CPU-heavy stages (`twin`, `shell`, `sound`, and the unit tests that do not check wall-clock timing) together from one queue at `nice 10`, runs `reaper` and `update` across up to four private REAPER instances (waiting until at least 8 GB of memory is available before each launch), and runs `engine_swap`, `engine_swap_host`, and `update_e2e` alone at the end.
 
 It ends with one table and one word. **GREEN** means every check passed. **RED** lists what failed and where the pictures are. **PARTIAL** means you left stages out, so it does not count.
 
@@ -33,8 +35,9 @@ When a life fails, the test removes steps until only the needed ones are left, a
 | ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
 | twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
 | shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
-| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound | a sample | all | all |
-| reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo, freeze, save and restart, offline renders at three sample rates | no | yes | yes |
+| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, bells that overlap stay inside Max cut and match the curve, a dragged bell does not click, older projects open with the same sound. | a sample | all | all |
+| reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo (one step for each action), freeze, save and restart, offline renders at three sample rates | no | yes | yes |
+| update | The Update button in the released versions, clicked with the mouse in a real REAPER, against a copy of the release page on this computer. It finds the new version or says there is none, refuses a damaged download, replaces the VST3 and the CLAP or switches live, asks for a restart only when one is needed, and an older project keeps its sound. The new version must then find the one after it | no | yes | yes |
 | prove | Every old bug, put back on purpose, is still caught | no | no | yes |
 
 All test signals are synthetic and made by the tests from fixed seeds. The repository holds no recordings.
@@ -49,9 +52,10 @@ You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv]
 SFS_REAPER=/opt/REAPER/reaper
 SFS_XVFB=/path/to/Xvfb
 SFS_SYSROOT=/path/to/usr      # only if development headers live outside /usr
+SFS_RELEASES=/path/to/releases  # older release files, see tests/e2e/update_from.txt
 ```
 
-To make Git refuse a push to main without a green full run of exactly those files:
+To make Git refuse a push to main or of a version tag without a green full run of exactly those files:
 
 ```sh
 tools/gate hook
@@ -86,18 +90,19 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 
 Nobody tags by hand. A release is a commit whose files passed the full gate:
 
-1. Commit the new version: `version.txt`, the `## <version>` section of `CHANGELOG.md` (moved from Unreleased), `docs/RELEASE-NOTES.md`, the JSFX `version:` line and help title, `packaging/setup.iss` and `index.xml`.
+1. Commit the new version: `CMakeLists.txt`, `version.txt`, the `## <version>` section of `CHANGELOG.md` (moved from Unreleased), `docs/RELEASE-NOTES.md` (absolute GitHub URLs only), the JSFX `version:` line and help title, `packaging/setup.iss` and `index.xml`, and run `tools/release --sync-links <version>`.
 2. `tools/gate full`. When it is green it writes `gate/attestation.json`: the attested tree, every stage with its checks and failures, the time, the kind of computer and the REAPER version.
-3. `tools/release <version>`. It refuses unless the attestation is green for exactly the committed files, the version is higher than the latest tag and the changelog has its section. Then it commits the attestation, rebases on `origin/main` (running the full gate again if the rebase brought in other changes) and pushes to main.
+3. `tools/release <version>`. It refuses unless the attestation is green for exactly the committed files, the version is higher than the latest tag and the changelog has its section. Then it commits the attestation, rebases on `origin/main` (running the full gate again if the rebase brought in other changes) and pushes to main. With `--dry-run` it stops right before the push.
 
 On GitHub, [`auto-release.yml`](../.github/workflows/auto-release.yml) runs because `version.txt` changed. It checks the attestation again, runs the unit tests and builds Linux, Windows and macOS. Only when all of that passes does it create the tag `v<version>` and publish the GitHub release (marked as a pre-release only when the tag contains `-`). Any failure leaves no tag.
 
-**The attested tree** is the Git tree of the commit with the single file `gate/attestation.json` left out (`tools/attest.py tree`). The attestation can therefore sit in the commit it describes, and any other changed byte makes the trees differ. [`tests/attest_test.py`](../tests/attest_test.py) checks this, and that a red, partial or doctored attestation, a stale version and a missing changelog section are refused.
+After a release, add its files to [`update_from.txt`](../tests/e2e/update_from.txt) (`from`), so the next gate starts from it.
 
-A manual run of `auto-release.yml` defaults to a dry run. Clearing `dry_run` on `main` publishes the release after the checks pass. Finish review before that run or a version push. Stable versions (without `-`) publish without the pre-release flag. Pushing a `v*` tag by hand still runs `release.yml`.
+A manual run of `auto-release.yml` defaults to a dry run. Clearing `dry_run` on `main` publishes the release after the checks pass. Finish review before that run or a version push. Stable versions (without `-`) publish without the pre-release flag. Pushing a `v*` tag by hand still runs `release.yml`, which refuses it without a green attestation.
 
 ## What it cannot see
 
+- The real release page. The update stage uses a copy of it on this computer.
 - Windows and macOS: the sources compile here, but the plug-ins run only on Linux. GitHub builds the installers, and nobody has tested them in a DAW there.
 - Other hosts than REAPER, and real sound cards.
 - Whether it sounds good. That needs ears.

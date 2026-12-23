@@ -1,14 +1,14 @@
 # Why Spectral Temper runs at the project sample rate
 
-**A cut can go deep and still move smoothly.** I got a bigger improvement on music by smoothing the level measurements that drive the cut than by running the audio at two or four times the rate. That’s why there’s no oversampling switch in 1.3.0.
+**A cut can go deep and still move smoothly.** I got a bigger improvement on music by smoothing the level measurements that drive the cut than by running the audio at two or four times the rate. That’s why there’s no oversampling switch (measured in 1.3.0; a bell on its own still sounds the same in 1.6.1).
 
-**Live adds 0 samples.** It uses the sound up to the current sample, skips Lookahead and needs no sample-rate conversion. The detector still takes time to react. In Efficient, Heron uses 3 ms to separate a steady note from its neighbours. Canopy, Swallow and Dynamic Shelf add no delay of their own. [Timing and Lookahead](FILTER-DESIGN.md)
+**Live adds 0 samples.** It uses the sound up to the current sample, skips Lookahead and needs no sample-rate conversion. The detector still takes time to react. In Efficient, Heron uses 3 ms to separate a steady note from its neighbours. Canopy, Swallow and the shelves add no delay of their own. [Timing and Lookahead](FILTER-DESIGN.md)
 
 ## What to listen for
 
 **A note that rings.** Try a narrow Heron point. A brief 18 dB dip on one pitch can leave the words clear. For a whistle that moves, try Swallow. For 18–24 dB of room, check both the main and point Max cut. Listen to the end of each word in Delta. Hearing the whole vowel there is a good reason to narrow the point or raise its threshold.
 
-**A change in balance.** Try a wide Canopy point for a harsh chorus or a Dynamic Shelf when the cymbals and air should move together. Start with 2 dB of Max cut. Even 4–6 dB across a wide range can take the snap out of a snare. On a master, compare the verse and chorus at matched volume.
+**A change in balance.** Try a wide Canopy point for a harsh chorus or a high shelf with Sharp at 0% when the cymbals and air should move together. Start with 2 dB of Max cut. Even 4–6 dB across a wide range can take the snap out of a snare. On a master, compare the verse and chorus at matched volume.
 
 **Deep parallel compression.** Set the wet sound first, then bring the dry signal back with Mix. Canopy can pull a whole mix down much further than Heron at the same Max cut. At 50% Mix, a steady 20 dB wet cut leaves about 5.2 dB of reduction if the signals are in phase. The maths is simple. Half the dry level plus half of 0.1 gives 0.55. A real filter can change phase, so listen to the blend.
 
@@ -23,7 +23,7 @@ A constant cut simply turns a tone down. If the gain follows individual waves, i
 - **Swallow** smooths the detected energy over 2 ms before converting it to gain. Its fast level tracker also adapts to pitch, so the low end has more time to settle.
 - **Heron Live** compares two estimates of the note. It smooths their energy and disagreement before calculating the correction, then smooths the correction too. A short hold keeps the estimate from dropping abruptly around a zero crossing.
 - **Heron Efficient** averages energy over 2 ms and smooths how strongly the two estimates disagree and how much of the note to remove.
-- **Canopy** spreads the work over overlapping bands and moves their gains between updates. **Dynamic Shelf** drives one smooth gain move across a whole range.
+- **Canopy** spreads the work over overlapping bands and moves their gains between updates. A **shelf** has its own few filters and moves them with one smooth level.
 
 ## Reading the measurements
 
@@ -33,22 +33,22 @@ The **1.3.0** tables use the native stereo engine, 64-bit samples, 128-sample bl
 
 ### Gentle balance on a full mix · 1.3.0
 
-One funk/electronic mix at 48 kHz, Live, one point at 4.8 kHz, Sharpness 20%, Q or Slope 0.7, Knee 6 dB, Tilt 0%, attack 12 ms, release 70 ms. Threshold +10 dB, point offset −8 dB, Depth and Mix 100%. The Dynamic high shelf listened to the full range above the corner. The input measured −125.1 dB in the empty band.
+One funk/electronic mix at 48 kHz, Live, one point at 4.8 kHz, Sharpness 20%, Q or Slope 0.7, Knee 6 dB, Tilt 0%, attack 12 ms, release 70 ms. Threshold +10 dB, point offset −8 dB, Depth and Mix 100%. The high shelf moved its whole side together, as a shelf does now with Sharp at 0%, and listened to the full range above the corner. The input measured −125.1 dB in the empty band.
 
 | Point | Max cut | Change above 8 kHz | Whole mix change | Empty band |
 | --- | ---: | ---: | ---: | ---: |
 | Canopy bell | 2 dB | −0.88 dB | −0.02 dB | −125.1 dB |
 | Canopy bell | 4 dB | −1.47 dB | −0.02 dB | −125.0 dB |
 | Canopy bell | 6 dB | −1.86 dB | −0.02 dB | −124.9 dB |
-| Dynamic high shelf | 2 dB | −1.32 dB | −0.04 dB | −124.7 dB |
-| Dynamic high shelf | 4 dB | −2.52 dB | −0.07 dB | −123.5 dB |
-| Dynamic high shelf | 6 dB | −3.54 dB | −0.10 dB | −123.4 dB |
+| High shelf | 2 dB | −1.32 dB | −0.04 dB | −124.7 dB |
+| High shelf | 4 dB | −2.52 dB | −0.07 dB | −123.5 dB |
+| High shelf | 6 dB | −3.54 dB | −0.10 dB | −123.4 dB |
 
 The two level columns use stereo RMS, with a sixth-order high-pass at 8 kHz for the first one. On this mix the shelf moved more of the top end together. The change in overall level was small in both cases.
 
 ### Deep cuts on music · 1.3.0
 
-Three instances in series at 48 kHz. Mix was **100% → 50% → 50%**. I restored the input RMS between stages, up to 24 dB. Five wide points at 100, 400, 1,600, 6,000 and 14,000 Hz, Q 0.3, Sharpness 33%, Depth 100%, Tilt 50%, Max cut 24 dB. The first stage aimed for 20 dB of wet reduction. When that was out of reach, the test used the lowest threshold. The next stages kept those settings. Dynamic Shelf was off.
+Three instances in series at 48 kHz. Mix was **100% → 50% → 50%**. I restored the input RMS between stages, up to 24 dB. Five wide points at 100, 400, 1,600, 6,000 and 14,000 Hz, Q 0.3, Sharpness 33%, Depth 100%, Tilt 50%, Max cut 24 dB. The first stage aimed for 20 dB of wet reduction. When that was out of reach, the test used the lowest threshold. The next stages kept those settings. There were no shelves.
 
 Every pair below reads **vocal / electronic mix**. The first column of figures shows the actual first-stage change in stereo RMS. The other columns measure the empty band after all three stages. Input floors were −123.2 / −124.3 dB.
 

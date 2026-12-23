@@ -116,11 +116,11 @@ int main(int argc, char** argv) {
         EXPECT(r.getWidth() == 720 && r.getHeight() == 440);
     } else ++failures;
 
-    // The size travels with the saved state alongside the SFSC/SFSD curve blocks.
+    // The size travels with the saved state alongside the SFSC/SFSD curve blocks and the view of a new copy.
     ed->setSize(1300, 800);
     juce::MemoryBlock state;
     p->getStateInformation(state);
-    EXPECT(state.getSize() == 4 + 4 * 283 + 36);
+    EXPECT(state.getSize() == 4 + 4 * 347 + 48);
     std::unique_ptr<juce::AudioProcessor> q(createPluginFilter());
     q->setStateInformation(state.getData(), (int)state.getSize());
     std::unique_ptr<juce::AudioProcessorEditor> ed2(q->createEditorIfNeeded());
@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
     EXPECT(ed2->getWidth() == 1300 && ed2->getHeight() == 800);
     ed2->setSize(1120, 680);
     q->getStateInformation(state);
-    EXPECT(state.getSize() == 4 + 4 * 283 + 24);
+    EXPECT(state.getSize() == 4 + 4 * 347 + 36);
     ed2.reset();
     ed.reset();
     std::cout << (failures ? "resize checks FAILED\n" : "resize checks passed: 3 sizes match the JSFX, limits, size in state\n");

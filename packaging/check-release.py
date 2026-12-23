@@ -27,8 +27,10 @@ for name, text in {
 iss_lines = (root / "packaging/setup.iss").read_text(encoding="utf-8").splitlines()
 if "VersionInfoProductName=Spectral Temper" not in iss_lines:
     sys.exit("VersionInfoProductName mismatch in packaging/setup.iss")
-if "VersionInfoProductVersion=" + version not in iss_lines:
-    sys.exit("VersionInfoProductVersion mismatch in packaging/setup.iss")
+# Inno Setup takes only numbers as the product version. A test version is written out in the text one.
+for line in ("VersionInfoProductVersion=" + version.split("-")[0] + ".0", "VersionInfoProductTextVersion=" + version):
+    if line not in iss_lines:
+        sys.exit(line.split("=")[0] + " mismatch in packaging/setup.iss")
 if f'    #guide_title="Help   -   Spectral Temper {version}";' not in (root / effect).read_text(encoding="utf-8").splitlines():
     sys.exit("Version mismatch in the Help card")
 download_base = f"https://github.com/Babinci/spectral-temper/releases/download/{tag}/"

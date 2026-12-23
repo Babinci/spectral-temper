@@ -9,6 +9,7 @@
 #include "EngineApi.h"
 #include "Version.h"
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 
 namespace sfs {
@@ -132,7 +133,9 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         if (why) *why = "bundled engine data unavailable";
         return {};
     }
-    if (!cacheDir.createDirectory()) {
+    // Another copy may be making the same folders right now.
+    for (int i = 0; i < 5 && !cacheDir.isDirectory(); ++i) cacheDir.createDirectory();
+    if (!cacheDir.isDirectory()) {
         if (why) *why = "cannot create bundled engine cache folder";
         return {};
     }
@@ -150,7 +153,14 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         return {};
     }
     tmp.setExecutePermission(true);
-    if (!tmp.moveFileTo(target)) {
+    // One step, so a copy that starts at the same moment always finds a whole file. File::moveFileTo deletes the target first.
+    std::error_code moved;
+#if JUCE_WINDOWS
+    std::filesystem::rename(tmp.getFullPathName().toWideCharPointer(), target.getFullPathName().toWideCharPointer(), moved);
+#else
+    std::filesystem::rename(tmp.getFullPathName().toRawUTF8(), target.getFullPathName().toRawUTF8(), moved);
+#endif
+    if (moved) {
         tmp.deleteFile();
         juce::MemoryBlock existing;
         if (target.existsAsFile() && target.loadFileAsData(existing)

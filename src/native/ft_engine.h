@@ -723,7 +723,7 @@ struct FollowState {
     }
     void update_hop(const double* cut_l, const double* cut_r,
                     const double* pt_on, const double* pt_freq, const double* pt_q,
-                    const double* pt_chan, int hop_len) {
+                    const double* pt_chan, int hop_len, const double* shared) {
         count=0;
         double inv_hop = 1.0 / std::max(1, hop_len);
         for (int p = 0; p < kMaxPoints; ++p) {
@@ -743,8 +743,9 @@ struct FollowState {
             s.chan = ch;
             if (jump) s.reset_state();
 
-            double dbl = interp_cut_db(cut_l, fc);
-            double dbr = interp_cut_db(cut_r, fc);
+            const bool own = ch == 0 && shared;
+            double dbl = interp_cut_db(own ? shared : cut_l, fc);
+            double dbr = own ? dbl : interp_cut_db(cut_r, fc);
             double str = 0.0;
             if (ch == 1) str = db_to_rem(dbl);
             else if (ch == 2) str = db_to_rem(dbr);
@@ -1065,15 +1066,16 @@ struct FilterEngine {
 
     void on_hop(const double* cut_l, const double* cut_r, bool is_ms,
                 const double* pt_on, const double* pt_freq, const double* pt_q,
-                const double* pt_chan, int hop_len, const double* linked_cut = nullptr) {
+                const double* pt_chan, int hop_len, const double* linked_cut = nullptr, bool shelves = false,
+                const double* weights = nullptr) {
         int ft = (xfade_pos > 0) ? target_ft : active_ft;
         if (ft == 4) {
             bank.use_ms = is_ms;
             bank.solve_pair(cut_l,cut_r,hop_len);
         } else if (ft == 6) {
-            focus.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, linked_cut);
+            focus.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, linked_cut, weights);
         } else if (ft == 7) {
-            follow.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len);
+            follow.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, shelves ? linked_cut : nullptr);
         }
     }
 

@@ -2,30 +2,38 @@
 # One per line: name | steps. tools/gate prints a failing life in exactly this form, ready to paste here.
 # Steps: play stop seek:s rate:hz block:n run:ms open close size:w,h state set:parameter,value (from 1)
 #        move:x,y click:x,y,mods,menu double:x,y right:x,y,menu drag:x,y,x,y,mods wheel:x,y,n,mods key:code
-beta.5 old frames pile up after play | open run:300 play run:500
-beta.5 old frames pile up on the second play | open run:300 play run:500 stop run:300 play run:500
-beta.5 text loses its font at another sample rate | open run:300 rate:96000 run:300
-editor opened during playback | play run:400 open run:400 close run:200 open run:300
-project loaded while playing with the editor open | open play run:400 set:24,1 set:25,300 set:26,-12 state run:400
-Mid and Side points through a Resolution change | open set:24,1 set:25,3000 set:26,-24 set:187,3 set:28,1 set:29,7400 set:30,-24 set:188,6 play run:400 set:18,0 run:300 set:18,2 run:300 stop run:200
-Efficient to Live while stopped | set:152,1 play run:400 stop run:300 set:152,0 run:300
-Efficient to Live while playing | set:152,1 play run:400 set:152,0 run:400 stop run:300
-small window | size:760,500 open run:300 play run:500
-double-resolution screen | size:2240,1360 open run:300 play run:500
-beta.7 "Applies at stop" before any audio | set:186,40
-longer Lookahead while playing | open set:186,0 play run:400 set:186,40 run:400 stop run:300
-point Sharpness and steep slope | open set:24,1 set:25,3000 set:26,-18 set:187,1.371 set:28,1 set:29,700 set:30,-12 set:188,7.79 play run:500 set:187,0.18 run:300 stop run:200
-depth zero zone tail parity | open double:508,267,4 wheel:648,73,-1,0
-smallest window multi-select strip | size:720,440 open run:100 drag:80,120,620,320,0 run:100
-default window multi-select strip | open run:100 drag:100,120,980,450,0 run:100
-menu closes open help card | open run:100 click:1098,22,0,0 run:100 move:360,22 run:100 click:188,22,0,0 run:100
-Edge and Dyn on a low shelf | open run:100 click:384,236,0,0 run:100 click:818,65,0,0 run:100 click:470,58,0,0 run:100 click:866,65,0,0 run:100 click:470,58,0,0 run:100 drag:430,73,494,73,0 run:100 click:866,65,0,0 run:100
-Steepness list | open run:100 click:384,236,0,0 run:100 right:350,75,6 run:100
-Dynamic shelf at the smallest window | size:720,440 open run:100 set:35,1 set:36,120 set:37,-6 set:190,1.462 run:100
-clipped point chevron inside plot | size:760,500 open set:29,1046 set:30,11.42 run:100
-headphones drag sweeps freq momentarily | open run:100 click:384,236,0,0 run:100 drag:384,260,485,260,0 run:100
-point max cut strip at smallest window | size:720,440 open run:100 click:248,225,0,0 run:100
-point max cut strip at default window | open run:100 click:384,236,0,0 run:100
-point max cut slider drag right and left | open run:100 click:384,236,0,0 run:100 drag:690,65,750,65,0 run:100 drag:750,65,650,65,0 run:100
-click to type sharpness 51 percent | open run:100 click:671,634,0,0 run:100 key:53 key:49 key:37 key:13 run:100
-click to type strip freq 3k and off | open run:100 click:384,236,0,0 run:100 click:153,65,0,0 run:100 key:51 key:107 key:13 run:100 click:714,65,0,0 run:100 key:51 key:13 run:100 click:714,65,0,0 run:100 key:111 key:102 key:102 key:13 run:100
+#        older (first step: the start values and the view from before 1.6.1)
+beta.5 old frames pile up after play | older open run:300 play run:500
+beta.5 old frames pile up on the second play | older open run:300 play run:500 stop run:300 play run:500
+beta.5 text loses its font at another sample rate | older open run:300 rate:96000 run:300
+editor opened during playback | older play run:400 open run:400 close run:200 open run:300
+project loaded while playing with the editor open | older open play run:400 set:24,1 set:25,300 set:26,-12 state run:400
+Mid and Side points through a Resolution change | older open set:24,1 set:25,3000 set:26,-24 set:187,3 set:28,1 set:29,7400 set:30,-24 set:188,6 play run:400 set:18,0 run:300 set:18,2 run:300 stop run:200
+Efficient to Live while stopped | older set:152,1 play run:400 stop run:300 set:152,0 run:300
+Efficient to Live while playing | older set:152,1 play run:400 set:152,0 run:400 stop run:300
+small window | older size:760,500 open run:300 play run:500
+double-resolution screen | older size:2240,1360 open run:300 play run:500
+beta.7 "Applies at stop" before any audio | older set:186,40
+longer Lookahead while playing | older open set:186,0 play run:400 set:186,40 run:400 stop run:300
+point Sharpness and steep slope | older open set:24,1 set:25,3000 set:26,-18 set:187,1.371 set:28,1 set:29,700 set:30,-12 set:188,7.79 play run:500 set:187,0.18 run:300 stop run:200
+depth zero zone tail parity | older open double:508,267,4 wheel:648,73,-1,0
+smallest window multi-select strip | older size:720,440 open run:100 drag:80,120,620,320,0 run:100
+default window multi-select strip | older open run:100 drag:100,120,980,450,0 run:100
+menu closes open help card | older open run:100 click:1098,22,0,0 run:100 move:360,22 run:100 click:188,22,0,0 run:100
+Edge on a low shelf | older open run:100 click:384,236,0,0 run:100 click:818,65,0,0 run:100 click:470,58,0,0 run:100 click:866,65,0,0 run:100 click:470,58,0,0 run:100 drag:430,73,494,73,0 run:100 click:866,65,0,0 run:100
+Steepness list | older open run:100 click:384,236,0,0 run:100 right:350,75,6 run:100
+Dynamic Shelf from 1.5 at the smallest window | older size:720,440 open run:100 set:35,1 set:36,120 set:37,-6 set:190,1.462 run:100
+two shelves with Sharp and Edge while playing | older open set:24,1 set:25,150 set:26,-28 set:27,0.8 set:187,1.4811 set:2001,100 set:28,1 set:29,5000 set:30,-26 set:188,2.4992 set:2002,50 play run:900 set:25,220 set:187,1.4912 run:400 stop run:200
+clipped point chevron inside plot | older size:760,500 open set:29,1046 set:30,11.42 run:100
+headphones drag sweeps freq momentarily | older open run:100 click:384,236,0,0 run:100 drag:384,260,485,260,0 run:100
+point max cut strip at smallest window | older size:720,440 open run:100 click:248,225,0,0 run:100
+point max cut strip at default window | older open run:100 click:384,236,0,0 run:100
+point max cut slider drag right and left | older open run:100 click:384,236,0,0 run:100 drag:690,65,750,65,0 run:100 drag:750,65,650,65,0 run:100
+click to type sharpness 51 percent | older open run:100 click:671,634,0,0 run:100 key:53 key:49 key:37 key:13 run:100
+click to type strip freq 3k and off | older open run:100 click:384,236,0,0 run:100 click:153,65,0,0 run:100 key:51 key:107 key:13 run:100 click:714,65,0,0 run:100 key:51 key:13 run:100 click:714,65,0,0 run:100 key:111 key:102 key:102 key:13 run:100
+rounding after a wheel turn on Sharp, listed in known.txt | older open run:581 drag:1057,544,110,167,4 set:31,0.93 wheel:424,73,-1,0
+Edge of a new shelf comes back exactly after saving | older set:144,1 set:146,-24 set:217,2.495391 set:2031,85
+Edge of a low shelf on the side channel comes back exactly | older set:64,1 set:66,-30 set:197,7.48717 set:2011,85
+rounding after a new Q with a set Steepness | older set:100,1 run:370 set:102,2.93 set:103,12.43 set:206,2.466641
+rounding after a new Q with a set Steepness, second case | older set:104,1 set:106,4.45 run:176 set:107,10.58 set:207,1.49487
+A threshold below -36 dB set from outside while the window is open | older open set:60,1 run:1820 set:3010,9

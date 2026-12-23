@@ -184,6 +184,11 @@ static int unit() {
     oStable.current = "1.0.0";
     oStable.settings = tmp.getChildFile("settings/stable-updates.json");
     EXPECT(Updater(oStable).channel() == Channel::stable);
+    // Beta releases chosen before 1.6.1 (channelSchema 2) goes back to Stable releases. A choice made since then stays.
+    oStable.settings.replaceWithText("{\"channel\":\"beta\",\"channelSchema\":2}");
+    EXPECT(Updater(oStable).channel() == Channel::stable);
+    Updater(oStable).setChannel(Channel::beta);
+    EXPECT(Updater(oStable).channel() == Channel::beta);
     tmp.deleteRecursively();
 
     // Feedback form formatting & prefilled GitHub issue URL (zero secrets, URL-limit safe, no network).
@@ -259,7 +264,7 @@ static int run(const juce::StringArray& a) {
     const auto started = juce::Time::getMillisecondCounter();
     u.runCheck();
     auto s = u.snapshot();
-    std::cout << "check: " << s.text << " (" << juce::Time::getMillisecondCounter() - started << " ms)\n";
+    std::cout << "check: " << s.text << " (" << juce::Time::getMillisecondCounter() - started << " ms)\n" << s.hint << (s.hint.isEmpty() ? "" : "\n");
     if (s.state != Updater::State::available) return 0;
     u.runInstall();
     s = u.snapshot();

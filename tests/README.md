@@ -16,4 +16,14 @@ The Linux Actions job runs these tests before packaging. The programs synthesize
 
 CTest covers audio processing, editor gestures and redraw, saved settings, the update path, engine switching, the public interface and release checks. The integration suite compares a running instance with a fresh one and checks the rendered audio, Mid and Side routing, clicks, switching and plug-in delay.
 
-A saved JSFX project stores Filter type in slot 251. Native plug-ins expose 32 additional Max cut values before Filter type in slot 283. The upgrade test maps that control, restores while stopped, then compares delay and audio during playback. See [Testing](../docs/TESTING.md) for the full gate.
+Slots 1 to 250 hold the same controls in every format. The rest differs:
+
+| Format | Slots | Control |
+| --- | --- | --- |
+| JSFX | 251 | Filter type |
+| VST3 and CLAP | 251 to 282 | Max cut of each point |
+| VST3 and CLAP | 283 | Filter type |
+| VST3 and CLAP | 284 to 315 | Edge of each point |
+| VST3 and CLAP | 316 to 347 | Threshold below -36 dB of each point |
+
+The JSFX keeps Max cut, Edge and Threshold below -36 dB of the points in its saved state, because REAPER allows 256 sliders. The chosen view, Carved spectrum or Cut curtain, is saved with the project in every format and is not a parameter. The upgrade test maps that control, restores while stopped, then compares delay and audio during playback. See [Testing](../docs/TESTING.md) for the full gate.

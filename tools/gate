@@ -14,6 +14,9 @@
   tools/gate hook             install the git pre-push hook: a push to main needs a green full run
 Options: --only a,b  run these stages    --skip a,b  leave these out (the result is then PARTIAL, never green)
 
+--mode fast|normal|gentle runs it through pc-share, which shares this computer between heavy jobs and suggests the
+worker count (PC_SHARE_WORKERS). Without it, and without that variable, three threads stay free.
+
 Machine settings live in ~/.config/sfs-gate.env as NAME=value lines: SFS_REAPER, SFS_XVFB, SFS_SYSROOT.
 """
 
@@ -28,8 +31,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,8 +41,16 @@ sys.path.insert(0, str(ROOT / "tools"))
 import attest   # noqa: E402  the attested tree and gate/attestation.json
 E2E = ROOT / "tests/e2e"
 EFFECT = "Effects/Spectral Flex Shaper.jsfx"
-WORKERS = max(2, (os.cpu_count() or 4) * 3 // 4)
+CPUS = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 4)
+WORKERS = max(2, int(os.environ.get("PC_SHARE_WORKERS") or CPUS - 3))
+REAPERS = min(4, max(1, WORKERS // 3))   # private REAPERs open at the same time
+TIMING_CTESTS = ("engine_swap", "engine_swap_host", "update_e2e")
 LINE = re.compile(r"^(PASS|FAIL|KNOWN|INFO) (.*)$")
+
+
+def chunks(first, count, size):
+    """Split [first, first + count) into contiguous ranges with no gaps or dropped seeds."""
+    return [(start, min(size, first + count - start)) for start in range(first, first + count, size)]
 
 
 def settings():
@@ -62,6 +74,8 @@ class Gate:
         self.out = self.lab / "failures"
         self.rows, self.failed = [], []
         self.stage_lines = []
+        self.log_lock = threading.Lock()
+        self.started = time.monotonic()
 
     # ---------------------------------------------------------------- running things
     def say(self, text):
@@ -85,17 +99,12 @@ class Gate:
             p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace", timeout=timeout, env=env or self.env, cwd=cwd or ROOT)
         except subprocess.TimeoutExpired:
             return f"FAIL {name} | gave no answer in {timeout} s: {shlex.join(map(str, cmd[1:]))[:300]}\n"
-        with open(self.lab / "gate.log", "a") as log:
-            log.write(f"$ {shlex.join(map(str, cmd))}\n{p.stdout}{p.stderr}\n")
+        with self.log_lock:
+            with open(self.lab / "gate.log", "a") as log:
+                log.write(f"$ {shlex.join(map(str, cmd))}\n{p.stdout}{p.stderr}\n")
         if p.returncode and "FAIL " not in p.stdout:
             return p.stdout + f"FAIL {name} | exit {p.returncode}: {' '.join(p.stderr.split())[-400:]}\n"
         return p.stdout
-
-    def spread(self, jobs):
-        """Run many programs at low priority, one per core."""
-        with ThreadPoolExecutor(WORKERS) as pool:
-            for text in pool.map(lambda cmd: self.run("nice", "-n", "10", *cmd), jobs):
-                self.take(text)
 
     def tool(self, name):
         return next(p for p in (self.build / "tests").rglob(f"sfs_{name}") if p.is_file())
@@ -137,87 +146,112 @@ class Gate:
     def do_portability(self):
         self.take(self.run(sys.executable, self.source / "tests/e2e/portability.py", (self.deps or self.build / "_deps"), self.source / "src"))
 
-    def do_ctest(self):
-        quick = ["-E", "update_e2e|embedded_audio"] if self.tier == "quick" else []
-        text = self.run("ctest", "--test-dir", self.build, "-j", "4", "--output-on-failure", *quick)
+    def parse_ctest(self, text):
         names = re.findall(r"Test +#\d+: (\S+) \.+[ *]*(\w+)", text)
-        self.take("".join(f"{'PASS' if state == 'Passed' else 'FAIL'} CTest {name} | {state}\n" for name, state in names))
+        return "".join(f"{'PASS' if state == 'Passed' else 'FAIL'} CTest {name} | {state}\n" for name, state in names)
 
-    def lives(self, tool, count, *args):
+    def ctest_lines(self, *extra):
+        return self.parse_ctest(self.run("ctest", "--test-dir", self.build, "--output-on-failure", *extra))
+
+    def do_ctest(self, timing_only=False, parallel_jobs=4):
+        exclude = "|".join(TIMING_CTESTS)
+        if timing_only:
+            tests = [t for t in TIMING_CTESTS if not (self.tier == "quick" and t == "update_e2e")]
+            self.take(self.ctest_lines("-j", "1", "-R", f"^({'|'.join(tests)})$"))
+            return
+        skip = f"^({exclude}{'|embedded_audio' if self.tier == 'quick' else ''})$"
+        self.take(self.ctest_lines("-j", str(parallel_jobs), "-E", skip))
+
+    def life_jobs(self, tool, count, size, *args):
         """Random lives, the same seeds every time in quick and full, fresh ones at night."""
-        each = max(1, count // WORKERS)
         first = random.randrange(10**8) * 10 if self.tier == "nightly" else 1
-        self.spread([(tool, *args, first + i * each, each) for i in range(WORKERS)])
+        return [(tool, *args, start, n) for start, n in chunks(first, count, size)]
 
-    def do_twin(self):
+    def twin_jobs(self):
         tool, scripts = self.tool("twin"), (self.lab / "working.jsfx", self.lab / "working.native.jsfx", self.out)
-        self.take(self.run(tool, "replay", *scripts, E2E / "regressions.txt"))
+        reg = E2E / "regressions.txt"
+        reg_lines = [l for l in reg.read_text().splitlines() if l and l[0] != "#" and "|" in l]
+        n_rep = min(WORKERS, max(1, len(reg_lines)), 16)
+        jobs = [(6, "replay", (tool, "replay", *scripts, reg, f"{i}/{n_rep}"), self.env) for i in range(n_rep)]
         if self.tier != "prove":
-            self.lives(tool, {"quick": 90, "full": 900, "nightly": 12000}[self.tier], "fuzz", *scripts)
+            count, size = {"quick": (90, 6), "full": (900, 10), "nightly": (12000, 20)}[self.tier]
+            jobs += [(50, "fuzz", cmd, self.env) for cmd in self.life_jobs(tool, count, size, "fuzz", *scripts)]
+        return jobs
+
+    def finish_twin(self):
         if self.tier == "full":
             seen = {d.split(" | ")[0] for k, d in self.stage_lines if k == "KNOWN"}
             for flaw in (x.strip() for x in (E2E / "known.txt").read_text().splitlines()):
                 if flaw and flaw[0] != "#" and flaw not in seen:
                     self.take(f"FAIL fixed flaw still listed | remove this line from known.txt: {flaw}\n")
 
-    def do_shell(self):
+    def shell_jobs(self):
         home = self.lab / "home"
         home.mkdir(exist_ok=True)
-        tool, saved = self.tool("shell"), self.env
-        self.env = {k: v for k, v in saved.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"HOME": str(home)}
-        try:
-            self.take(self.run(tool, "names"))
-            self.lives(tool, {"quick": 45, "full": 300, "nightly": 3000, "prove": 15}[self.tier], "lives")
-        finally:
-            self.env = saved
+        tool = self.tool("shell")
+        senv = {k: v for k, v in self.env.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"HOME": str(home)}
+        count, size = {"quick": (45, 5), "full": (300, 10), "nightly": (3000, 20), "prove": (15, 5)}[self.tier]
+        jobs = [(1, "names", (tool, "names"), senv), (2, "edits", (tool, "edits"), senv)]
+        jobs += [(14, "lives", cmd, senv) for cmd in self.life_jobs(tool, count, size, "lives")]
+        return jobs
 
-    def do_sound(self):
+    def sound_setup(self):
         tool, js, native = self.tool("sweep"), self.lab / "working.jsfx", self.lab / "working.native.jsfx"
         rules = [tuple(x.strip() for x in line.split("|")) for line in (E2E / "baseline.txt").read_text().splitlines() if line and line[0] != "#"]
         reference = next(v for k, v, *_ in rules if k == "reference")
         oldest = next(v for k, v, *_ in rules if k == "oldest project")
         tags = self.tags(oldest)
+        early = ""
         # A missing baseline used to give a green upgrade sweep with 0 cases.
         if (not self.sweeps or "upgrade" in self.sweeps) and oldest not in tags:
-            self.take(f"FAIL upgrade | missing oldest project tag {oldest} in this clone\n")
+            early += f"FAIL upgrade | missing oldest project tag {oldest} in this clone\n"
         for tag in {reference, *tags}:
             old = self.lab / f"{tag}.src"
             p = subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:{EFFECT}"], capture_output=True)
             if p.returncode:
-                self.take(f"FAIL reference {tag} | not in this clone; run git fetch --tags\n")
-                return
+                return rules, early + f"FAIL reference {tag} | not in this clone; run git fetch --tags\n", []
             old.write_bytes(p.stdout)
             subprocess.run([sys.executable, E2E / "scripts.py", old, self.lab, tag], check=True)
-        # Quick looks at every 12th case, full at all of them.
-        parts = WORKERS * (12 if self.tier == "quick" else 1)
-        shard = [f"{i}/{parts}" for i in range(WORKERS)]
-        wide = [f"{i}/{WORKERS * (3 if self.tier == 'quick' else 1)}" for i in range(WORKERS)]
-        sweeps = {"identity": [("identity", self.lab / f"{reference}.jsfx", js, s) for s in shard],
-                  "null": [("null", js, native, s) for s in shard],
-                  "steepness": [("steepness", js, native, s) for s in shard],
-                  "edge": [("edge", js, native, s) for s in shard],
-                  "isolation": [("isolation", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in wide],
-                  "other": [("other", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in shard],
-                  "clicks": [("clicks", native, s) for s in wide],
-                  "switch": [("switch", js, native, s) for s in shard],
-                  "upgrade": [("upgrade", self.lab / f"{tag}.jsfx", f) for tag in tags for f in (js, native)]}
-        for name, jobs in sweeps.items():
+        # Quick looks at every 12th case (every 3rd for wide sweeps); full splits all cases across finer shards.
+        if self.tier == "quick":
+            shard = [f"{i}/{WORKERS * 12}" for i in range(WORKERS)]
+            wide = [f"{i}/{WORKERS * 3}" for i in range(WORKERS)]
+            heavy = shard
+            other_js = shard
+            other_nat = shard
+            switch_sh = shard
+        else:
+            def split(n):
+                return [f"{i}/{n}" for i in range(n)]
+            shard = split(WORKERS)
+            wide = shard
+            heavy = split(max(WORKERS * 2, 34))
+            other_js = split(max(WORKERS * 2, 48))
+            other_nat = shard
+            switch_sh = [f"g{i}/6" for i in range(6)]
+        sweeps = {
+            "other": ([(30, ("other", "js"), (tool, "other", js, s), self.env) for s in other_js] if self.tier != "quick" else [])
+                     + [(18, ("other", "native"), (tool, "other", native, s), self.env) for s in other_nat],
+            "identity": [(30, ("identity", s), (tool, "identity", self.lab / f"{reference}.jsfx", js, s), self.env) for s in heavy],
+            "shelf": [(25, ("shelf", s), (tool, "shelf", js, native, s), self.env) for s in heavy],
+            "null": [(22, ("null", s), (tool, "null", js, native, s), self.env) for s in heavy],
+            "switch": [(45 if s in ("g4/6", "g5/6") else 35 if s in ("g2/6", "g3/6") else 30, ("switch", s), (tool, "switch", js, native, s), self.env) for s in switch_sh],
+            "several": [(14, ("several", s), (tool, "several", js, native, s), self.env) for s in shard],
+            "upgrade": [(9, ("upgrade", self.lab / f"{tag}.jsfx", f), (tool, "upgrade", self.lab / f"{tag}.jsfx", f), self.env) for tag in tags for f in (js, native)],
+            "isolation": ([(5, ("isolation", "js", s), (tool, "isolation", js, s), self.env) for s in wide] if self.tier != "quick" else [])
+                         + [(3, ("isolation", "native", s), (tool, "isolation", native, s), self.env) for s in wide],
+            "edge": [(4, ("edge", s), (tool, "edge", js, native, s), self.env) for s in shard],
+            "clicks": [(3, ("clicks", s), (tool, "clicks", native, s), self.env) for s in wide],
+            "steepness": [(2, ("steepness", s), (tool, "steepness", js, native, s), self.env) for s in shard],
+            "bells": [(2, ("bells", s), (tool, "bells", js, native, s), self.env) for s in wide],
+        }
+        jobs = []
+        for name, items in sweeps.items():
             if self.sweeps and name not in self.sweeps:
                 continue
-            before = len(self.stage_lines)
-            with ThreadPoolExecutor(WORKERS) as pool:
-                results = list(pool.map(lambda j: self.run("nice", "-n", "10", tool, *j), jobs))
-            if name == "upgrade":
-                for (_, source, dest), result in zip(jobs, results):
-                    projects = re.findall(r"^(?:PASS|FAIL) project (\d+) from ", result, re.M)
-                    if projects != ["1", "2", "3", "4", "5", "6"]:
-                        self.take(f"FAIL upgrade {source.name} to {dest.name} | expected six project results, got {projects}\n")
-            text = "".join(results)
-            if name == "identity":
-                text = self.allow(text, rules)
-            self.take(text)
-            new = self.stage_lines[before:]
-            self.say(f"  {name}: {sum(k == 'PASS' for k, _ in new)} of {sum(k in ('PASS', 'FAIL') for k, _ in new)} cases")
+            for w, tag, cmd, env in items:
+                jobs.append((w, (name, tag), cmd, env))
+        return rules, early, jobs
 
     def allow(self, text, rules):
         """Intended sound changes since the reference, each with the largest difference it may make."""
@@ -248,39 +282,252 @@ class Gate:
         if missing:
             self.take(f"FAIL real REAPER | not found: {', '.join(missing)}. See docs/TESTING.md\n")
             return
+        reaper_jobs = 1 if len(self.parts) == 1 else REAPERS
         made, work = self.build / "Shaper_artefacts/Release", self.lab / "reaper"
         text = self.run(sys.executable, self.source / "tests/e2e/reaper/real_host.py", "--work", work, "--reaper", reaper, "--xvfb", xvfb,
-                        "--vst3", made / "VST3/Spectral Temper.vst3", "--clap", made / "CLAP/Spectral Temper.clap", self.source / EFFECT, *self.parts, timeout=900)
+                        "--vst3", made / "VST3/Spectral Temper.vst3", "--clap", made / "CLAP/Spectral Temper.clap",
+                        "--jobs", reaper_jobs, self.source / EFFECT, *self.parts, timeout=900)
         if (work / "pictures").is_dir():
             for p in (work / "pictures").iterdir():
                 shutil.move(p, self.out / p.name)
         shutil.rmtree(work, ignore_errors=True)   # renders are large
         self.take(text)
 
+    def package(self):
+        """The Linux release files, made the way release.yml makes them, from what was just built."""
+        version = (self.source / "version.txt").read_text().strip()
+        place = self.lab / "package"
+        shutil.rmtree(place, ignore_errors=True)
+        (place / "build").mkdir(parents=True)
+        for f in self.source.iterdir():
+            if f.name not in ("build", "stage", "dist", ".git") and not f.name.startswith("build-"):
+                (place / f.name).symlink_to(f)
+        (place / "build/_deps").symlink_to(self.build / "_deps")
+        # A build folder used for more than one version still holds the older engine files.
+        engine = f"engine-{version}.so"
+        stale = lambda _, names: [n for n in names if n.startswith("engine-") and n != engine]
+        shutil.copytree(self.build / "Shaper_artefacts/Release", place / "build/Shaper_artefacts/Release", ignore=stale)
+        shutil.copytree(self.build / "engine-out", place / "build/engine-out", ignore=stale)
+        p = subprocess.run([sys.executable, "packaging/stage.py", *([str(self.deps)] if self.deps else [])], cwd=place, capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError("packaging failed: " + p.stderr[-400:])
+        dist = place / "dist"
+        subprocess.run(["tar", "-C", str(place / "stage"), "--owner=0", "--group=0", "-czf", str(dist / "Spectral-Temper-Linux-x86_64.tar.gz"), "."], check=True)
+        shutil.copy(self.source / EFFECT, dist / "Spectral-Temper.jsfx")
+        sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(dist.iterdir()))
+        (dist / "SHA256SUMS").write_text(sums)
+        return version, dist
+
+    def do_update(self):
+        """The Update button in the versions people have, in a real REAPER, against a copy of the release page."""
+        reaper, xvfb = self.env.get("SFS_REAPER") or shutil.which("reaper"), self.env.get("SFS_XVFB") or shutil.which("Xvfb")
+        if not reaper or not xvfb:
+            self.take("FAIL Update button | REAPER or Xvfb not found. See docs/TESTING.md\n")
+            return
+        releases = Path(self.env.get("SFS_RELEASES") or Path.home() / ".cache/sfs-gate/releases")
+        rules = [[x.strip() for x in line.split("|")] for line in (E2E / "update_from.txt").read_text().splitlines() if line and line[0] != "#"]
+        for old, want in (r[1:3] for r in rules if r[0] in ("from", "test")):
+            sums = releases / old / "SHA256SUMS"
+            if not sums.exists() or hashlib.sha256(sums.read_bytes()).hexdigest() != want:
+                self.take(f"FAIL Update button | the release files of {old} are not in {releases / old} (set SFS_RELEASES, see docs/TESTING.md)\n")
+                return
+        version, dist = self.package()
+        pictures = self.lab / "update-pictures"
+        shutil.rmtree(pictures, ignore_errors=True)
+        text = self.run(sys.executable, self.source / "tests/e2e/reaper/update_button.py", "--work", self.lab / "update", "--reaper", reaper, "--xvfb", xvfb,
+                        "--releases", releases, "--to", dist, "--to-version", version, "--pictures", pictures, "--jobs", REAPERS, *(x for c in self.parts for x in ("--case", c)), timeout=1500)
+        shutil.rmtree(self.lab / "update", ignore_errors=True)
+        if "PASS every case was run" not in text:
+            text += "FAIL Update button | the test stopped before its end\n"
+        known = {r[1]: r[2] for r in rules if r[0] == "known"}
+        for line in text.splitlines():
+            why = line.startswith("FAIL ") and next((w for k, w in known.items() if fnmatch.fnmatchcase(line[5:].split(" | ")[0], k)), None)
+            self.take(f"KNOWN {line[5:]} ({why})\n" if why else line + "\n")
+
     # ---------------------------------------------------------------- the verdict
     STAGES = {"build": "It compiles", "release": "Versions and public text", "portability": "Windows and macOS compile", "ctest": "Unit tests and the updater",
-              "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP"}
+              "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP", "update": "Update button, from older versions"}
+
+    def record_stage(self, stage, elapsed):
+        checks = [(k, d) for k, d in self.stage_lines if k in ("PASS", "FAIL")]
+        if not checks:
+            self.take(f"FAIL {stage} | ran no checks\n")
+            checks = self.stage_lines[-1:]
+        bad = [d for k, d in checks if k == "FAIL"]
+        self.rows.append((stage, len(checks), len(bad), len({d.split(' | ')[0] for k, d in self.stage_lines if k == 'KNOWN'}), elapsed))
+        self.failed += [(stage, d) for d in bad]
+
+    def run_stage(self, stage, fn):
+        self.stage_lines, t = [], time.monotonic()
+        self.say(f"{stage}: {self.STAGES[stage]}")
+        try:
+            fn()
+        except (RuntimeError, OSError, subprocess.CalledProcessError, StopIteration) as e:
+            self.take(f"FAIL {stage} | {' '.join(str(e).split())}\n")
+        self.record_stage(stage, time.monotonic() - t)
 
     def go(self, stages, source=ROOT, needed=None, sweeps=(), parts=()):
         self.source, self.sweeps, self.parts = Path(source), sweeps, parts
-        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * ("reaper" in stages) or ["PFFFT"]
+        self.started = time.monotonic()
+        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
         self.env["SFS_KNOWN"] = str(E2E / "known.txt")
-        for stage in ["build", *(s for s in self.STAGES if s in stages and s != "build")]:
-            self.stage_lines, t = [], time.monotonic()
-            self.say(f"{stage}: {self.STAGES[stage]}")
+        # Phase 1: build alone; abort immediately if it fails.
+        self.run_stage("build", self.do_build)
+        if self.failed:
+            return False
+
+        stage_lines = {}
+        stage_spans = {}
+        stage_errors = {}
+
+        # Phase 1b: quick metadata and cross-compile checks (concurrently, before the full worker pool).
+        pre = [s for s in ("release", "portability") if s in stages]
+        if pre:
+            for s in pre:
+                self.say(f"{s}: {self.STAGES[s]}")
+            def run_pre(s):
+                t0 = time.monotonic()
+                try:
+                    if s == "release":
+                        text = self.run("nice", "-n", "10", sys.executable, "-c", f"import runpy, sys; sys.argv = ['check-release.py']; runpy.run_path({str(self.source / 'packaging/check-release.py')!r}); print('PASS release files | versions and public text OK')")
+                    else:
+                        text = self.run("nice", "-n", "10", sys.executable, self.source / "tests/e2e/portability.py", (self.deps or self.build / "_deps"), self.source / "src")
+                    return s, text, time.monotonic() - t0, None
+                except (RuntimeError, OSError, subprocess.CalledProcessError, StopIteration) as e:
+                    return s, "", time.monotonic() - t0, f"FAIL {s} | {' '.join(str(e).split())}\n"
+            with ThreadPoolExecutor(len(pre)) as pool:
+                for s, text, dt, err in pool.map(run_pre, pre):
+                    stage_lines[s] = err or text
+                    stage_spans[s] = dt
+
+        # Phase 2: one shared worker pool (longest first, nice 10) for twin, shell, sound, and non-timing CTests.
+        cpu_stages = [s for s in ("twin", "shell", "sound") if s in stages]
+        ctest_on = "ctest" in stages
+        pool_jobs = []
+        sound_rules, sound_early = [], ""
+        for s in cpu_stages:
+            self.say(f"{s}: {self.STAGES[s]}")
             try:
-                getattr(self, "do_" + stage)()
+                if s == "twin":
+                    for w, tag, cmd, env in self.twin_jobs():
+                        pool_jobs.append((w, s, tag, cmd, env))
+                elif s == "shell":
+                    for w, tag, cmd, env in self.shell_jobs():
+                        pool_jobs.append((w, s, tag, cmd, env))
+                elif s == "sound":
+                    sound_rules, sound_early, sjobs = self.sound_setup()
+                    for w, tag, cmd, env in sjobs:
+                        pool_jobs.append((w, s, tag, cmd, env))
             except (RuntimeError, OSError, subprocess.CalledProcessError, StopIteration) as e:
-                self.take(f"FAIL {stage} | {' '.join(str(e).split())}\n")
-            checks = [(k, d) for k, d in self.stage_lines if k in ("PASS", "FAIL")]
-            if not checks:
-                self.take(f"FAIL {stage} | ran no checks\n")
-                checks = self.stage_lines[-1:]
-            bad = [d for k, d in checks if k == "FAIL"]
-            self.rows.append((stage, len(checks), len(bad), len({d.split(' | ')[0] for k, d in self.stage_lines if k == 'KNOWN'}), time.monotonic() - t))
-            self.failed += [(stage, d) for d in bad]
-            if stage == "build" and bad:
-                break
+                stage_errors[s] = f"FAIL {s} | {' '.join(str(e).split())}\n"
+
+        ctest_non_timing = ""
+        ctest_non_timing_dt = 0.0
+        if ctest_on:
+            exclude = "|".join(TIMING_CTESTS)
+            skip = f"^({exclude}{'|embedded_audio' if self.tier == 'quick' else ''})$"
+            if cpu_stages:
+                pool_jobs.append((108, "ctest", "nontiming", ("ctest", "--test-dir", self.build, "-j", "1", "--output-on-failure", "-E", skip), self.env))
+            else:
+                t0 = time.monotonic()
+                ctest_non_timing = self.ctest_lines("-j", "4", "-E", skip)
+                ctest_non_timing_dt = time.monotonic() - t0
+
+        results = {s: [] for s in (*cpu_stages, "ctest")}
+        t_first, t_last = {}, {}
+        if pool_jobs:
+            pool_jobs.sort(key=lambda j: j[0], reverse=True)
+            def exec_job(job):
+                _, s, tag, cmd, env = job
+                t0 = time.monotonic()
+                text = self.run("nice", "-n", "10", *cmd, env=env)
+                t1 = time.monotonic()
+                return s, tag, text, t0, t1
+            with ThreadPoolExecutor(WORKERS) as pool:
+                futs = [pool.submit(exec_job, j) for j in pool_jobs]
+                for fut in as_completed(futs):
+                    s, tag, text, t0, t1 = fut.result()
+                    results[s].append((tag, text))
+                    t_first[s] = min(t_first.get(s, t0), t0)
+                    t_last[s] = max(t_last.get(s, t1), t1)
+
+        # Record completed Phase 1b and Phase 2 stages in Gate.STAGES order.
+        for s in pre:
+            self.stage_lines = []
+            self.take(stage_lines[s])
+            self.record_stage(s, stage_spans[s])
+
+        if ctest_on and results["ctest"]:
+            ctest_non_timing = "".join(self.parse_ctest(text) for _, text in results["ctest"])
+            ctest_non_timing_dt = t_last["ctest"] - t_first["ctest"]
+
+        if "twin" in stages:
+            self.stage_lines = []
+            if "twin" in stage_errors:
+                self.take(stage_errors["twin"])
+            else:
+                for _, text in results["twin"]:
+                    self.take(text)
+                self.finish_twin()
+            self.record_stage("twin", t_last["twin"] - t_first["twin"] if "twin" in t_first else 0.0)
+
+        if "shell" in stages:
+            self.stage_lines = []
+            if "shell" in stage_errors:
+                self.take(stage_errors["shell"])
+            else:
+                for _, text in results["shell"]:
+                    self.take(text)
+            self.record_stage("shell", t_last["shell"] - t_first["shell"] if "shell" in t_first else 0.0)
+
+        if "sound" in stages:
+            self.stage_lines = []
+            if "sound" in stage_errors:
+                self.take(stage_errors["sound"])
+            else:
+                if sound_early:
+                    self.take(sound_early)
+                by_sweep = {}
+                for (name, tag), text in results["sound"]:
+                    by_sweep.setdefault(name, []).append((tag, text))
+                for name in ("identity", "null", "steepness", "edge", "shelf", "several", "bells", "isolation", "other", "clicks", "switch", "upgrade"):
+                    if name not in by_sweep:
+                        continue
+                    before = len(self.stage_lines)
+                    items = by_sweep[name]
+                    if name == "upgrade":
+                        for (_, source, dest), text in items:
+                            projects = re.findall(r"^(?:PASS|FAIL) project (\d+) from ", text, re.M)
+                            if projects != ["1", "2", "3", "4", "5", "6"]:
+                                self.take(f"FAIL upgrade {source.name} to {dest.name} | expected six project results, got {projects}\n")
+                    text = "".join(t for _, t in items)
+                    if name == "identity":
+                        text = self.allow(text, sound_rules)
+                    self.take(text)
+                    new = self.stage_lines[before:]
+                    self.say(f"  {name}: {sum(k == 'PASS' for k, _ in new)} of {sum(k in ('PASS', 'FAIL') for k, _ in new)} cases")
+            self.record_stage("sound", t_last["sound"] - t_first["sound"] if "sound" in t_first else 0.0)
+
+        # Phase 3: real REAPER stages (after the CPU-heavy pool so UI/mouse/undo timings are unstarved).
+        for s in ("reaper", "update"):
+            if s in stages:
+                self.run_stage(s, getattr(self, "do_" + s))
+
+        # Phase 4: wall-clock timing/latency CTest checks run strictly alone, after all parallel work.
+        if ctest_on:
+            self.stage_lines = []
+            self.say(f"ctest: {self.STAGES['ctest']}")
+            self.take(ctest_non_timing)
+            t0 = time.monotonic()
+            try:
+                self.do_ctest(timing_only=True)
+            except (RuntimeError, OSError, subprocess.CalledProcessError, StopIteration) as e:
+                self.take(f"FAIL ctest | {' '.join(str(e).split())}\n")
+            self.record_stage("ctest", ctest_non_timing_dt + (time.monotonic() - t0))
+
+        # Keep verdict rows in Gate.STAGES order.
+        order = {s: i for i, s in enumerate(self.STAGES)}
+        self.rows.sort(key=lambda r: order[r[0]])
         return not self.failed
 
     def table(self, partial):
@@ -293,7 +540,7 @@ class Gate:
         if len(self.failed) > 12:
             print(f"  and {len(self.failed) - 12} more in {self.lab / 'gate.log'}")
         verdict = "RED" if self.failed else "PARTIAL: some stages were left out" if partial else "GREEN"
-        print(f"\n{self.tier} gate: {verdict}   ({sum(r[4] for r in self.rows) / 60:.1f} min, log {self.lab / 'gate.log'})", flush=True)
+        print(f"\n{self.tier} gate: {verdict}   ({(time.monotonic() - self.started) / 60:.1f} min, log {self.lab / 'gate.log'})", flush=True)
 
 
 def pictures(folder):
@@ -317,8 +564,8 @@ def copy_tree(commit, target):
         for f in (os.fsdecode(f) for f in files if f):
             if (ROOT / f).is_file():
                 (target / f).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / f, target / f)
-    shutil.copytree(E2E, target / "tests/e2e", dirs_exist_ok=True)
+                shutil.copy(ROOT / f, target / f)
+    shutil.copytree(E2E, target / "tests/e2e", dirs_exist_ok=True, copy_function=shutil.copy)
     cmake = target / "tests/CMakeLists.txt"
     if "add_subdirectory(e2e)" not in cmake.read_text():
         with open(cmake, "a") as f:
@@ -330,10 +577,11 @@ def prove(build, env, only):
     sys.path.insert(0, str(E2E))
     from seeded import BUGS
     place, rows = build / "prove", []
+    copy_tree(None, place / "src")
     for bug in BUGS:
         if only and bug["name"] not in only:
             continue
-        copy_tree(None, place / "src")
+        clean = {}
         for file, old, new in bug["edits"]:
             path = place / "src" / file
             text = path.read_text()
@@ -341,6 +589,7 @@ def prove(build, env, only):
                 print(f"FAIL {bug['name']} | the code moved on: update its entry in tests/e2e/seeded.py ({text.count(old)} matches in {file})")
                 rows.append((bug["name"], bug["stage"], False, "seed no longer fits", 0))
                 break
+            clean.setdefault(path, text)
             path.write_text(text.replace(old, new))
         else:
             t = time.monotonic()
@@ -349,6 +598,9 @@ def prove(build, env, only):
             hits = [d for s, d in g.failed if s == bug["stage"] and re.search(bug["expect"], d)]
             rows.append((bug["name"], bug["stage"], bool(hits), (hits or [d for _, d in g.failed] or ["nothing noticed"])[0], time.monotonic() - t))
             print(f"{'PASS' if hits else 'FAIL'} {bug['name']} | {rows[-1][3][:300]}", flush=True)
+        # Written again, not copied with its old date: otherwise the build keeps what it made from this bug.
+        for path, text in clean.items():
+            path.write_text(text)
     shutil.rmtree(place / "src", ignore_errors=True)
     print(f"\n{'Seeded bug':<52} {'Stage':<12} {'Caught':<7} {'Time':>5}")
     for name, stage, ok, _, t in rows:
@@ -371,10 +623,10 @@ def clean():
 
 
 HOOK = """#!/bin/sh
-# Installed by tools/gate hook. A push to main needs a green "tools/gate full" for exactly the pushed files.
+# Installed by tools/gate hook. A push to main or of a version tag needs a green "tools/gate full" for exactly the pushed files.
 root=$(git rev-parse --show-toplevel)
 while read -r _ sha remote _; do
-  [ "$remote" = refs/heads/main ] || continue
+  case "$remote" in refs/heads/main|refs/tags/v*) ;; *) continue;; esac
   [ "$sha" = 0000000000000000000000000000000000000000 ] && continue
   "$root/tools/gate" check "$sha" || exit 1
 done
@@ -409,9 +661,14 @@ def main():
     a.add_argument("--only", default="")
     a.add_argument("--skip", default="")
     a.add_argument("--build", type=Path, default=ROOT / "build-gate")
+    a.add_argument("--mode", choices=["fast", "normal", "gentle"], help="share this computer through pc-share")
     o = a.parse_args()
     if o.command == "hook":
         return hook()
+    if o.mode and not os.environ.get("PC_SHARE_JOB"):
+        if not shutil.which("pc-share"):
+            sys.exit("tools/gate: --mode needs pc-share on the PATH")
+        os.execvp("pc-share", ["pc-share", "run", "--kind", "temper-test", "--mode", o.mode, "--", sys.executable, *sys.argv])
     build, env = o.build.resolve(), settings()
     build.mkdir(parents=True, exist_ok=True)
     green = build / "green"
@@ -449,7 +706,7 @@ def perform(o, build, env, only, skip, green):
         ok = g.go(stages, place / "src")
         g.table(False)
         return int(not ok)
-    stages = only or set(Gate.STAGES) - skip - ({"reaper"} if o.command == "quick" else set())
+    stages = only or set(Gate.STAGES) - skip - ({"reaper", "update"} if o.command == "quick" else set())
     before = (tree(), clean())
     g = Gate(o.command, build, env)
     ok = g.go(stages)

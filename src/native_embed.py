@@ -60,13 +60,17 @@ def transform(s):
   sfs_ms_curves(dsp_cut_l,dsp_cut_r,ms_cut0,ms_cut_m,ms_cut_s,ms_route_m,ms_route_s,BANDS);
 );
 """)
-    # Append native-only point Max cut sliders (slider251..282; REAPER JSFX hard-caps at 256 sliders).
+    # Append native-only point Max cut (slider251..282), Edge (slider284..315),
+    # and downward threshold extension (slider316..347) sliders.
+    # REAPER JSFX hard-caps at 256 sliders, so there all three live in the saved state.
     mc_anchor = "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
     if mc_anchor not in s:
         raise ValueError("expected slider251 Filter type anchor")
     mc_lines = "".join(f"slider{251 + i}:25<0,25,0.1>-P{i + 1:02d} Max cut dB\n" for i in range(32))
     ft_line = "slider283:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
-    s = s.replace(mc_anchor, mc_lines + ft_line, 1)
+    edge_lines = "".join(f"slider{284 + i}:50<0,100,0.1>-P{i + 1:02d} Edge %\n" for i in range(32))
+    thr_ext_lines = "".join(f"slider{316 + i}:0<0,24,0.01>-P{i + 1:02d} Threshold below -36 dB\n" for i in range(32))
+    s = s.replace(mc_anchor, mc_lines + ft_line + edge_lines + thr_ext_lines, 1)
     # The native block engine runs @sample's logic per block (see sfs_block_process).
     s = s.replace("@init\n", "@init\nsfs_native_block=1;\nnative_mc_sliders=1;\n", 1)
     return s

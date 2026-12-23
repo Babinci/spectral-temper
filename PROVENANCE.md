@@ -2,7 +2,7 @@
 
 Spectral Temper started from chmaha’s Intelligent Spectral Compressor, a REAPER JSFX port of [Robbert van der Helm’s Spectral Compressor](https://github.com/robbert-vdh/nih-plug/tree/master/plugins/spectral_compressor). Both upstream works use GPL-3.0-or-later. Spectral Temper carries the same licence.
 
-The project includes a point editor, detector, Heron, Canopy and Swallow filters, Dynamic Shelf, host integration and native processing. The 21 December 2026 changes add linked shelf movement and refine slider handling. See [credits](CREDITS.md), [licence](LICENSE) and [dependency notices](THIRD-PARTY-NOTICES.md).
+The project includes a point editor, detector, Heron, Canopy and Swallow filters, shelves, host integration and native processing. The 21 December 2026 changes add linked shelf movement and refine slider handling. See [credits](CREDITS.md), [licence](LICENSE) and [dependency notices](THIRD-PARTY-NOTICES.md).
 
 ## Source review references
 

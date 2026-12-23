@@ -4,6 +4,9 @@
 //   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   audio and cut bit-identical to the baseline
 //   sfs_sweep steepness <script.jsfx> <native.jsfx> <shard/shards>      point falloff and channel encoding
 //   sfs_sweep edge      <script.jsfx> <native.jsfx> <shard/shards>        shelf movement and channel encoding
+//   sfs_sweep shelf     <script.jsfx> <native.jsfx> <shard/shards>        a shelf point: level, Max cut, Sharp, Edge, drawn = heard
+//   sfs_sweep several   <script.jsfx> <native.jsfx> <shard/shards>        many shelves, Low to High while playing, curve = sound
+//   sfs_sweep bells     <script.jsfx> <native.jsfx> <shard/shards>        Heron bells that overlap or move: Max cut, curve = sound, no click
 //   sfs_sweep null      <script.jsfx> <native.jsfx> <shard/shards>        native kernels equal the JSFX
 //   sfs_sweep isolation <fx> <shard/shards>    a Mid point leaves the side alone, a Side point the mid
 //   sfs_sweep other     <fx> <shard/shards>    removing a Mid or Side point never changes the other half
@@ -11,7 +14,9 @@
 //   sfs_sweep switch    <script.jsfx> <native.jsfx> <shard/shards>        Resolution and engine changes while playing
 //   sfs_sweep upgrade   <old.jsfx> <new.jsfx>  a project saved by an earlier release loads with the same sound
 #include "cases.h"
+#include <array>
 #include <cstdio>
+#include <tuple>
 
 namespace {
 struct Shard { int index,count; long seen=0; bool mine(){ return seen++%count==index; } };
@@ -32,9 +37,11 @@ bool finite(const Audio& x){ for(double v:x) if(!std::isfinite(v)) return false;
 void identity(const std::string& a,const std::string& b,Shard s){
   // Settings a case leaves alone keep the reference's defaults, so a new default is not a change of sound.
   Fx old(a); Params defaults; for(int i=0;i<250;i++) if(ysfx_slider_exists(old.p,i)) defaults[i+1]=ysfx_slider_get_value(old.p,i);
+  old.start(48000,512); const double* saved=old.var("depth_curve"); const double behaviour=saved?*saved:0;
   for(const auto& one:all_cases()) if(s.mine()){
     Case c=one; for(auto& [k,v]:defaults) c.ev[0].emplace(k,v);
-    const auto x=render(a,c),y=render(b,c);
+    // A project of the reference keeps its Depth behaviour, so it also keeps its sound.
+    const auto x=render(a,c),y=render(b,c,true,behaviour);
     double peak=0,gr=0; for(size_t k=0;k<x.out.size();k++) peak=std::max(peak,std::abs(x.out[k]-y.out[k]));
     const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t k=0;k<x.gr.size();k++) gr=std::max(gr,std::abs(x.gr[k]-y.gr[k]));
     const bool ok=finite(y.out) && x.out==y.out && same && x.gr==y.gr;
@@ -99,6 +106,252 @@ void edge(const std::string& js,const std::string& native,Shard shard){
   }
 }
 
+double shelf_code(int shape,double sharp,double slope){
+  const double tag=.463+1e-6*(181*std::lround(sharp*2)+std::lround((slope-6)*2));
+  return double(float(shape+(shape==8?-1:1)*tag)); }
+// Threshold below -36 dB: the saved part is a setting of its own. At 0 it changes nothing. Each step down cuts a quiet
+// tone deeper, never past Max cut, in the script and the plug-in alike, and a jump while playing leaves no click.
+void lower(const std::string& js,const std::string& native,Shard shard){
+  const int rate=48000,n=2*rate,f=3000; Signal in{2,n,std::vector<double>(2*n)}; std::mt19937 g(4); std::normal_distribution<double> N(0,1);
+  for(int i=0;i<n;i++) in.x[i]=in.x[n+i]=.01*std::sin(2*M_PI*f*i/rate)+.012*N(g);
+  const auto cut=[&](const Audio& out,int a,int b){ double p=0,q=0,P=0,Q=0; for(int i=a;i<b;i++){ const double t=2*M_PI*f*i/rate; p+=out[i]*std::sin(t); q+=out[i]*std::cos(t); P+=in.x[i]*std::sin(t); Q+=in.x[i]*std::cos(t); }
+    return db(std::hypot(P,Q)/std::hypot(p,q)); };
+  for(int filter:{0,1,2}) for(int shape:{0,1,2}) if(shard.mine()){
+    const auto trial=[&](const std::string& fx,double ext,double jump){ const int id=&fx==&js?252:284;
+      Params p{{1,10},{2,22},{4,0},{8,50},{13,6},{14,18},{152,0},{id-1,(double)filter},{24,1},{25,shape==1?6000.:shape==2?1500.:3000.},{26,-36},{27,1},{28,0},{32,0},{187,shape?shelf_code(shape,50,12):0},{2001,0}};
+      if(ext>=0) p[3001]=ext; Case c{"",rate,128,&in,{{0,p}},{}}; if(jump>=0) c.ev[n/2]={{3001,jump}}; return render(fx,c).out; };
+    std::array<double,3> deep{}; double null=0; Audio js0,js24;
+    for(int k=0;k<3;k++){ const auto a=trial(js,12*k,-1),b=trial(native,12*k,-1); if(k==0) js0=a; if(k==2) js24=a; deep[k]=cut(a,rate,n); null=std::max(null,peakdiff(a,b,n,0)); }
+    const bool same=trial(js,-1,-1)==js0; const auto jump=trial(js,0,24);
+    const double click=hfburst(jump,n,rate/2,n,rate),calm=std::max(hfburst(js0,n,rate/2,n,rate),hfburst(js24,n,rate/2,n,rate));
+    const double end=cut(jump,3*n/4,n),want=cut(js24,3*n/4,n);
+    report(same && deep[1]>deep[0]+1 && deep[2]>deep[1]+1 && deep[2]<18.3 && db(null)<-280 && std::abs(end-want)<.3 && click<calm*4,
+           std::string("Threshold -36, -48, -60 dB filter ")+std::to_string(filter)+(shape==0?" bell":shape==1?" low shelf":" high shelf"),
+           "cut %.2f, %.2f, %.2f dB, null %.1f dBFS, after a jump %.2f, click %.1f dB over the steady tone",deep[0],deep[1],deep[2],db(null),end,10*std::log10(click/calm)); } }
+
+// A shelf point holds back every peak on its side. Two ringing tones over a quiet floor, in every filter:
+// each tone comes down by about the same amount from Sharp 0 to 100, never past Max cut, and the drawn curve
+// says so. The shelf filters stand six to an octave: a note between two of them may lose up to 2.5 dB less at high
+// Sharp. With a Mid or Side shelf the main threshold still cuts the other half, and the curve draws the deeper one.
+// The curve the window shows. Reading it starts the next look.
+double drawn(const double* line,double f){
+  const double u=std::clamp(24*std::log2(f/20),0.,239.); const int i=std::min(238,(int)u);
+  return -(line[i]*(i+1-u)+line[i+1]*(u-i)); }
+void shelf(const std::string& js,const std::string& native,Shard shard){
+  for(int rate:{44100,48000,96000}) for(int filter:{0,1,2}) for(int eng:{0,1}) for(int high:{0,1}) for(int route:{0,1,2}) for(double most:{18.,8.}) {
+    if(!shard.mine()) continue;
+    const long n=rate*2, from=rate; const double sign=route==2?-1:1;
+    const double tone[2]={high?6500.:55.,high?11000.:95.}, end=high?16500:24;
+    Signal in{2,n,std::vector<double>(2*n)};
+    std::mt19937 g(9); std::normal_distribution<double> N(0,1);
+    for(long i=0;i<n;++i){ const double t=2*M_PI*i/rate;
+      in.x[i]=.26*std::sin(t*tone[0])+.2*std::sin(t*tone[1])+.004*std::sin(t*end)+.0005*N(g); in.x[n+i]=sign*in.x[i]; }
+    const auto level=[&](const Audio& x,double f,long lag){ double a=0,b=0;
+      for(long i=from;i<n;++i){ const double w=1-std::cos(2*M_PI*(i-from)/(n-from)); a+=w*x[i+lag]*std::sin(2*M_PI*f*i/rate); b+=w*x[i+lag]*std::cos(2*M_PI*f*i/rate); }
+      return db(std::hypot(a,b)*2/(n-from)); };
+    struct Result { double cut[3],line[3]; Audio out; };
+    const auto run=[&](const std::string& fx,double sharp,double edge,int on=1){
+      Fx e(fx); e.start(rate,128);
+      for(auto [k,v]:Params{{1,100},{2,22},{3,25},{4,0},{13,6},{14,most},{152,(double)eng},{ysfx_slider_exists(e.p,282)?283:251,(double)filter},
+          {24,(double)on},{25,high?5000.:150.},{26,-28},{27,.8},{28,0},{32,0},{187,shelf_code(1+high+3*route,sharp,12)},{2001,edge}}) e.set(k,v);
+      *e.var("paint_time")=1e30;   // as with the window open
+      const int lag=e.delay(); Result r{}; r.out=Audio(2*(n+4096)); for(int c=0;c<2;++c) std::copy_n(in.x.data()+c*n,n,r.out.data()+c*(n+4096));
+      double sum=0, *line=e.mem("meter_hop_gr");
+      for(long i=0;i+128<=n+4096;i+=128){ double* q[2]={r.out.data()+i,r.out.data()+n+4096+i}; e.run(q,2,128);
+        if(i>=from && i<n && i/128%16==15){ const double w=1-std::cos(2*M_PI*(i-from)/(n-from)); sum+=w;
+          for(int k=0;k<3;++k) r.line[k]+=w*std::pow(10,-drawn(line,k<2?tone[k]:end)/20); }
+        std::fill_n(line,240,0.); }
+      for(int k=0;k<3;++k){ const double f=k<2?tone[k]:end; r.cut[k]=level(in.x,f,0)-level(r.out,f,lag); r.line[k]=-db(r.line[k]/sum); }
+      return r; };
+    const Result none=run(native,0,0,0);
+    double first[2]={},level_off=0,line_off=0,deepest=0,null=-999,open=0,ends[2]={};
+    for(double sharp:{0.,50.,100.}) for(double edge:{0.,100.}){
+      const auto a=run(js,sharp,edge),b=run(native,sharp,edge);
+      open+=!finite(a.out)||!finite(b.out);
+      null=std::max(null,db(peakdiff(a.out,b.out,n+4096,0)));
+      for(int k=0;k<3;++k){ if(k<2 && sharp==0 && edge==0) first[k]=a.cut[k];
+        if(k<2) level_off=std::max(level_off,std::abs(a.cut[k]-first[k]));
+        line_off=std::max(line_off,std::abs((route ? std::max(a.cut[k],none.line[k]) : a.cut[k])-a.line[k])); deepest=std::max(deepest,a.cut[k]); }
+      if(sharp==100) ends[edge>0]=a.cut[2];
+    }
+    const double least=std::min(first[0],first[1]);
+    char nm[96]; std::snprintf(nm,sizeof nm,"shelf %s %s %s r%d %s max %.0f",high?"high":"low",filter==0?"Heron":filter==1?"Canopy":"Swallow",eng?"Eff":"Live",rate,route==0?"Stereo":route==1?"Mid":"Side",most);
+    report(!open && least>.7*most && level_off<2.6 && line_off<1.5 && deepest<most+.3 && ends[1]>ends[0]+1 && null<-250,nm,
+      "peaks -%.1f and -%.1f dB, over Sharp and Edge within %.2f dB, drawn within %.2f dB, deepest %.2f dB, far end %.1f to %.1f dB with Edge, null %.1f dBFS",
+      first[0],first[1],level_off,line_off,deepest,ends[0],ends[1],null);
+  }
+}
+
+
+// Sharp and Edge as they feel under the hand. Beside the peaks every quarter of Sharp takes its own part of the
+// way from wide to narrow. At high Sharp, Edge still cuts more and more at the end and leaves the gap between
+// the peaks alone. The upper peak stands close to where Edge starts, so the two compete for Max cut.
+void shelf_feel(const std::string& js,const std::string& native,Shard shard){
+  for(int rate:{44100,48000,96000}) for(int filter:{0,1,2}) for(int eng:{0,1}) for(int high:{0,1}) {
+    if(!shard.mine()) continue;
+    const long n=rate*2, from=rate; const double f[4]={high?7000.5:95.3,high?11200.4:52.3,high?8850.:71.,high?18000.:22.}, a[4]={.26,.24,.004,.004};
+    Signal in{2,n,std::vector<double>(2*n)};
+    std::mt19937 g(9); std::normal_distribution<double> N(0,1);
+    for(long i=0;i<n;++i){ double x=.0005*N(g); for(int k=0;k<4;++k) x+=a[k]*std::sin(2*M_PI*f[k]*i/rate); in.x[i]=in.x[n+i]=x; }
+    const auto level=[&](const Audio& x,double hz,long lag){ double p=0,q=0;
+      for(long i=from;i<n;++i){ const double w=1-std::cos(2*M_PI*(i-from)/(n-from)); p+=w*x[i+lag]*std::sin(2*M_PI*hz*i/rate); q+=w*x[i+lag]*std::cos(2*M_PI*hz*i/rate); }
+      return db(std::hypot(p,q)*2/(n-from)); };
+    double cut[4]; bool ok=true;
+    const auto run=[&](const std::string& fx,double sharp,double edge){
+      Fx e(fx); e.start(rate,128);
+      for(auto [k,v]:Params{{1,100},{2,22},{3,25},{4,0},{13,6},{14,18},{152,(double)eng},{ysfx_slider_exists(e.p,282)?283:251,(double)filter},
+          {24,1},{25,high?5000.:150.},{26,-28},{27,.8},{28,0},{32,0},{187,shelf_code(1+high,sharp,12)},{2001,edge}}) e.set(k,v);
+      const int lag=e.delay(); Audio out(2*(n+4096)); for(int c=0;c<2;++c) std::copy_n(in.x.data()+c*n,n,out.data()+c*(n+4096));
+      for(long i=0;i+128<=n+4096;i+=128){ double* q[2]={out.data()+i,out.data()+n+4096+i}; e.run(q,2,128); }
+      ok&=finite(out); for(int k=0;k<4;++k) cut[k]=level(in.x,f[k],0)-level(out,f[k],lag); };
+    double gap[5]; for(int s=0;s<5;++s){ run(native,25*s,0); gap[s]=cut[2]; }
+    double part[4]; for(int s=0;s<4;++s) part[s]=(gap[s]-gap[s+1])/(gap[0]-gap[4]);
+    double end[2][3],drift=0; for(int s:{0,1}) for(int e:{0,1,2}){ run(js,s?100:70,50*e); if(!e) gap[4]=cut[2]; end[s][e]=cut[3]; drift=std::max(drift,std::abs(cut[2]-gap[4])); }
+    const auto [least,most]=std::minmax({part[0],part[1],part[2],part[3]});
+    bool grows=true; for(auto& e:end) grows&=e[1]>e[0]+2 && e[2]>e[1]+2;
+    char nm[96]; std::snprintf(nm,sizeof nm,"shelf feel %s %s %s %d",high?"high":"low",filter==0?"Heron":filter==1?"Canopy":"Swallow",eng?"Eff":"Live",rate);
+    report(ok && least>.08 && most<.4 && grows && drift<1,nm,
+      "quarters of Sharp %.0f %.0f %.0f %.0f %%, Edge 0/50/100 at the far end %.1f %.1f %.1f dB at Sharp 70 and %.1f %.1f %.1f dB at Sharp 100, between the peaks within %.2f dB",
+      100*part[0],100*part[1],100*part[2],100*part[3],end[0][0],end[0][1],end[0][2],end[1][0],end[1][1],end[1][2],drift);
+  }
+}
+
+// Several shelves at once, and a shelf that is changed while sound plays.
+struct Play { Audio in,out; long n,len; int lag,rate; double line[240]={};
+  // Cut in dB of one tone over the second half. half: 0 middle, 1 side.
+  double cut(double f,int half=0) const { double v[2]; for(int s:{0,1}){ const Audio& x=s?out:in; double a=0,b=0; const long from=n/2;
+      for(long i=from;i<n;++i){ const long k=i+(s?lag:0); const double w=1-std::cos(2*M_PI*(i-from)/(n-from)), y=.5*(x[k]+(half?-1:1)*x[len+k]); a+=w*y*std::sin(2*M_PI*f*i/rate); b+=w*y*std::cos(2*M_PI*f*i/rate); }
+      v[s]=db(std::hypot(a,b)*2/(n-from)+1e-15); } return v[0]-v[1]; } };
+using Tones=std::vector<std::array<double,3>>;   // Hz, left, right
+Play play(const std::string& fx,const Params& set,const Tones& tones,double seconds,const std::function<void(Fx&,long)>& step={}){
+  Fx e(fx); e.start(48000,128); for(auto [k,v]:set) e.set(k==251 && ysfx_slider_exists(e.p,282)?283:k,v);
+  *e.var("paint_time")=1e30;   // as with the window open
+  Play r; r.rate=48000; r.lag=e.delay(); r.n=long(48000*seconds)/128*128; r.len=r.n+32768; r.in.assign(2*r.len,0);
+  for(long i=0;i<r.len;++i) for(auto [f,a,b]:tones){ const double s=std::sin(2*M_PI*f*i/48000); r.in[i]+=a*s; r.in[r.len+i]+=b*s; }
+  r.out=r.in; double* line=e.mem("meter_hop_gr"); int looks=0;
+  for(long i=0;i+128<=r.len;i+=128){ if(step) step(e,i); double* q[2]={r.out.data()+i,r.out.data()+r.len+i}; e.run(q,2,128);
+    if(i>=r.n*3/4 && i<r.n && i/128%16==15){ looks++; for(int k=0;k<240;++k) r.line[k]+=line[k]; } }
+  for(double& v:r.line) v/=looks;
+  return r; }
+void several(const std::string& js,const std::string& native,Shard shard){
+  const Params base{{1,100},{2,22},{3,25},{4,0},{14,18},{28,0},{32,0}};
+  const char* filters[]={"Heron","Canopy","Swallow"};
+  // One tone 17.6 kHz under one or two high shelves. Four low shelves with peaks of their own must not change its cut.
+  for(int filter:{0,1,2}) for(int eng:{0,1}) for(int highs:{1,2}) for(double most:{10.,24.}){
+    if(!shard.mine()) continue;
+    Params p=merge(base,{{14,most},{152,(double)eng},{251,(double)filter}});
+    for(int j=0;j<4+highs;++j) p=merge(p,{{24+4*j,1},{25+4*j,j<4?500:8000},{26+4*j,-30},{27+4*j,.8},{187+j,shelf_code(j<4?1:2,100,12)},{2001+j,j<4?0:50*(3-highs)}});
+    Tones t; for(double f:{55,82,120,175,250,350}) t.push_back({f,.12,.12}); t.push_back({17600,.2,.2});
+    const auto a=play(js,p,t,2),b=play(native,p,t,2),alone=play(native,merge(p,{{24,0},{28,0},{32,0},{36,0}}),t,2); const double cut=a.cut(17600),own=alone.cut(17600),null=db(peakdiff(a.out,b.out,a.len,0));
+    char nm[96]; std::snprintf(nm,sizeof nm,"several 4 low %d high %s %s max %.0f",highs,filters[filter],eng?"Eff":"Live",most);
+    report(finite(a.out) && finite(b.out) && cut>.7*most && std::abs(cut-own)<.3 && cut<most+.3 && null<-250,nm,"deepest %.2f dB, %.2f without the low shelves, null %.1f dBFS",cut,own,null);
+  }
+  // Low to High and back while tones play: it must end like a shelf that was always there, without a click.
+  for(int filter:{0,1,2}) for(int eng:{0,1}) for(double sharp:{0.,100.}) for(double edge:{0.,50.}) for(int back:{0,1}){
+    if(!shard.mine()) continue;
+    const auto run=[&](const std::string& fx,int first,const Tones& t){ return play(fx,merge(base,{{152,(double)eng},{251,(double)filter},{24,1},{25,1000},{26,-30},{27,.8},{187,shelf_code(first,sharp,12)},{2001,edge}}),t,3,
+      [&](Fx& e,long i){ if(i==48000) e.set(187,shelf_code(2-back,sharp,12)); }); };
+    const Tones two{{250,.25,.25},{4000,.25,.25}};
+    const auto a=run(js,1+back,two),b=run(native,1+back,two),fresh=run(js,2-back,two); const double off=std::max(std::abs(a.cut(250)-fresh.cut(250)),std::abs(a.cut(4000)-fresh.cut(4000)));
+    // A slow tone has almost no bend, so a jump in the sound stands out in its second difference.
+    const auto one=run(js,1+back,{{200,.25,.25}}); double kink=0; for(long i=48000;i<62400;++i) kink=std::max(kink,std::abs(one.out[i]-2*one.out[i-1]+one.out[i-2]));
+    char nm[96]; std::snprintf(nm,sizeof nm,"shelf %s while playing %s %s Sharp %.0f Edge %.0f",back?"High to Low":"Low to High",filters[filter],eng?"Eff":"Live",sharp,edge);
+    const double null=db(peakdiff(a.out,b.out,a.len,0));
+    report(finite(a.out) && finite(b.out) && off<.05 && kink<.005 && null<-240,nm,"ends within %.2f dB of a new one, bend %.5f, null %.1f dBFS",off,kink,null);
+  }
+  // The red curve shows the cut that is heard, also with a Mid or Side bell in the unlinked and the global Mid/Side mode.
+  // The curve draws the deeper half. Global Mid/Side takes up to 1.8 dB off the other one.
+  for(int filter:{0,1,2}) for(int mode:{0,1,2}) for(int with:{0,1}) for(int ch:{0,1,2}){
+    if(!shard.mine()) continue;
+    const auto a=play(native,merge(base,{{251,(double)filter},{15,mode==1?0.:100.},{16,mode==2?10.:0.},{24,1},{25,1000},{26,-30},{27,2},{28,(double)with},{29,8000},{30,-30},{31,.8},{188,shelf_code(2,50,12)},{187,3.*ch}}),
+      {{1000,.3,.1},{9000,.1,.1},{300,.02,.02}},2);
+    const double heard=std::max(a.cut(1000,0),a.cut(1000,1)),shown=drawn(a.line,1000);
+    char nm[96]; std::snprintf(nm,sizeof nm,"curve %s %s %s bell%s",filters[filter],mode==0?"linked":mode==1?"unlinked":"global M/S",ch==0?"Stereo":ch==1?"Mid":"Side",with?" and shelf":"");
+    report(std::abs(heard-shown)<2,nm,"heard %.2f dB, drawn %.2f dB",heard,shown);
+  }
+  // A steep shelf over wide bells: where it begins, both used to cut at once and went 3 dB past Max cut.
+  // A Heron bell cuts wider than its centre says, so there up to 0.6 dB in the sound and 1.3 dB in the curve remain.
+  for(int filter:{0,1,2}) for(int eng:{0,1}) for(int high:{0,1}) for(int side:{0,1}) for(double most:{2.5,11.1}){
+    if(!shard.mine()) continue;
+    const auto hz=[&](double f){ return high?f:20*20000/f; };
+    Tones t; for(double f=60;f<16000;f*=std::pow(2,.25)) t.push_back({hz(f),.05,.035});
+    Params p=merge(base,{{2,1.9},{3,30},{8,7},{13,3},{14,most},{152,(double)eng},{251,(double)filter}});
+    for(int j=0;j<3;++j) p=merge(p,{{24+4*j,1},{25+4*j,hz(j==0?140:j==1?800:3200)},{26+4*j,-10},{27+4*j,.55}});
+    if(side) p[189]=6;
+    const Params q=merge(p,{{36,1},{37,hz(3890)},{38,-10},{39,.55},{190,shelf_code(1+high,50,96)},{2004,74}});
+    const auto a=play(js,q,t,2),b=play(native,q,t,2),bells=play(native,p,t,2); double with=0,without=0,line=0;
+    for(auto [f,l,r]:t) for(int half:{0,1}) with=std::max(with,a.cut(f,half)),without=std::max(without,bells.cut(f,half));
+    for(double v:a.line) line=std::max(line,-v);
+    const double null=db(peakdiff(a.out,b.out,a.len,0));
+    char nm[96]; std::snprintf(nm,sizeof nm,"steep %s shelf over bells %s %s max %.1f%s",high?"high":"low",filters[filter],eng?"Eff":"Live",most,side?" one on Side":"");
+    report(finite(a.out) && finite(b.out) && line<most+(filter?.1:1.5) && with<std::max(most,without)+.7 && null<-220,nm,"deepest %.2f dB, %.2f without the shelf, drawn %.2f dB, null %.1f dBFS",with,without,line,null);
+  }
+  // A new shelf over a bell: the curve follows at the same speed in every Resolution.
+  for(int filter:{0,2}) for(int res:{0,1,2}){
+    if(!shard.mine()) continue;
+    std::vector<std::pair<double,Audio>> looks; long at=48000/128*128;
+    play(js,merge(base,{{2,-5},{152,1},{18,(double)res},{251,(double)filter},{24,1},{25,200},{26,-20},{27,2}}),{{200,.2,.2},{5000,.2,.2}},2,[&](Fx& e,long i){
+      if(i==at) for(auto [k,v]:Params{{28,1},{29,3000},{30,-10},{31,.8},{188,shelf_code(2,50,12)}}) e.set(k,v);
+      const double* w=e.mem("sf_shown"); if(i>=at) looks.push_back({(i-at)/48000.,Audio(w,w+240)}); });
+    double settled=0; for(auto& [t,w]:looks) for(int k=0;k<240;++k) if(std::abs(w[k]-looks.back().second[k])>.05) settled=t;
+    char nm[96]; std::snprintf(nm,sizeof nm,"curve follows a new shelf %s Resolution %d",filters[filter],res);
+    const double deep=*std::max_element(looks.back().second.begin(),looks.back().second.end());
+    report(deep>3 && settled<.25,nm,"%.1f dB deep after %.3f s",deep,settled);
+  }
+  // A Mid or Side point far from the sound changes nothing. A bell under the shelf must not repeat the shelf's cut.
+  for(int filter:{0,1,2}) for(int high:{0,1}) for(double sharp:{0.,100.}) for(int ch:{1,2}) for(int which:{0,1}){
+    if(!shard.mine()) continue;
+    const double hz=high?6000:120; const auto& fx=which?native:js;
+    const Params p=merge(base,{{251,(double)filter},{24,1},{25,high?3000.:300.},{26,-20},{27,.8},{187,shelf_code(1+high,sharp,12)},{2001,0},{28,1},{29,hz},{30,-8},{31,2}});
+    const auto a=play(fx,p,{{hz,.1,.07}},2),b=play(fx,merge(p,{{32,1},{33,high?100.:12000.},{34,-6},{35,2},{189,3.*ch}}),{{hz,.1,.07}},2);
+    char nm[96]; std::snprintf(nm,sizeof nm,"a far %s point leaves a %s shelf and its bell alone %s Sharp %.0f %s",ch==1?"Mid":"Side",high?"high":"low",filters[filter],sharp,which?"native":"JSFX");
+    report(finite(b.out) && std::abs(a.cut(hz)-b.cut(hz))<.3,nm,"cut %.2f dB, with that point %.2f dB",a.cut(hz),b.cut(hz));
+  }
+  // A quiet point goes to Mid and back to Stereo while a deep shelf works on low tones. A jump in the sound stands out in its bend.
+  for(int filter:{0,1,2}) for(int eng:{0,1}) for(int which:{0,1}){
+    if(!shard.mine()) continue;
+    const auto a=play(which?native:js,merge(base,{{152,(double)eng},{251,(double)filter},{24,1},{25,150},{26,-30},{27,.8},{187,shelf_code(1,70,12)},{2001,100},{28,1},{29,9000},{30,-6},{31,1}}),{{61,.3,.1},{97,.2,-.1},{113,0,.2}},3,
+      [&](Fx& e,long i){ if(i==48000) e.set(188,3); if(i==76800) e.set(188,0); });
+    double kink=0; for(int c:{0,1}) for(long i=40000;i<100000;++i) kink=std::max(kink,std::abs(a.out[c*a.len+i]-2*a.out[c*a.len+i-1]+a.out[c*a.len+i-2]));
+    char nm[96]; std::snprintf(nm,sizeof nm,"a point to Mid and back beside a shelf %s %s %s",filters[filter],eng?"Eff":"Live",which?"native":"JSFX");
+    report(finite(a.out) && kink<.0005,nm,"bend %.6f",kink);
+  }
+  // Edge at its top with a loud note near the end of the range: neither that note nor a quiet one beside it goes past Max cut.
+  for(double corner:{8000.,10000.,12000.,14000.}) for(double tone:{17000.,19000.,19700.}){
+    if(!shard.mine()) continue;
+    const auto a=play(native,merge(base,{{24,1},{25,corner},{26,-30},{27,.8},{187,shelf_code(2,100,12)},{2001,100}}),{{tone,.2,.2},{18200,.02,.02}},2);
+    const double loud=a.cut(tone),quiet=a.cut(18200); char nm[96]; std::snprintf(nm,sizeof nm,"Edge limit corner %.0f tone %.0f",corner,tone);
+    report(finite(a.out) && loud>9 && loud<18.3 && quiet<18.3,nm,"the note loses %.2f dB, the quiet one %.2f dB",loud,quiet);
+  }
+}
+
+// Heron bells that overlap stay inside Max cut, also between their centres, and the curve draws what is heard.
+// A bell that moves while sound plays does not click.
+void bells(const std::string& js,const std::string& native,Shard shard){
+  const Params base{{1,100},{2,22},{3,25},{4,0},{28,0},{32,0},{251,0}};
+  const std::vector<std::vector<std::array<double,2>>> places{{{2800,2},{3700,2}},{{2500,2},{4500,2}},{{3000,2},{3000,2}},{{2500,.8},{3000,.8},{3600,.8}},{{6000,8},{7000,8}},{{500,1},{700,1}},{{3000,.4},{4000,12}}};
+  for(size_t place=0;place<places.size();++place) for(int eng:{0,1}) for(double most:{9.,18.}){
+    if(!shard.mine()) continue;
+    Params p=merge(base,{{14,most},{152,(double)eng}}); double low=1e9,high=0;
+    for(int j=0;j<int(places[place].size());++j){ const auto [f,q]=places[place][j]; low=std::min(low,f); high=std::max(high,f); p=merge(p,{{24+4*j,1},{25+4*j,f},{26+4*j,-40},{27+4*j,q}}); }
+    // Tones from one centre to the other: the faults sat between them.
+    Tones t; for(int k=0;k<5;++k) t.push_back({low*std::pow(high/low,k/4.)*(low==high?1+.1*(k-2):1),.05,.05});
+    const auto a=play(js,p,t,2),b=play(native,p,t,2); double deepest=0,off=0;
+    for(auto [f,l,r]:t){ const double heard=a.cut(f); deepest=std::max(deepest,heard); off=std::max(off,std::abs(heard-drawn(a.line,f))); }
+    const double null=db(peakdiff(a.out,b.out,a.len,0));
+    char nm[96]; std::snprintf(nm,sizeof nm,"bells place %zu %s max %.0f",place+1,eng?"Eff":"Live",most);
+    report(finite(a.out) && finite(b.out) && deepest>.5*most && deepest<most+.3 && off<3 && null<-240,nm,"deepest %.2f dB, the curve is off by %.2f dB, null %.1f dBFS",deepest,off,null);
+  }
+  // The bell swings to both sides, moved 30 times a second like a hand on the graph. The tones stay low, so a click stands out above them.
+  for(int eng:{0,1}) for(double hz:{500.,900.}) for(int with:{0,1}) for(int which:{0,1}){
+    if(!shard.mine()) continue;
+    const auto run=[&]{ return play(which?native:js,merge(base,{{14,18},{152,(double)eng},{24,1},{25,hz},{26,-40},{27,2},{28,(double)with},{29,hz*1.3},{30,-40},{31,2}}),{{hz*.8,.1,.1},{hz,.1,.1},{hz*1.2,.1,.1}},2,
+      [&](Fx& e,long i){ if(i>=48000 && i%1536<128) e.set(25,hz*std::pow(1.5,std::sin(i/7000.))); }); };
+    const auto moving=run(); char nm[96]; const double b=hfburst(moving.out,moving.len,52800,92000,48000);
+    std::snprintf(nm,sizeof nm,"moving bell %.0f Hz %s%s %s",hz,with?"beside another ":"",eng?"Eff":"Live",which?"native":"JSFX");
+    report(finite(moving.out) && db(b)<-120,nm,"high burst %.1f dB",db(b));
+  }
+}
 
 // The same point with shallow, intermediate and steep skirts. Include the
 // negative tag on shape 8, fractional Sharpness and a moving slope.
@@ -206,17 +459,21 @@ void isolation(const std::string& fx,Shard s){
   }
 }
 
-struct Job { std::string name; Case with, without; int other; };   // other: 0 mid, 1 side
+struct Job { std::string name; Case without; int other; };   // other: 0 mid, 1 side
+struct JobGroup { Case with; std::vector<Job> checks; };
 // Cases: every "ms ..." case twice (remove P02, a Mid point, and compare the side; remove P03, a Side point,
 // and compare the mid), plus single points under a Threshold that cuts everywhere.
+// Swallow is only here with shelves: a Mid or Side point there still moves the other half where Threshold cuts (1.5.0 does the same).
 void other(const std::string& fx,Shard s){
-  std::vector<Job> jobs;
+  std::vector<JobGroup> groups;
+  const int filter=[&]{ Fx probe(fx); return ysfx_slider_exists(probe.p,282) ? 283 : 251; }();
   for(auto& c:all_cases()){
     if(c.name.rfind("ms ",0)!=0 || c.name.rfind("ms automation",0)==0) continue;
-    for(int j:{1,2}){   // P02 is Mid, P03 is Side in the Mid/Side bank
-      Case w=c; w.ev[0][24+4*j]=0;
-      jobs.push_back({c.name+(j==1?" -P02(Mid) side":" -P03(Side) mid"),c,w,j==1?1:0});
-    }
+    // Share the reference render across -P02(Mid) and -P03(Side) for the same base case.
+    Case w1=c,w2=c,x=c; w1.ev[0][28]=0; w2.ev[0][32]=0; x.ev[0][filter]=1;
+    Case xw1=w1,xw2=w2; xw1.ev[0][filter]=xw2.ev[0][filter]=1;
+    groups.push_back({c,{{c.name+" -P02(Mid) side",w1,1},{c.name+" -P03(Side) mid",w2,0}}});
+    groups.push_back({x,{{c.name+" Canopy -P02(Mid) side",xw1,1},{c.name+" Canopy -P03(Side) mid",xw2,0}}});
   }
   // A centred voice and wide hats, full scale: the main Threshold cuts both halves.
   const long m=144000; static const Signal syn=[&]{ auto v=voice(m,48000,true,21),h=hats(m,48000,22),r=room(m,48000,23); for(long i=0;i<m;i++) h[i]+=r[i]; return ms_signal(v,h); }();
@@ -224,17 +481,29 @@ void other(const std::string& fx,Shard s){
     Params p{{1,100},{2,thr},{14,24},{18,(double)res},{152,(double)eng},{24,1},{25,ch==2?9000.0:7000.0},{26,-36},{27,.7},{28,0},{32,0},{1001,(double)ch}};
     Params q=merge(p,{{24,0}});
     char nm[96]; std::snprintf(nm,sizeof nm,"synth %s point thr%+.0f res%d eng%d",ch==2?"Side":"Mid",thr,res,eng);
-    jobs.push_back({nm,Case{nm,48000,128,&syn,{{0,p}},{}},Case{nm,48000,128,&syn,{{0,q}},{}},ch==2?0:1});
+    groups.push_back({Case{nm,48000,128,&syn,{{0,p}},{}},{{nm,Case{nm,48000,128,&syn,{{0,q}},{}},ch==2?0:1}}});
   }
-  for(auto& J:jobs) if(s.mine()){
-    auto a=render(fx,J.with,false),b=render(fx,J.without,false); long n=J.with.sig->n; double pk=0;
-    require(a.out.size()==b.out.size(),"size");
-    for(long k=0;k<n;k++){
-      double x=J.other==0 ? .5*(a.out[k]+a.out[n+k]) : .5*(a.out[k]-a.out[n+k]);
-      double y=J.other==0 ? .5*(b.out[k]+b.out[n+k]) : .5*(b.out[k]-b.out[n+k]);
-      pk=std::max(pk,std::abs(x-y));
+  for(int ft:{0,1,2}) for(int eng:{0,1}) for(int ch:{2,1}) for(int high:{0,1}) for(int bell:{0,1}){
+    Params p{{1,100},{2,22},{14,24},{18,1},{152,(double)eng},{filter,(double)ft},{24,1},{25,high?4000.0:300.0},{26,-30},{27,.8},{187,shelf_code(1+high+3*ch,60,12)},{2001,60},
+             {28,(double)bell},{29,2500},{30,-24},{31,2},{32,0}};
+    Params q=merge(p,{{24,0}});
+    char nm[96]; std::snprintf(nm,sizeof nm,"%s shelf %s filter%d eng%d%s",high?"high":"low",ch==2?"Side":"Mid",ft,eng,bell?" with a bell":"");
+    groups.push_back({Case{nm,48000,128,&syn,{{0,p}},{}},{{nm,Case{nm,48000,128,&syn,{{0,q}},{}},ch==2?0:1}}});
+  }
+  for(auto& G:groups) if(s.mine()){
+    auto a=render(fx,G.with,false); long n=G.with.sig->n;
+    for(auto& J:G.checks){
+      auto b=render(fx,J.without,false); double pk=0;
+      require(a.out.size()==b.out.size(),"size");
+      for(long k=0;k<n;k++){
+        double x=J.other==0 ? .5*(a.out[k]+a.out[n+k]) : .5*(a.out[k]-a.out[n+k]);
+        double y=J.other==0 ? .5*(b.out[k]+b.out[n+k]) : .5*(b.out[k]-b.out[n+k]);
+        pk=std::max(pk,std::abs(x-y));
+      }
+      // In Canopy any Mid or Side point, a bell too, moves the solver of the other half by a rounding step.
+      const double limit=J.name.find("filter1")!=std::string::npos && J.name.find("with a bell")!=std::string::npos ? -110 : -120;
+      report(finite(a.out) && db(pk)<limit,J.name,"other half changed by %.1f dBFS",db(pk));
     }
-    report(finite(a.out) && db(pk)<-120,J.name,"other half changed by %.1f dBFS",db(pk));
   }
 }
 
@@ -271,7 +540,7 @@ void clicks(const std::string& fx,Shard s){
 }
 
 // Clicks around the switch, the steady state against a fresh start in the new setting, native against JSFX.
-void switching(const std::string& js,const std::string& emb,Shard s){
+void switching(const std::string& js,const std::string& emb,Shard s,bool grouped){
   auto& S=signals();
   // 9.2 s at 48 kHz: dense, drum, dense.
   Signal longsig{2,3*S.dense.n,std::vector<double>(6*S.dense.n)};
@@ -281,18 +550,35 @@ void switching(const std::string& js,const std::string& emb,Shard s){
     std::copy_n(a.x.data()+c*a.n,a.n,longsig.x.data()+c*longsig.n+k*a.n);
     std::copy_n(b.x.data()+c*b.n,b.n,longdrum.x.data()+c*longdrum.n+k*b.n);
   }
-  for(int rate:{44100,48000,96000}) for(int eng:{1,0}) for(int a=0;a<3;a++) for(int b=0;b<3;b++) if(a!=b) for(int sig=0;sig<2;sig++) if(s.mine()){
+  const auto in_group=[&](int rate,int sig){
+    const int ri=rate==44100?0:rate==48000?1:2;
+    return (ri*2+sig)%s.count==s.index;
+  };
+  // Static reference renders repeat across transitions within one (rate, sig) group.
+  std::map<std::tuple<int,int,int,int>,Render> aligned_refs;
+  std::map<std::tuple<int,int,int,int>,std::pair<Audio,int>> raw_refs;
+  auto aligned_ref=[&](int rate,int eng,int res,int sig)->const Render&{
+    const auto key=std::make_tuple(rate,eng,res,sig);
+    auto it=aligned_refs.find(key);
+    if(it==aligned_refs.end()){
+      const Signal* x=sig?&longdrum:&longsig;
+      Params p{{1,100},{2,-6},{3,20},{12,0},{13,0},{14,18},{152,(double)eng},{18,(double)res},
+               {24,1},{25,180},{26,-24},{27,2},{28,1},{29,3000},{30,-18},{31,8},{32,1},{33,9000},{34,-12},{35,1}};
+      it=aligned_refs.emplace(key,render(js,Case{"static",rate,128,x,Events{{0,p}},{}},false)).first;
+    }
+    return it->second;
+  };
+  for(int rate:{44100,48000,96000}) for(int eng:{1,0}) for(int a=0;a<3;a++) for(int b=0;b<3;b++) if(a!=b) for(int sig=0;sig<2;sig++) if(grouped?in_group(rate,sig):s.mine()){
     const Signal* x=sig?&longdrum:&longsig; long n=x->n;
     // Hard settings: Depth 100, Threshold -6, fast, 18 dB cap, three points.
     Params p{{1,100},{2,-6},{3,20},{12,0},{13,0},{14,18},{152,(double)eng},{18,(double)a},
              {24,1},{25,180},{26,-24},{27,2},{28,1},{29,3000},{30,-18},{31,8},{32,1},{33,9000},{34,-12},{35,1}};
     long t1=rate+37;   // 1 s, mid-hop
     Events sw{{0,p}}; sw[t1]={{18,(double)b}};
-    Params pa=p, pb=p; pb[18]=b;
     auto ra=render(js,Case{"switch",rate,128,x,sw,{}},false);
     auto rn=render(emb,Case{"switch",rate,128,x,sw,{}},false);
-    auto fa=render(js,Case{"static a",rate,128,x,Events{{0,pa}},{}},false);
-    auto fb=render(js,Case{"fresh b",rate,128,x,Events{{0,pb}},{}},false);
+    const auto& fa=aligned_ref(rate,eng,a,sig);
+    const auto& fb=aligned_ref(rate,eng,b,sig);
     long st=rate/2;
     double sx=maxstep(x->x,n,st,n), ss=std::max(maxstep(fa.out,n,st,n),maxstep(fb.out,n,st,n)), sa=maxstep(ra.out,n,st,n);
     double hx=hfburst(x->x,n,st,n,rate), hs=std::max(hfburst(fa.out,n,st,n,rate),hfburst(fb.out,n,st,n,rate)), ha=hfburst(ra.out,n,st,n,rate);
@@ -310,7 +596,8 @@ void switching(const std::string& js,const std::string& emb,Shard s){
   // Keep the 110 Hz dry click probe and also require deep compression on
   // an in-band tone. Exercise both implementations with transport running.
   const ysfx_time_info_t play{120,1,0,0,{4,4}};
-  for(int rate:{44100,48000,96000}) for(int eng:{1,0}) for(int a=0;a<3;a++) for(int b=0;b<4;b++) if(a!=b && (b<3 || eng==1)) if(s.mine()){
+  long tone_seen=0;
+  for(int rate:{44100,48000,96000}) for(int eng:{1,0}) for(int a=0;a<3;a++) for(int b=0;b<4;b++) if(a!=b && (b<3 || eng==1)) if(grouped?(tone_seen++%s.count==s.index):s.mine()){
     const long n=2*rate/128*128,t1=rate+37;
     const int delay=(int)std::lround(.003*rate), expected=b==3?0:eng*delay;
     const auto level=[&](const Audio& x){ return 10*std::log10(hfburst(x,n,t1-rate/20,t1+rate*3/10,rate)+1e-30); };
@@ -349,7 +636,7 @@ void switching(const std::string& js,const std::string& emb,Shard s){
            burst,db(cut),dry,db(dry_error),parity,ok?"ok":"check");
   }
   // With the transport running, both directions must change delay on the requested block.
-  for(int rate:{44100,48000,96000}) for(int from:{1,0}) for(int a=0;a<3;a++) for(int b:{a,(a+1)%3}) for(int sig=0;sig<2;sig++) if(s.mine()){
+  for(int rate:{44100,48000,96000}) for(int from:{1,0}) for(int a=0;a<3;a++) for(int b:{a,(a+1)%3}) for(int sig=0;sig<2;sig++) if(grouped?in_group(rate,sig):s.mine()){
     const Signal* x=sig?&longdrum:&longsig; long n=x->n; int to=1-from;
     Params p{{1,100},{2,-6},{3,20},{12,0},{13,0},{14,18},{152,(double)from},{18,(double)a},
              {24,1},{25,180},{26,-24},{27,2},{28,1},{29,3000},{30,-18},{31,8},{32,1},{33,9000},{34,-12},{35,1}};
@@ -364,10 +651,21 @@ void switching(const std::string& js,const std::string& emb,Shard s){
       ysfx_time_info_t stop{120,0,0,0,{4,4}}; ysfx_set_time_info(e.p,&stop);
       Audio z(256,0.0); double* q[2]={z.data(),z.data()+128}; e.run(q,2,128); stopped=e.delay();
       return y; };
-    std::vector<int> pd, pf, pn;
-    auto ys=raw(js,p,true,pd); const int after=stopped; auto yn=raw(emb,p,true,pn); const int after_native=stopped; auto yf=raw(js,pb,false,pf);
-    Params pa=p; std::vector<int> pq; auto ya=raw(js,pa,false,pq);
-    const int d0=pq[0], d1=pf[0];
+    auto raw_ref=[&](int eng,int res)->const std::pair<Audio,int>&{
+      const auto key=std::make_tuple(rate,eng,res,sig);
+      auto it=raw_refs.find(key);
+      if(it==raw_refs.end()){
+        Params q=p; q[152]=(double)eng; q[18]=(double)res;
+        std::vector<int> pdcs;
+        auto y=raw(js,q,false,pdcs);
+        it=raw_refs.emplace(key,std::make_pair(std::move(y),pdcs[0])).first;
+      }
+      return it->second;
+    };
+    std::vector<int> pd, pn;
+    auto ys=raw(js,p,true,pd); const int after=stopped; auto yn=raw(emb,p,true,pn); const int after_native=stopped;
+    const auto& [yf,d1]=raw_ref(to,b);
+    const auto& [ya,d0]=raw_ref(from,a);
     // v1 Heron updates reported PDC immediately on Eff (0.003*sr) <-> Live (0).
     const int dend=pd.back();
     bool delay_ok=dend==d1 && after==d1 && after_native==d1 && pd==pn;
@@ -388,7 +686,7 @@ void switching(const std::string& js,const std::string& emb,Shard s){
     report(ok && finite(ys),nm,"delay %d -> %d, stopped %d (fresh %d), step %.1f vs %.1f dBFS, burst %+.2f dB, quiet samples %ld, %s within %.1f dBFS, native vs JSFX %.1f dBFS",d0,dend,after,d1,db(sw_step),db(ref_step),10*std::log10(hsw/href),quiet,"settles to a fresh start",null,native);
   }
   // Stress: Resolution changes every 150-450 ms (some back before the switch completes), extreme settings, mid-hop.
-  for(int rate:{48000,96000}) for(int eng:{1,0}) for(int sig=0;sig<2;sig++) if(s.mine()){
+  for(int rate:{48000,96000}) for(int eng:{1,0}) for(int sig=0;sig<2;sig++) if(grouped?in_group(rate,sig):s.mine()){
     const Signal* x=sig?&longdrum:&longsig; long n=x->n;
     Params p{{1,100},{2,-12},{3,0},{12,0},{13,0},{14,24},{152,(double)eng},{18,1}};
     for(int j=0;j<8;j++){ int k=24+4*j; p[k]=1; p[k+1]=150*std::pow(2.0,j*0.95); p[k+2]=-36; p[k+3]=j%3==0?40:j%3==1?.3:4; }
@@ -407,7 +705,7 @@ void switching(const std::string& js,const std::string& emb,Shard s){
 
 // The old script saves, the new one loads: every setting kept, new settings at their defaults, the same audio.
 void upgrade(const std::string& before,const std::string& now){
-  const int old_count=[&]{ Fx a(before); int n=0; while(n<283 && ysfx_slider_exists(a.p,n)) n++; return n; }();
+  const int old_count=[&]{ Fx a(before); int n=0; while(n<385 && ysfx_slider_exists(a.p,n)) n++; return n; }();
   std::mt19937 g(4); auto pick=[&](double lo,double hi){ return std::uniform_real_distribution<double>(lo,hi)(g); };
   for(int project=0;project<6;project++){
     Fx a(before),b(now);
@@ -431,7 +729,7 @@ void upgrade(const std::string& before,const std::string& now){
         if(st->sliders[j].index==250) st->sliders[j].index=282;
     }
     require(ysfx_load_state(b.p,st),"load the old state"); ysfx_state_free(st);
-    int wrong=0; for(int i=0;i<283;i++) if(ysfx_slider_exists(b.p,i)){ ysfx_slider_range_t r; ysfx_slider_get_range(b.p,i,&r);
+    int wrong=0; for(int i=0;i<385;i++) if(ysfx_slider_exists(b.p,i)){ ysfx_slider_range_t r; ysfx_slider_get_range(b.p,i,&r);
       const int from=native && i==282 ? 250 : i;
       const bool saved=from<old_count && !(native && i==250);
       wrong+=ysfx_slider_get_value(b.p,i)!=(saved ? ysfx_slider_get_value(a.p,from) : r.def); }
@@ -440,23 +738,61 @@ void upgrade(const std::string& before,const std::string& now){
     for(long i=0;i+128<=n;i+=128){ double* p[2]={y.data()+i,y.data()+n+i}; double* q[2]={z.data()+i,z.data()+n+i}; a.run(p,2,128); b.run(q,2,128); da=a.delay(); db_=b.delay(); }
     double peak=0; const long shift=std::max(da,db_); for(int c=0;c<2;c++) for(long i=0;i+shift<n-128;i++) peak=std::max(peak,std::abs(y[c*n+i+da]-z[c*n+i+db_]));
     report(wrong==0 && da==db_ && finite(y) && finite(z) && db(peak)<-120,"project "+std::to_string(project+1)+" from a "+std::to_string(old_count)+"-parameter version","%d settings differ, audio differs by %.1f dBFS, delay %d -> %d",wrong,db(peak),da,db_); } }
+
+// Shape & channel as a lane that glides. On its way from one shape to the next it passes numbers that mean something
+// else since 1.6. A project of an earlier version must not hear that, a shelf made since must keep its sound.
+void glides(const std::string& before,const std::string& now){
+  const auto fill=[](Fx& f,bool shelf){ int k=0;
+    for(auto [i,v]:std::vector<std::pair<int,double>>{{1,80},{2,10},{4,0},{8,50},{14,18},{152,0}}) f.set(i,v);
+    for(double hz:{150.,700.,2500.,7000.}){ f.set(24+4*k,1); f.set(25+4*k,hz); f.set(26+4*k,-20); f.set(27+4*k,1); f.set(187+k,shelf?shelf_code(k<2?1:2,50,12):0); k++; } };
+  const ysfx_time_info_t stopped{120,0,0,0,{4,4}}, playing{120,1,0,0,{4,4}};
+  const auto fresh=[&](Fx& f){ ysfx_set_time_info(f.p,&stopped); f.start(48000,128); };
+  // Shape by shape, 0.8 s each. "clicked" is what a lane looks like after clicks on the shape buttons: hold, then a shorter glide.
+  const auto play=[&](Fx& f,bool clicked,int only){ ysfx_set_time_info(f.p,&playing); const Signal& x=signals().dense; const long n=x.n; Audio y(x.x); const int stops[4][4]={{0,1,2,0},{0,2,1,0},{3,5,4,3},{8,6,7,8}};
+    for(long i=0;i+128<=n;i+=128){ const double t=i/48000./.8; const int leg=(int)t%3; double u=t-(int)t; if(clicked) u=std::clamp((u-.5)*2,0.,1.);
+      for(int k=0;k<4;k++) if(only<0 || k==only) f.set(187+k,(double)(float)(stops[k][leg]+u*(stops[k][leg+1]-stops[k][leg])));
+      double* p[2]={y.data()+i,y.data()+n+i}; f.run(p,2,128); }
+    return y; };
+  const auto apart=[&](const Audio& a,const Audio& b){ return db(peakdiff(a,b,signals().dense.n,0)); };
+  for(bool clicked:{false,true}){
+    Fx a(before),b(now); fresh(a); fresh(b); fill(a,false); a.set(ysfx_slider_exists(a.p,282)?283:251,0);
+    auto* st=ysfx_save_state(a.p); require(st,"save the old state");
+    if(ysfx_slider_exists(b.p,282) && !ysfx_slider_exists(a.p,282)) for(uint32_t j=0;j<st->slider_count;++j) if(st->sliders[j].index==250) st->sliders[j].index=282;
+    require(ysfx_load_state(b.p,st),"load the old state"); ysfx_state_free(st);
+    const auto x=play(a,clicked,-1),y=play(b,clicked,-1);
+    report(finite(y) && apart(x,y)<-120,std::string(clicked?"clicked":"drawn")+" shape lanes of an older project","audio differs by %.1f dBFS",apart(x,y)); }
+  // The same lanes on shelves made since 1.6, saved without the mark of this version: builds before 1.6.1 wrote such projects.
+  Fx c(now),d(now),e(now); fresh(c); fresh(d); fresh(e); fill(c,true); auto* st=ysfx_save_state(c.p); require(st && st->data_size>24,"save a new state");
+  require(ysfx_load_state(e.p,st),"load it"); st->data_size-=24; require(ysfx_load_state(d.p,st),"load it without the mark");
+  { // The view: a new copy opens in Carved spectrum, a project keeps it, an older one opens in Cut curtain and undo never switches it.
+    Fx f(now); fresh(f); const bool kept=*f.var("carved")==1 && *e.var("carved")==1, plain=*d.var("carved")==0; st->data_size+=24; require(ysfx_load_state(d.p,st),"undo"); st->data_size-=24;
+    const bool ok=kept && plain && *d.var("carved")==0; printf("%s the view of new and older projects | new copy and its project %s, older project %s, after undo %s\n",ok?"PASS":"FAIL",kept?"carved":"wrong",plain?"curtain":"wrong",*d.var("carved")==0?"unchanged":"switched");
+    require(ysfx_load_state(d.p,st),"load it without the mark again"); } ysfx_state_free(st);
+  const auto x=play(c,false,3),y=play(d,false,3),z=play(e,false,3);
+  report(x==y && x==z,"shelves made since 1.6 keep their sound","audio differs by %.1f and %.1f dBFS",apart(x,y),apart(x,z)); }
 }
 
 int main(int argc,char** argv) try {
   const std::string cmd=argc>2 ? argv[1] : "";
-  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="identity" || cmd=="null" || cmd=="switch" || cmd=="upgrade";
+  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="identity" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
   require(argc>(two?3:2),"usage: see the top of sweep.cpp");
-  const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1"; const auto slash=last.find('/');
-  const Shard s{std::stoi(last),std::stoi(last.substr(slash+1))};
+  const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1";
+  const bool grouped=!last.empty() && last[0]=='g';
+  const std::string frac=grouped?last.substr(1):last;
+  const auto slash=frac.find('/');
+  const Shard s{std::stoi(frac),std::stoi(frac.substr(slash+1))};
   if(cmd=="identity") identity(argv[2],argv[3],s);
   else if(cmd=="steepness") steepness(argv[2],argv[3],s);
-  else if(cmd=="edge") edge(argv[2],argv[3],s);
+  else if(cmd=="edge"){ edge(argv[2],argv[3],s); lower(argv[2],argv[3],s); }
+  else if(cmd=="shelf") shelf(argv[2],argv[3],s),shelf_feel(argv[2],argv[3],s);
+  else if(cmd=="several") several(argv[2],argv[3],s);
+  else if(cmd=="bells") bells(argv[2],argv[3],s);
   else if(cmd=="null") null(argv[2],argv[3],s);
   else if(cmd=="isolation") isolation(argv[2],s);
   else if(cmd=="other") other(argv[2],s);
   else if(cmd=="clicks") clicks(argv[2],s);
-  else if(cmd=="switch") switching(argv[2],argv[3],s);
-  else if(cmd=="upgrade") upgrade(argv[2],argv[3]);
+  else if(cmd=="switch") switching(argv[2],argv[3],s,grouped);
+  else if(cmd=="upgrade") upgrade(argv[2],argv[3]),glides(argv[2],argv[3]);
   else require(false,"unknown command "+cmd);
   return failures?1:0;
 } catch(const std::exception& e){ std::printf("FAIL %s | stopped\n",e.what()); return 2; }

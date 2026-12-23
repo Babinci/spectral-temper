@@ -10,6 +10,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -17,6 +18,26 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 DROP = ("XAUTHORITY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "PIPEWIRE_REMOTE", "PULSE_SERVER", "JACK_DEFAULT_SERVER")
+MIN_FREE_MB = 8192
+_LAUNCH_LOCK = threading.Lock()
+
+
+def available_mb():
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) // 1024
+    return 0
+
+
+def wait_for_memory(min_mb=MIN_FREE_MB, timeout=120):
+    deadline = time.monotonic() + timeout
+    while True:
+        avail = available_mb()
+        if avail >= min_mb:
+            return avail
+        if time.monotonic() >= deadline:
+            raise Dead(f"only {avail} MB memory available, need at least {min_mb} MB to start REAPER")
+        time.sleep(0.5)
 
 
 class Dead(RuntimeError):
@@ -64,7 +85,11 @@ class Rig:
         if not number.isdigit():
             raise Dead(f"Xvfb did not start, see {self.work}/xvfb.log")
         self.display = ":" + number
-        self.launch()
+        try:
+            self.launch()
+        except BaseException:   # "with" does not clean up after a failed start
+            self.__exit__()
+            raise
         return self
 
     def __exit__(self, *_):
@@ -78,12 +103,14 @@ class Rig:
                     GATE_DIR=str(self.cmd), LC_ALL="C.UTF-8")
 
     def launch(self):
-        shutil.rmtree(self.cmd, ignore_errors=True)
-        self.cmd.mkdir()
-        self.n = 1
-        with open(self.work / "reaper.log", "a") as log:
-            self.p = subprocess.Popen([self.reaper, "-newinst", "-nosplash", "-cfgfile", str(self.profile / "reaper.ini"), str(HERE / "server.lua")],
-                                      cwd=self.work, env=self.env(), stdout=log, stderr=log, start_new_session=True)
+        with _LAUNCH_LOCK:
+            wait_for_memory()
+            shutil.rmtree(self.cmd, ignore_errors=True)
+            self.cmd.mkdir()
+            self.n = 1
+            with open(self.work / "reaper.log", "a") as log:
+                self.p = subprocess.Popen([self.reaper, "-newinst", "-nosplash", "-cfgfile", str(self.profile / "reaper.ini"), str(HERE / "server.lua")],
+                                          cwd=self.work, env=self.env(), stdout=log, stderr=log, start_new_session=True)
         self.lua("return 1", timeout=60)
 
     def restart(self):

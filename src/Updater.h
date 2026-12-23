@@ -374,7 +374,7 @@ public:
         juce::File engines = EngineStore::defaultFolder();
         std::function<void()> engineInstalled;  // called on the worker thread
     };
-    struct Snapshot { State state; juce::String text; std::optional<Release> release; bool restart = false; };
+    struct Snapshot { State state; juce::String text; std::optional<Release> release; bool restart = false; juce::String hint{}; };
 
     explicit Updater(Options o) : Thread("Shaper updates"), opt(std::move(o)) {
         fetch.timeoutMs = opt.timeoutMs;
@@ -399,7 +399,12 @@ public:
         const auto s = readSettings();
         const auto saved = s["channel"].toString();
         if (saved == "latest") return Channel::latest;
-        if (saved == "beta") return Channel::beta;
+        if (saved == "beta") {
+            // There are no public beta versions. A choice stored before 1.6.1 goes back to Stable releases.
+            if ((int)s["channelSchema"] < 3 && defaultChannel(opt.current) == Channel::stable)
+                return Channel::stable;
+            return Channel::beta;
+        }
         if (saved == "stable") {
             // Earlier beta builds had no "beta" channel option; migrate their default cleanly.
             if ((int)s["channelSchema"] < 2 && defaultChannel(opt.current) == Channel::beta)
@@ -411,7 +416,7 @@ public:
     void setChannel(Channel c) {
         auto s = readSettings();
         setProperty(s, "channel", channelKey(c));
-        setProperty(s, "channelSchema", 2);
+        setProperty(s, "channelSchema", 3);
         writeSettings(s);
         if (!isThreadRunning()) set(State::idle, {});
     }
@@ -421,7 +426,7 @@ public:
 
     Snapshot snapshot() const {
         const juce::ScopedLock guard(lock);
-        return {state, text, release, restart};
+        return {state, text, release, restart, hint};
     }
 
     // The newer of this binary and the engine library installed for it.
@@ -440,23 +445,29 @@ public:
         if (auto r = fetch.get(juce::URL(opt.api), body, 4 << 20, "application/vnd.github+json"); r.failed())
             return fail("Check failed: " + r.getErrorMessage());
         const auto ch = channel();
-        const auto found = newestRelease(juce::JSON::parse(body.toString()), opt.os, ch);
+        const auto list = juce::JSON::parse(body.toString());
+        if (!list.isArray()) return fail("Check failed: the answer is not a list of releases");
+        if (list.size() == 0) return fail("Check failed: the server sent an empty list. Try again later");
+        const auto found = newestRelease(list, opt.os, ch);
+        const auto newestPublic = newestRelease(list, opt.os, Channel::stable);
         const auto current = Version::parse(this->current());
         if (!current) return fail("Check failed: invalid version");
-        if (!found) {
-            if (ch == Channel::stable) {
-                const juce::ScopedLock guard(lock);
-                release = std::nullopt;
-                state = State::current;
-                text = "Up to date (" + current->text + ") - no stable release yet";
-                return;
-            }
-            return fail("Check failed: no release for this system");
-        }
+        if (!found && ch != Channel::stable) return fail("Check failed: no release for this system");
         const juce::ScopedLock guard(lock);
         release = found;
-        if (*current < found->version) { state = State::available; text = found->version.text + " available"; }
-        else { state = State::current; text = "Up to date (" + current->text + ")"; }
+        if (found && *current < found->version) {
+            state = State::available;
+            text = found->version.text + " available";
+            hint = {};
+            return;
+        }
+        state = State::current;
+        text = current->text + " is installed. "
+             + (newestPublic ? "The newest public version is " + newestPublic->version.text + "."
+                             : juce::String("There is no public version yet."));
+        hint = ch == Channel::stable
+            ? "Test versions are under Beta releases. To get one, choose it in the Channel list below and check again."
+            : "Test versions are included in this check. There is none newer than yours.";
     }
 
     void runInstall() {
@@ -584,7 +595,7 @@ private:
     Fetch fetch;
     mutable juce::CriticalSection lock;
     State state = State::idle;
-    juce::String text;
+    juce::String text, hint;
     bool restart = false;
     std::optional<Release> release;
     Job job = Job::check;
@@ -602,6 +613,7 @@ private:
         const juce::ScopedLock guard(lock);
         state = s;
         text = std::move(t);
+        hint = {};
         restart = false;
     }
     void fail(const juce::String& why) { set(State::failed, why); }

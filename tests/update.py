@@ -69,6 +69,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0"); self.end_headers(); return
         if part[0] == "api" and part[1] == "hang":
             time.sleep(30); return
+        if part[0] == "api" and part[1] == "empty": return self.send(b"[]", kind="application/json")
         if part[0] == "api":
             kind = part[1]
             dl_prefix = "old-redirect" if kind == "engine" else "redirect"
@@ -135,15 +136,18 @@ check("Check failed: No connection" in out and took < 5, f"offline: refused conn
 out, took = run(api("hang"), "1.0.0-beta.4", home, 2000)
 check("Check failed" in out and took < 15, f"server that never answers: gave up after {took:.1f} s")
 
+out, _ = run(api("empty"), "1.0.0-beta.4", home)
+check("Check failed: the server sent an empty list" in out, "empty answer: says so, and does not blame the system")
+
 out, _ = run(api("good"), f"{V}", home, 4000, "linux", "beta")
-check(f"Up to date ({V})" in out, "Beta, same version: Up to date (draft beta.99 and main build ignored)")
+check(f"{V} is installed. " in out and "Test versions are included" in out, "Beta, same version: nothing newer (draft beta.99 and main build ignored)")
 out, _ = run(api("betaonly"), "1.0.0-beta.21", home, 4000, "linux", "stable")
-check("Up to date (1.0.0-beta.21) - no stable release yet" in out, "Stable ignores beta releases when no stable release exists")
+check("1.0.0-beta.21 is installed. There is no public version yet." in out and "Test versions are under Beta releases" in out, "Stable ignores beta releases, names the installed version and says where test versions are")
 out, _ = run(api("good"), f"{V}", home, 4000, "linux", "latest")
 check(f"check: {NEW_VER} available" in out and f"install: {NEW_VER} installed" in out,
       f"Latest, on {V} (no engine asset): offers and stages the main build {NEW_VER}")
 out, _ = run(api("good"), f"{NEW_VER}", fresh_home("latest-current"), 4000, "linux", "latest")
-check(f"Up to date ({NEW_VER})" in out, "Latest, on the newest main build: Up to date")
+check(f"{NEW_VER} is installed. " in out, "Latest, on the newest main build: nothing newer")
 
 for kind, expect in [("badsum", "Checksum mismatch, nothing was installed"),
                      ("evil", "Install failed: Unsafe archive path"),
@@ -199,7 +203,7 @@ check(f"Updated to {NEW_VER} live in every open instance" in out
       "engine-live: installed shared library live without touching plug-in binary or asking to restart")
 
 out2, _ = run(api("engine"), "1.0.0-beta.4", home, 4000, "linux", "latest")
-check(f"Up to date ({NEW_VER})" in out2, "after live engine update, check counts the installed engine library")
+check(f"{NEW_VER} is installed. " in out2, "after live engine update, check counts the installed engine library")
 
 # Next start loads the installed engine shared library; tampering falls back to bundled.
 env = {**os.environ, "HOME": str(home)}; env.pop("XDG_CONFIG_HOME", None)

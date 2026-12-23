@@ -1,0 +1,14 @@
+# The versions people have. The update stage starts from each of them and presses Update.
+#
+# from | version | SHA-256 of its SHA256SUMS file      a version on the release page
+# test | version | SHA-256 of its SHA256SUMS file      a build that never was there
+# through | version | older version                    the version, reached by the button from the older one
+#   The files sit in $SFS_RELEASES/<version>/ (default ~/.cache/sfs-gate/releases): SHA256SUMS,
+#   Spectral-Temper-Linux-x86_64.tar.gz, Spectral-Temper-engine-Linux-x86_64.so and Spectral-Temper.jsfx.
+#   Take them from the release page. Without them the stage is red.
+# known | name of a check | why it may fail
+from | 1.4.0 | 191178f2677498d9656d72d74f370551351548ee50db81df851ad31de612ac8b
+from | 1.5.0 | 977b966ff3ff7f14b8ae841615c8a3a7a46084dbfbe5d033e680cedb5d511914
+test | 1.6.0 | 02d3621d52b8724a70ea98a518dde1fee056b0e85359546dd5cea0099d9d7c33
+through | 1.5.0 | 1.4.0
+known | 1.5.0 from 1.4.0 to *: a VST3 copy added before the restart closes REAPER | the released 1.4.0 files close REAPER here, a newer version cannot repair them. The window asks for the restart

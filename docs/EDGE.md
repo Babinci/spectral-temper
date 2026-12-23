@@ -1,37 +1,60 @@
-# Edge on a Dynamic Shelf
+# Sharp and Edge on a shelf
 
-If a vocal brings up a little rumble with each loud word, try a **Dynamic low shelf** around **80 Hz**. Start with **3 dB Max cut**. Pull the point down until the shelf moves on those words. Raise **Edge** to go from **Off** to **50%** (Medium). Listen for a cleaner bottom end with the same weight in the voice. If the bass loses its fundamentals, go back to Off.
+If a vocal brings up rumble with each loud word, put a **Low shelf** around **80 Hz** and pull it down until the coral curve moves on those words. Start with **3 dB Max cut**. Raise **Edge** if the lowest rumble still comes through. If the bass loses its weight, bring Edge back down.
 
-![Dynamic low shelf with the gold curve falling toward 20 Hz](../screenshots/edge-low.png)
+![Low shelf with the coral curve falling toward 20 Hz](../screenshots/edge-low.png)
 
-For splashy cymbals, start with a **Dynamic high shelf** around **6 kHz**, **2 dB Max cut** and Edge at **50%**. Check the air above the vocal in the whole mix. Use **100%** (Steep) if the very top still pokes through. If a single frequency hurts, use a bell there instead.
+For splashy cymbals, try a **High shelf** around **6 kHz** with **2 dB Max cut**. Keep **Sharp** low to bring the whole top down together. If one whistle in there hurts, raise Sharp and the shelf goes after the whistle.
 
-![Dynamic high shelf with the gold curve falling toward 20 kHz](../screenshots/edge-high.png)
+![High shelf with the coral curve falling toward 20 kHz](../screenshots/edge-high.png)
 
-## How far does it go?
+## What each control does
 
-**Max cut** limits the main shelf. Edge can go beyond both the point and global Max cut. It follows the amount the shelf is actually cutting. When the shelf rests, Edge adds nothing.
+| Control | What you hear |
+|---|---|
+| Sharp 0% | The whole side of the shelf comes down together. |
+| Sharp 50% | The peak gets its full cut. The rest of the side gets less, and least far away from the peak. |
+| Sharp 100% | Mostly the peaks come down. Sound close to a peak follows it a little and the rest usually stays. With a very low threshold on a dense track the sound between the peaks can come down too. |
+| Edge 0% | No extra cut at the end. |
+| Edge 100% | Up to 12 dB more at 20 Hz or 20 kHz, and never more than the shelf is already cutting. |
+| Max cut | The limit for the broad move, the peaks and Edge together. |
 
-| Edge | Extra at the far end | If the shelf is cutting 4 dB |
-|---|---|---|
-| Off | None | 4 dB total |
-| 50% (Medium) | Up to half as much again, capped at 6 dB extra | Up to 6 dB total |
-| 100% (Steep) | Up to the same again, capped at 12 dB extra | Up to 8 dB total |
+At Sharp 0% the broad move already takes the whole side to its limit, so Edge has little or nothing to add. It does more as you raise Sharp. When the shelf rests, Edge does nothing.
 
-**Slope** and **Sharpness** set the transition around the corner. **Listens to** sets which frequencies trigger the shelf. Edge changes the far end of the gold curve. The closer the corner is to 20 Hz or 20 kHz, the less room there is to bend. Read the actual end cut next to the main shelf reading. Both describe the wet shelf before Mix. At a partial Mix, phase also affects what you hear.
+The closer the corner is to 20 Hz or 20 kHz, the less room Edge has to bend.
 
-## An example at 50 Hz
+## A ringing note at 95 Hz
 
-With a 50 Hz tone driving an 80 Hz low shelf, a quiet 20 Hz tone came down an extra 5.23 dB at 100%. The change at 50 Hz was 0.03 dB.
+A low shelf at 150 Hz, a loud tone at 95 Hz and noise below it. The table shows how much came out.
 
-| Edge | Cut at 20 Hz | At 50 Hz | At 80 Hz | At 120 Hz |
-|---|---:|---:|---:|---:|
-| Off | 5.70 | 4.42 | 3.00 | 1.75 |
-| 50% (Medium) | 8.00 | 4.43 | 3.00 | 1.75 |
-| 100% (Steep) | 10.93 | 4.45 | 3.00 | 1.75 |
+| Sharp | At the tone | A third of an octave below | At 22 Hz, Edge 0% | At 22 Hz, Edge 50% | At 22 Hz, Edge 100% |
+|---:|---:|---:|---:|---:|---:|
+| 0% | 16.9 | 17.2 | 17.5 | 17.5 | 17.5 |
+| 25% | 16.6 | 14.1 | 12.2 | 14.9 | 17.4 |
+| 50% | 16.2 | 11.0 | 7.2 | 12.2 | 17.2 |
+| 75% | 15.9 | 8.6 | 3.7 | 8.9 | 14.4 |
+| 100% | 15.7 | 6.9 | 0.8 | 5.2 | 10.8 |
 
-All values in dB. Spectral Temper 1.4.0, 48 kHz, Live, stereo, 100% wet, 6 dB Max cut, Slope 4, Sharpness 33%, 12 ms attack and 70 ms release. A steady 50 Hz tone on the left held the shelf at its limit. Quiet tones on the right measured its response over the last second of three. A regular spectral shelf can give a different result because each frequency reacts separately.
+All values in dB. Measured on a build shortly before 1.6.1, 48 kHz, Heron, Live, 12 dB/oct, 18 dB Max cut, 100% wet. The coral curve was within 1 dB of the cut on test tones.
 
-Edge uses two minimum-phase shelf sections. They share the original gain movement, so Live still adds zero samples of delay. Like other minimum-phase filters, they shift phase around the bend. Check the low end in context when you blend in the dry track.
+The filters in a shelf are minimum phase, so Live still adds zero samples of delay. They shift phase around the bend. Check the low end in context when you blend in the dry track.
+
+## A ringing note that stands out of noise
+
+The note above is already close to Max cut, so Sharp barely changes it. A softer note that stands out of noise comes down further as Sharp goes up.
+
+A high shelf at 3 kHz with the point at −30 dB, on noise with a held tone at 4.7 kHz:
+
+| Sharp | At the tone | Noise at 8 kHz |
+|---:|---:|---:|
+| 0% | 3.7 | 4.1 |
+| 50% | 4.7 | 3.0 |
+| 100% | 5.4 | 2.2 |
+
+All values in dB. 48 kHz, Heron, Live, 12 dB/oct, Threshold +22 dB, Depth 21%, main Sharpness 33%, Knee 6 dB, 18 dB Max cut.
+
+## Processor load
+
+A shelf that reacts takes some processing. On my Linux PC (Core i5-13600KF) the whole VST3 used about **2.4%** of one core with one shelf and **3.6%** with six. One bell took 0.8% and six bells 1.4%. That is the average of five renders of a one-minute mix in REAPER, with the window closed.
 
 [How the filters work](FILTER-DESIGN.md) · [Back to Spectral Temper](../README.md)

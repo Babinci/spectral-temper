@@ -1,37 +1,75 @@
 # Spectral Temper
 
-**Take 18 dB off a ringing note or ease the whole top end down by 2 dB.**
+**A free plug-in that turns harsh sound down while it sticks out, and backs off in between.**
 
-I pushed Heron to **18 dB of gain reduction** and it still sounded natural to me. That reading shows the deepest cut at one frequency. Watch the coral curve to see how much of the sound around it stays untouched.
+<img src="screenshots/first-opening.png" width="800" alt="Spectral Temper just after opening. A mix plays under the gold line with three example points, and the cut reads 0 dB">
 
-Free, open-source spectral dynamics for vocals, instruments and full mixes • **1.5.0** • Stereo VST3, CLAP and REAPER JSFX
+*This is how it opens. The gold line sits above the sound, so nothing is cut yet. Pull **Threshold** down and the cut starts gently, at most 3 dB until you raise **Max cut**. The three points are examples you can move or delete.*
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.5.0/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.5.0/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.5.0/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.5.0/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.5.0/SHA256SUMS)
+<img src="screenshots/demos/voice-harsh.webp" width="800" alt="A sung voice playing in Spectral Temper. One point is dragged onto a harsh spot at 3.4 kHz, and the coral cut comes and goes with the singing">
+
+*A sung voice, one point at 3.4 kHz. The lower the gold line, the more gets cut. Coral is what comes out right now. It comes and goes with the harshness.*
+
+- **Harsh spots in a voice.** A ringing note, a sharp S or a broad harsh area. Put a point on it and pull it down. The cut comes only when it sticks out.
+- **Balance of a full mix or master.** Broad points hold mud and glare back when they build up. Set **Max cut** to a few dB.
+- **Gentle wide shelves.** Ease the whole top or bottom end down a little, only while that end is loud.
+
+I pushed Heron, the default filter, to **18 dB of gain reduction** and it sounded natural to me, controlling what I wanted. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
+
+**1.6.1** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
+
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 
-[Install and update](docs/INSTALL.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md) · [What’s new](docs/RELEASE-NOTES.md)
+[Install and update](docs/INSTALL.md) · [What’s new](docs/RELEASE-NOTES.md) · [Code signing policy](docs/CODE-SIGNING-POLICY.md)
 
-## Two ways to use it
+## Quick start
 
-**Resonance control.** If the same note rings on every loud word, put a narrow **Heron** point on it. Start at 80% Sharpness, Q 10 and 6 dB Max cut. Give it more room if the ring still pokes through. For a whistle that bends with the voice, try **Swallow**.
+1. Loop the harsh or crowded phrase. Lower the gold **Threshold** line until the problem starts to come down.
+2. Double-click the line at a peak, or right-click the graph to add a **Low** or **High shelf**. Drag down to catch more.
+3. Hold the headphone icon under the point (**Listen**) and drag to sweep by ear. Let go to hear the track. Switch on **Delta** to hear only what is being removed.
+4. If words or the snap of the drums come through in Delta, back off **Depth** or set a smaller **Max cut**. Turn Delta off, match **Output** to **Bypass** and check in the mix.
 
-**Gentle spectral balance.** If the whole chorus gets bright, start with **Canopy** at 20% Sharpness, Q 0.7 and 2 dB Max cut. A wide point lets nearby peaks move separately. Choose a **Dynamic high shelf** to bring the whole top end down together on the loud phrases.
+<img src="screenshots/demos/drag-and-drop.webp" width="600" alt="Double-clicking the gold line on a peak, pulling the point down, then holding Listen and sweeping to find the note">
 
-[Starting settings for vocals, buses and full mixes](docs/WHY-THE-FILTERS.md)
+**Threshold** sets how soon it cuts, **Depth** how strongly, and **Max cut** is the limit.
 
-<img src="screenshots/demos/drag-and-drop.webp" width="600" alt="Pulling a point down on a peak, sweeping with Listen and watching gain reduction">
+## Points
 
-## How far does a point reach?
+A point is a bell on the gold line. It reacts to how far a frequency sticks out above its neighbours, so a quiet harsh word can trigger it just like a loud one.
 
-Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q to set **Steepness**, or right-click it for a list. A gentle fall blends the move into nearby notes. A steep fall keeps more of those notes untouched. Double-click to return to the original Q-linked slope. [How to read the number](docs/STEEPNESS.md)
+**Q** sets how wide the point is. **Steepness** (**dB/oct** under Q) sets how quickly the cut fades out beside it. Low numbers blend the cut into its surroundings. High numbers keep it tight. The two are separate: change Q and Steepness stays where you put it. [How to read Steepness](docs/STEEPNESS.md)
 
-## Find the sound you want to take out
+<img src="screenshots/demos/group-q.webp" width="600" alt="Three points are selected with a box. One drag on Q narrows and widens all three, and each stays in proportion to the others">
 
-1. Loop the phrase that gets harsh. Lower the gold **Threshold** line until you see the peaks crossing it.
-2. Double-click the line at a peak. Drag down to catch more of it. Turn the wheel over the point to narrow or widen the band.
-3. Hold the headphones (**Listen**) and sweep to find the note. Let go to hear the track. Use **Delta** to hear what the plug-in takes out.
-4. If the words or the snap of the snare come through clearly in Delta, back off **Depth** or set a smaller **Max cut**. Switch Delta off, match the output level and check the whole mix.
+**Move several points together.** Draw a box around them and change Freq, Threshold, Q or Steepness once. They keep their proportions. If one point is twice as narrow as another, it stays twice as narrow. When the first one reaches its limit, they all stop.
+
+**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**, so together they never cut deeper than it. Shelves don’t add up. The deepest one wins.
+
+## Shelves that move with the song
+
+A shelf reacts to how loud its whole side gets. Right-click the graph, add a **High shelf** where the cymbals start to crowd the vocal and pull it down until the top settles on the loud hits. The coral curve shows how much comes out. The shelf pictures use **View → Cut curtain**, which draws the cut as a curve from the top.
+
+<img src="screenshots/demos/shelf-gentle.webp" width="600" alt="A wide high shelf on a full mix. The coral curve eases the whole top end down by a couple of dB and moves with the music">
+
+- **Q** sets how far the flat side reaches past the dot. **Steepness** sets how fast the line comes back.
+- **Sharp** decides what comes down. At 0% the whole side moves together. At 100% the shelf mostly cuts the peaks on it. A ringing note that stands out of noise comes down further as you raise Sharp. A loud note that is already close to Max cut gets about the same. The sound between the peaks usually comes back, but with a very low threshold on a dense track it can get darker instead.
+- **Edge** adds cut at the very bottom of a low shelf or the very top of a high shelf.
+- **Max cut** is the limit for all of it together. You can use as many shelves as you have points.
+
+[Measured shelf curves](docs/EDGE.md)
+
+<details>
+<summary><b>See Q, Steepness, Sharp and Edge on a shelf</b></summary>
+
+![Q moves the edge of the flat side of a high shelf, then Steepness makes the line come back faster](screenshots/demos/q-steepness.webp)
+
+![Sharp goes from 0 to about 90 percent on a high shelf. The coral curve changes from the whole top end to the peaks on it](screenshots/demos/shelf-sharp.webp)
+
+![Edge goes from 0 to 100 percent on a low shelf and the coral curve bends down toward 20 Hz](screenshots/demos/shelf-edge.webp)
+
+</details>
 
 ## Pick the filter by ear
 
@@ -43,42 +81,45 @@ Select a bell or a spectral shelf. **Q** sets its width. Drag **dB/oct** under Q
 
 [Choosing a filter](docs/WHY-THE-FILTERS.md) · [How the filters work](docs/FILTER-DESIGN.md)
 
-## Move a whole shelf together
+## Timing and sound quality
 
-Right-click the graph and choose **Dynamic high shelf**. Try it where the cymbals start to crowd the vocal. Pull the point down until the top settles on the loud hits. Set **Max cut** to 2 dB and adjust **Slope** to keep the midrange clear.
+**Live** adds no delay with any filter or shelf, so you can track through it. **Efficient** gives Heron 3 ms to separate a peak from nearby notes. Add up to 40 ms of **Lookahead** in Advanced if the front of a hit still gets through.
 
-The whole high end moves by one amount, then comes back together. **Dynamic low shelf** does the same for the bottom end. A regular **High shelf** or **Low shelf** lets individual peaks in the range react separately. You can use both approaches in one instance.
+The cut moves smoothly and the audio runs at the project sample rate. [Why there’s no oversampling switch](docs/WHY-NO-OVERSAMPLING.md) has the measurements and shows where the fastest timing falls short.
 
-**Want a little more out of the very bottom or top?** Select a low or high shelf, click **Dyn**, then raise **Edge**. With an 80 Hz low shelf, you can pull down more rumble at 20 Hz and keep almost the same weight at 50 Hz. The extra cut goes away with the shelf. [See the curves and settings](docs/EDGE.md).
-
-## Sound quality
-
-How quickly the cut moves matters. A deep, steady cut can leave the vocal clear. A small cut that follows every cycle of a bass note can add a buzz. Spectral Temper smooths the level measurements that drive the cut and runs the audio at the project sample rate.
-
-[Why there’s no oversampling switch](docs/WHY-NO-OVERSAMPLING.md) covers the gentle mix settings, deep parallel compression, the 17 kHz test and where the fastest timing falls short.
-
-## Timing
-
-**Live** adds zero samples of delay with all three filters. **Efficient** gives Heron 3 ms to separate a peak from nearby notes. Add up to 40 ms of **Lookahead** in Advanced if the front of a hit still gets through. Live remembers that setting for Efficient.
-
-## More ways to use it
+## More in action
 
 <details>
-<summary>Vocal de-essing, mix balance, stereo width, Sharpness and a vocal chain</summary>
+<summary><b>Mix balance, de-essing, Mid/Side, a softer or tighter cut, vocal chain</b></summary>
 
-![Vocal de-essing in Spectral Temper: pulling a point down at 6.95 kHz catches only sharp sibilant bursts in coral, then Delta isolates the removed esses](screenshots/demos/de-essing.webp)
+![Wide Canopy points on a full mix ease the low mids and the upper mids by up to 4 dB](screenshots/demos/mix-balance.webp)
 
-![Tonal rebalancing on a mix: sliding Sharpness toward 0% Wide produces a broad smooth coral contour calming boxy low-mids and upper-mid glare](screenshots/demos/tonal-rebalance.webp)
+![De-essing: a point near 7 kHz catches the sharp S sounds, then Delta plays only what is removed](screenshots/demos/de-essing.webp)
 
-![Mid/Side per-point shaping: one point set to Mid eases crowded centre energy to open width while a high point set to Side tames wide bright hats](screenshots/demos/mid-side-width.webp)
+![One Mid point eases the centre while a high Side point calms bright wide hats](screenshots/demos/mid-side-width.webp)
 
-![Per-point Sharpness control: dragging the top-strip Sharp slider morphs a broad coral dip at 3.2 kHz into a narrow surgical notch](screenshots/demos/band-sharpness.webp)
+![With Canopy, Sharp on one point turns a broad dip at 3.2 kHz into a narrow one](screenshots/demos/band-sharpness.webp)
 
-![Final Spectral Temper stage in a 3-plug-in vocal chain catching post-saturation upper-mid spikes, with a brief Bypass toggle revealing the raw peaks](screenshots/demos/chain-first-last.webp)
+![Last plug-in in a vocal chain catching the bite that saturation brought up, with a short Bypass](screenshots/demos/chain-first-last.webp)
 
 </details>
 
-[Graph](screenshots/spectrum.png) · [Point controls](screenshots/controls.png) · [Help](screenshots/guide.png) · [Glossary](docs/GLOSSARY.md) · [Testing](docs/TESTING.md) · [Contributing](CONTRIBUTING.md)
+The pictures are silent recordings of the plug-in window. The voice and the mix are real recordings under open licences, the rest is made-up test sound. [Who sang and played](screenshots/SOURCES.md)
+
+## Compatibility and honest limits
+
+- **Same sound in JSFX, VST3 and CLAP.** Stereo inserts in all three formats. In the REAPER JSFX, a point’s **Max cut**, **Edge** and threshold below −36 dB are saved with the project but have no automation envelope. In the VST3 and CLAP you can automate every point control. The ReaPack script keeps its original filename inside `Effects/` so updates do not break saved sessions. [Parameter and delay details](docs/FILTER-DESIGN.md)
+- **Projects.** Projects from 1.5.0 sound the same until you change a shelf. A VST3 or CLAP project saved with this version needs this version: 1.5.0 opens the plug-in with its starting values. Keep a copy of the project before you update. The REAPER JSFX keeps its settings both ways.
+- **Testing.** Live-tested in REAPER `v7.86` on Linux as JSFX, VST3 and CLAP. The Windows x64 and macOS universal builds compile in CI, are **unsigned** / ad-hoc-signed (not notarized), and are not yet tested on physical Windows or Mac hardware.
+- **No Audio Unit (AU) yet.** Logic Pro needs one. Use a stereo track in hosts that separate mono and stereo inserts.
+
+## Documentation
+
+[Graph](screenshots/spectrum.png) · [Point controls](screenshots/controls.png) · [Low shelf & Edge](screenshots/edge-low.png) · [High shelf & Edge](screenshots/edge-high.png) · [Controls by ear](docs/GLOSSARY.md) · [Starting settings](docs/WHY-THE-FILTERS.md) · [Filter design & parameters](docs/FILTER-DESIGN.md) · [Sharp & Edge](docs/EDGE.md) · [Steepness](docs/STEEPNESS.md) · [Why no oversampling](docs/WHY-NO-OVERSAMPLING.md) · [Testing](docs/TESTING.md) · [Contributing](CONTRIBUTING.md)
+
+---
+
+If Spectral Temper helps your mix, a star on GitHub helps others find it.
 
 The starting point was chmaha’s Intelligent Spectral Compressor, a JSFX port of Robbert van der Helm’s Spectral Compressor. [Source credits](PROVENANCE.md)
 

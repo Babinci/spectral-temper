@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Keep the help inventory in sync with all 250 JSFX sliders (+32 native max-cut params)."""
+"""Keep the help inventory in sync with all 251 JSFX sliders (the plug-ins add Max cut, Edge and Threshold below -36 dB for every point)."""
 
 import re
 from pathlib import Path
@@ -12,13 +12,14 @@ gt_start = src.index("function guide_text(n)")
 gt_end = src.index("function draw_help_row(")
 gt_block = src[gt_start:gt_end]
 cards = re.findall(
-    r'n==(\d+) \? (?:\(\s*)?guide_lines\("([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]*)","([^"]*)","([^"]*)","([^"]*)"\)',
+    r'n==(\d+)(?: && [^?"]*)? \? (?:\(\s*)?guide_lines\("([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]+)","([^"]*)","([^"]*)","([^"]*)","([^"]*)"\)',
     gt_block,
 )
 # 39 was the old delay readout. The engine switch, Lookahead, and Point max cut have distinct help.
-assert {int(n) for n, *_ in cards} == set(range(1, 61)) - {39}, f"Got {len(cards)} cards"
-assert len(cards) == 59
-assert any(c[:2] == ("58","Edge") and "12 dB" in c[7] for c in cards)
+assert {int(n) for n, *_ in cards} == set(range(1, 60)) - {39}, f"Got {len(cards)} cards"
+assert len(cards) == 61   # Sharp and Steepness have a second card for a shelf, Sharp a third for Heron and Swallow
+assert any(c[:2] == ("58", "Edge") and "12 dB" in " ".join(c) and "Max cut stays the limit" in " ".join(c) for c in cards)
+assert not re.search(r'"[^"\n]*\b(Dyn|Dynamic shelf)\b[^"\n]*"', src, re.I), "Every shelf is dynamic: no switch and no second name for it"
 for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
     assert 12 <= len(t1) <= 95, f"Card {n} ({title}) row 1 length {len(t1)}: {t1!r}"
     assert 12 <= len(t2) <= 95, f"Card {n} ({title}) row 2 length {len(t2)}: {t2!r}"
@@ -46,4 +47,4 @@ for name in ("Heron", "Canopy", "Swallow"):
     assert name in ft_text, f"Filter type help missing {name}: {ft_text!r}"
 knee_card = [c for c in cards if "Knee" in c[1]]
 assert knee_card and "6 dB for Heron, 3 dB for Canopy and Swallow" in " ".join(knee_card[0]), f"Knee help mismatch: {knee_card}"
-print("58 complete help cards, 251 JSFX sliders (+32 native point max cut = 283), v1 Heron/Canopy/Swallow/Knee copy verified")
+print("60 complete help cards, 251 JSFX sliders (+32 Max cut, 32 Edge and 32 Threshold below -36 dB in the plug-ins = 347), v1 Heron/Canopy/Swallow/Knee copy verified")

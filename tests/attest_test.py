@@ -59,8 +59,12 @@ with tempfile.TemporaryDirectory() as d:
     (root / attest.PATH).write_text(json.dumps(r)); git("commit", "-qam", "partial")
     check(any("missing: reaper" in x for x in attest.problems("HEAD", None, root)), "a run without the real REAPER stage: refused")
 
+    r["stages"] = [s for s in STAGES if s["stage"] != "update"]
+    (root / attest.PATH).write_text(json.dumps(r)); git("commit", "-qam", "no update test")
+    check(any("missing: update" in x for x in attest.problems("HEAD", None, root)), "a run without the Update button stage: refused")
+
     # 7. Version rules.
-    git("reset", "-q", "--hard", "HEAD~3")
+    git("reset", "-q", "--hard", "HEAD~4")
     git("tag", "v1.0.0-beta.8", "HEAD~1")
     check(any("not higher" in x for x in attest.release_problems("HEAD", root)), "version not above the latest tag: refused")
     git("tag", "-d", "v1.0.0-beta.8")

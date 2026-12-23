@@ -7,9 +7,14 @@ Prints "PASS name | detail" or "FAIL name | detail" per check. Pictures of a fai
 
 import argparse
 import base64
+import concurrent.futures
+import os
 import random
 import re
+import shutil
+import signal
 import struct
+import subprocess
 import sys
 import time
 import wave
@@ -170,17 +175,16 @@ class Gate:
                     re.findall(r"^slider(\d+):[^<\n]*<[^>{]*(?:\{([^}]*)\})?>(.*)$", self.effect, re.M)}
         shown = self.lua("local o={} for k=1,3 do o[k]={} for i=0,249 do local _,n=reaper.TrackFX_GetParamName(track(k),0,i) o[k][i+1]=n end end return o")
         wrong = [f"{FORMATS[k]} {i + 1} \"{shown[k][i]}\" instead of \"{declared[i][1]}\"" for k in range(3) for i in range(250) if shown[k][i] != declared[i][1]]
-        extra = self.lua("local o={} for k=2,3 do o[k-1]={} for i=250,281 do local _,n=reaper.TrackFX_GetParamName(track(k),0,i) o[k-1][i-249]=n end end return o")
+        extra = self.lua("local o={} for k=2,3 do o[k-1]={} for i=250,346 do local _,n=reaper.TrackFX_GetParamName(track(k),0,i) o[k-1][i-249]=n end end return o")
         for idx, k in enumerate((1, 2)):
-            for p in range(32):
-                want_n = f"P{p + 1:02d} Max cut dB"
-                if extra[idx][p] != want_n:
-                    wrong.append(f"{FORMATS[k]} {251 + p} \"{extra[idx][p]}\" instead of \"{want_n}\"")
+            for at, want_n in [(p, f"P{p + 1:02d} Max cut dB") for p in range(32)] + [(p + 33, f"P{p + 1:02d} Edge %") for p in range(32)] + [(p + 65, f"P{p + 1:02d} Threshold below -36 dB") for p in range(32)]:
+                if extra[idx][at] != want_n:
+                    wrong.append(f"{FORMATS[k]} {251 + at} \"{extra[idx][at]}\" instead of \"{want_n}\"")
         ft_names = self.lua("local o={} local idx={250,282,282} for k=1,3 do local _,n=reaper.TrackFX_GetParamName(track(k),0,idx[k]) o[k]=n end return o")
         for k in range(3):
             if ft_names[k] != declared[250][1]:
                 wrong.append(f"{FORMATS[k]} filter type \"{ft_names[k]}\" instead of \"{declared[250][1]}\"")
-        check("parameter names", not wrong and len(declared) == 251, f"{len(declared)} JSFX + 32 native point max cut; wrong: {wrong[:3] or 'none'}")
+        check("parameter names", not wrong and len(declared) == 251, f"{len(declared)} JSFX + 32 native point Max cut + 32 Edge + 32 lower Threshold; wrong: {wrong[:3] or 'none'}")
         shared_declared = {i: v for i, v in declared.items() if i < 250}
         wrong, seen, most = [], 0, max(len(c) for c, _ in declared.values() if c)
         before = self.values()
@@ -350,24 +354,35 @@ class Gate:
             self.r.xdo("click", 1)
             time.sleep(0.15)
             self.r.xdo("mousemove", ox + 290, oy + 22)
-            time.sleep(0.25)
-            before = self.r.shot(wid)[-H:, :W].astype(int)
             # The help card is c_raised (32,38,48) around x=100..480, y=100..220. Look right of the menu that will open.
-            help_roi = before[105:205, 290:425]
-            help_pixels = int((np.abs(help_roi - np.array([32, 38, 48])).max(2) <= 2).sum())
+            # A busy computer can draw it late, so wait for it. A card that never opens still fails below.
+            start = time.monotonic()
+            while True:
+                time.sleep(0.25)
+                before = self.r.shot(wid)[-H:, :W].astype(int)
+                help_roi = before[105:205, 290:425]
+                help_pixels = int((np.abs(help_roi - np.array([32, 38, 48])).max(2) <= 2).sum())
+                seen = time.monotonic() - start
+                if help_pixels > 4000 or seen > 3:
+                    break
             # Click View (first button in the header) to open its menu
             self.r.xdo("mousemove", ox + 188, oy + 22)
             time.sleep(0.1)
             self.r.xdo("click", 1)
-            time.sleep(0.35)
-            with_menu = self.r.shot(wid)[-H:, :W].astype(int)
-            # 1) Help card must be gone beside the menu
-            left_after = with_menu[105:205, 290:425]
-            help_left = int((np.abs(left_after - np.array([32, 38, 48])).max(2) <= 2).sum())
-            # 2) Menu surface must be 100% opaque kSurface (23,27,34) inside x=165..273, y=45..275
-            menu_roi = with_menu[45:275, 165:273]
-            opaque_surf = (np.abs(menu_roi - np.array([23, 27, 34])).max(2) <= 1)
-            opaque_count = int(opaque_surf.sum())
+            # The menu and the closing card can also be drawn late. Both have the same limit.
+            start = time.monotonic()
+            while True:
+                time.sleep(0.25)
+                with_menu = self.r.shot(wid)[-H:, :W].astype(int)
+                # 1) Help card must be gone beside the menu
+                left_after = with_menu[105:205, 290:425]
+                help_left = int((np.abs(left_after - np.array([32, 38, 48])).max(2) <= 2).sum())
+                # 2) Menu surface must be 100% opaque kSurface (23,27,34) inside x=165..273, y=45..275
+                menu_roi = with_menu[45:275, 165:273]
+                opaque_count = int((np.abs(menu_roi - np.array([23, 27, 34])).max(2) <= 1).sum())
+                changed = time.monotonic() - start
+                if (help_left == 0 and opaque_count > 10000) or changed > 3:
+                    break
             # 3) Zero white corner artefacts (MenuWindow::paint fillAll(white)) around the menu
             white_corners = int((menu_roi.min(2) > 240).sum())
             # Dismiss menu
@@ -375,7 +390,7 @@ class Gate:
             time.sleep(0.2)
             ok = help_pixels > 4000 and help_left == 0 and opaque_count > 10000 and white_corners == 0
             if not check(f"{FORMATS[k]} opaque menu closes help card", ok,
-                         f"help before={help_pixels} after={help_left}, opaque menu px={opaque_count}, white corners={white_corners}"):
+                         f"help card seen after {seen:.2f} s, before={help_pixels} after={help_left}, menu seen after {changed:.2f} s, opaque menu px={opaque_count}, white corners={white_corners}"):
                 self.keep(f"{FORMATS[k]}-menu-overlap", before=before, with_menu=with_menu)
 
     def listen_drag(self):
@@ -492,6 +507,58 @@ class Gate:
                          f"lat={f_lat:.0f}Hz(rel={mint_lat_rel},undo={f_lat_undo:.0f}) body={mint_body} empty={mint_empty}"):
                 self.keep(f"{FORMATS[k]}-listen-drag", before=before_img, mom=mom_img, lat=lat_img)
 
+    def one_undo(self):
+        """A slow turn of the wheel and a drag with a rest in it are one step each in REAPER's undo list."""
+        self.reopen()
+        self.editors()
+        px = round(47 + 1011 * np.log(1000.0 / 20.0) / np.log(1000.0))
+        py = round(92 + 10 + (483 - 20) * (32.0 - 12.0) / 62.0)
+        for k, wid in enumerate(self.ids):
+            for playing in (False, True):
+                self.put({1: 22, 22: 0, 152: 0, 23: 1, 24: 1000.0, 25: -10.0, 26: 1.5, 186: 0, 27: 0, 31: 0})
+                if playing:
+                    self.play()
+                g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+                x, y = int(g["X"]) + px, int(g["Y"]) + int(g["HEIGHT"]) - H + py
+                self.r.xdo("mousemove", x, y)
+                time.sleep(0.2)
+                self.r.xdo("click", 1)
+                time.sleep(1.2)
+
+                def steps(name, action, slider):
+                    before = float(self.lua(f"return read({slider})")[k])
+                    mark = f"{FORMATS[k]} {name} {playing}"
+                    # REAPER lists a marker only when something changed with it.
+                    self.lua(f"reaper.GetSetMediaTrackInfo_String(track(0),'P_NAME','{mark}',true) reaper.Undo_OnStateChangeEx2(0,'{mark}',-1,-1)")
+                    action()
+                    time.sleep(1.5)
+                    moved = float(self.lua(f"return read({slider})")[k])
+                    n = 0
+                    while n < 9 and self.lua("return tostring(reaper.Undo_CanUndo2(0))") != mark:
+                        self.lua("reaper.Undo_DoUndo2(0)")
+                        n += 1
+                        time.sleep(0.15)
+                    after = float(self.lua(f"return read({slider})")[k])
+                    check(f"{FORMATS[k]} undo {name} {'playing' if playing else 'stopped'}", n == 1 and moved != before and abs(after - before) < 1e-3 * abs(before),
+                          f"{n} steps, {before:.3f} to {moved:.3f}, back to {after:.3f}")
+
+                def wheel():
+                    for gap in (0.05, 0.12, 0.28, 0.08, 0.25, 0.05, 0.28, 0.15, 0.28, 0.05):   # the uneven pace of a finger
+                        self.r.xdo("click", 4)
+                        time.sleep(gap)
+
+                def drag():
+                    self.r.xdo("mousedown", 1)
+                    for s in range(1, 13):
+                        self.r.xdo("mousemove", x + 6 * s, y)
+                        time.sleep(0.9 if s in (4, 8) else 0.04)
+                    self.r.xdo("mouseup", 1)
+
+                steps("slow wheel", wheel, 26)
+                steps("drag with rests", drag, 24)
+                if playing:
+                    self.stop()
+
     def point_max_cut(self):
         """Per-point Max cut caps its band across JSFX, VST3, CLAP and survives save/reopen/restart."""
         self.reopen()
@@ -517,13 +584,13 @@ class Gate:
         # Open editors AFTER uncapped render so the render dialog does not steal focus from the JSFX window at (0,0).
         self.editors()
 
-        # Select P01 on the graph and drag its top-strip MAX CUT slider (cell 6 of a bell: x=655..774, fader x=663..766 w=103 px, y=65)
-        # right by 25 px from Off (t = 25/103 = 0.243 -> ~3.0 dB).
+        # Select P01 on the graph and drag its top-strip MAX CUT slider (cell 6 of a bell: x=673..803, fader x=681..795, y=65)
+        # right by 27 px from Off, to about 3 dB.
         # REAPER's script window measures text a little wider, so its slider is a few pixels shorter and the drag ends
         # near, not on, the same value. Then type 3 dB, so all three formats can be compared exactly.
         px = round(47 + 1011 * np.log(3100.0 / 20.0) / np.log(1000.0))
         py = round(92 + 10 + (483 - 20) * (32.0 - (-24.0)) / 62.0)
-        mc_x, mc_y = 664, 65
+        mc_x, mc_y = 682, 65
         for wid in self.ids:
             geometry = self.r.xdo("getwindowgeometry", "--shell", wid)
             g = dict(p.split("=") for p in geometry)
@@ -539,7 +606,7 @@ class Gate:
             self.r.xdo("mousedown", 1)
             time.sleep(0.12)
             for s in range(1, 11):
-                self.r.xdo("mousemove", ox + mc_x + round(25 * s / 10), oy + mc_y)
+                self.r.xdo("mousemove", ox + mc_x + round(27 * s / 10), oy + mc_y)
                 time.sleep(0.04)
             self.r.xdo("mouseup", 1)
             time.sleep(0.25)
@@ -592,6 +659,73 @@ class Gate:
         check("per-point Max cut audio cap and persistence", ok,
               f"uncapped={[round(float(uncap_red[f]),1) for f in FORMATS]} dB, capped={[round(float(cap_red[f]),1) for f in FORMATS]} dB, "
               f"dragged={np.round(dragged_mc,2).tolist()}, nulls={round(float(max(cap_nulls)))} dBFS, persist={round(float(max(persist_nulls)))} dBFS, sfs251={np.round(after_restart_mc,2).tolist()}")
+        self.reopen()
+
+    def shelf(self):
+        """Two shelf points at once. Edge moves with the mouse and by typing, cuts the same in all formats and is still there after a restart."""
+        self.reopen()
+        code = .463 + 1e-6 * (181 * 140 + 12)      # Sharp 70%, 12 dB/oct
+        self.put({i: 0 for i in range(250) if 23 <= i < 151 and (i - 23) % 4 == 0})
+        self.put({0: 10, 1: 0, 2: 20, 3: 0, 5: 0, 7: 50, 13: 18, 151: 1, 152: 0, 185: 0,   # Depth 10%: room for Edge below Max cut
+                  23: 1, 24: 400.0, 25: -24.0, 26: .8, 153: 100, 186: 1 + code,
+                  27: 1, 28: 5000.0, 29: -24.0, 30: .8, 154: 100, 187: 2 + code})
+        edge = lambda: self.lua("return {100*reaper.TrackFX_GetParamNormalized(track(2),0,284), 100*reaper.TrackFX_GetParamNormalized(track(3),0,284)}")
+        start, renders = edge(), [self.render(48000)]
+        px = round(47 + 1011 * np.log(5000.0 / 20.0) / np.log(1000.0))
+        py = round(92 + 10 + (483 - 20) * (32.0 + 24.0) / 62.0)
+        shown = []
+        for act in ("drag", "type"):
+            self.editors()
+            for k in (1, 2, 0):
+                wid = self.ids[k]
+                self.r.xdo("windowraise", wid)
+                if k == 0:
+                    self.r.xdo("windowfocus", wid)
+                    time.sleep(0.08)
+                g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+                ox, oy = int(g["X"]), int(g["Y"]) + int(g["HEIGHT"]) - H
+                self.r.xdo("mousemove", ox + px, oy + py)
+                time.sleep(0.12)
+                self.r.xdo("mousedown", 1), time.sleep(0.08), self.r.xdo("mouseup", 1)
+                time.sleep(0.6)
+                self.r.xdo("mousemove", ox + 461, oy + 65)     # the Edge slider, at its middle
+                time.sleep(0.12)
+                self.r.xdo("mousedown", 1)
+                time.sleep(0.1)
+                for s in range(1, 9) if act == "drag" else ():
+                    self.r.xdo("mousemove", ox + 461 - 10 * s, oy + 65)
+                    time.sleep(0.04)
+                self.r.xdo("mouseup", 1)
+                time.sleep(0.6)
+                if act == "type":
+                    self.r.xdo("type", "--delay", "25", "--", "100")
+                    time.sleep(0.12)
+                    self.r.xdo("key", "Return")
+                    time.sleep(0.25)
+            shown.append(edge())
+            self.r.xdo("mousemove", 2500, 1450)
+            self.editors(False)
+            renders.append(self.render(48000))
+
+        def top(r, f):
+            """How much of the top octave is left, in dB."""
+            a, b = (np.abs(np.fft.rfft(x[int(.4 * 48000):int(2.2 * 48000), 0])) for x in (r[f], r["raw"]))
+            lo, hi = (int(v * 1.8) for v in (15000, 19500))
+            return 10 * np.log10((a[lo:hi] ** 2).sum() / (b[lo:hi] ** 2).sum())
+        path = self.r.work / "shelf.rpp"
+        self.lua(f'reaper.Main_SaveProjectEx(0, "{path}", 0)')
+        self.r.restart()
+        self.lua(f'reaper.Main_openProject("noprompt:{path}")', 90)
+        time.sleep(0.5)
+        back = self.render(48000)
+        nulls = [db(np.abs(r["JS"] - r[f]).max()) for r in renders for f in FORMATS[1:]]
+        kept = [db(np.abs(back[f] - renders[2][f]).max()) for f in FORMATS]
+        cuts = {f: [round(float(top(r, f)), 1) for r in renders] for f in FORMATS}
+        ok = (np.allclose(start, 50, atol=.01) and np.allclose(shown[0], 0, atol=.01) and np.allclose(shown[1] + edge(), 100, atol=.01)
+              and max(nulls) < -110 and max(kept) < -110 and all(c[1] > c[0] + 1.5 and c[2] < c[0] - 1.5 for c in cuts.values()))
+        check("two shelves: Edge by mouse and by typing, in every format and after a restart", ok,
+              f"Edge {np.round(start + shown[0] + shown[1] + edge(), 1).tolist()}%, 15 to 19.5 kHz at Edge 50, 0, 100%: {cuts} dB, "
+              f"nulls {max(nulls):.0f} dBFS, after restart {max(kept):.0f} dBFS")
         self.reopen()
 
     def click_to_type(self):
@@ -659,7 +793,7 @@ class Gate:
                 short_click(ox + 140, oy + 65)
                 type_and_end("3.2 kHz")
                 f_khz = float(self.lua("return read(24)")[k])
-            short_click(ox + 235, oy + 65)
+            short_click(ox + (235 if k else 200), oy + 65)     # the script window has no dials, so THRESH sits further left
             type_and_end("-20")
             g_m20 = float(self.lua("return read(25)")[k])
             short_click(ox + 475, oy + 65)
@@ -828,26 +962,126 @@ class Gate:
         check("REAPER log", not bad, f"{bad[:3] or 'clean'}")
 
 
+PART_WEIGHTS = {
+    "one_undo": 64, "display": 58, "audio": 38, "listen_drag": 28,
+    "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9,
+    "saving": 7, "automation": 6, "names": 5, "menus": 4,
+}
+
+
+def pack_parts(parts, jobs):
+    bins = [[] for _ in range(min(max(1, jobs), len(parts)))]
+    loads = [0] * len(bins)
+    for part in sorted(parts, key=lambda p: PART_WEIGHTS.get(p, 15), reverse=True):
+        idx = loads.index(min(loads))
+        bins[idx].append(part)
+        loads[idx] += PART_WEIGHTS.get(part, 15)
+    return [b for b in bins if b]
+
+
+def run_group_child(cmd, group_work):
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    timed_out = False
+    try:
+        out, _ = proc.communicate(timeout=600)
+        rc = proc.returncode
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(proc.pid, sig)
+                out, _ = proc.communicate(timeout=wait)
+                break
+            except ProcessLookupError:
+                out = ""
+                break
+            except subprocess.TimeoutExpired:
+                out = ""
+        rc = -1
+    return out or "", rc, timed_out, group_work
+
+
 def main():
+    global failures
     a = argparse.ArgumentParser()
     for name in ("work", "reaper", "xvfb", "vst3", "clap"):
         a.add_argument("--" + name, required=True)
+    a.add_argument("--jobs", type=int, default=1)
     a.add_argument("effect")
-    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,point_max_cut,click_to_type,saving,audio,automation")
+    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
     o = a.parse_args()
-    with Rig(o.work, o.reaper, o.xvfb, o.effect, o.vst3, o.clap) as rig:
-        g = Gate(rig, o.effect)
-        for part in ["build", *o.parts.split(","), "log"]:
-            t = time.monotonic()
-            try:
-                getattr(g, part)()
-            except (Dead, RuntimeError, ValueError, OSError) as e:
-                check(part, False, f"stopped: {e}")
-                if isinstance(e, Dead):
-                    if part == "build":
-                        break
-                    rig.restart()
-            print(f"INFO {part} took {time.monotonic() - t:.0f} s", flush=True)
+    parts = [p for p in o.parts.split(",") if p]
+    if o.jobs <= 1 or len(parts) <= 1:
+        with Rig(o.work, o.reaper, o.xvfb, o.effect, o.vst3, o.clap) as rig:
+            g = Gate(rig, o.effect)
+            for part in ["build", *parts, "log"]:
+                t = time.monotonic()
+                try:
+                    getattr(g, part)()
+                except (Dead, RuntimeError, ValueError, OSError) as e:
+                    check(part, False, f"stopped: {e}")
+                    if isinstance(e, Dead):
+                        if part == "build":
+                            break
+                        rig.restart()
+                print(f"INFO {part} took {time.monotonic() - t:.0f} s", flush=True)
+        sys.exit(failures > 0)
+
+    work = Path(o.work).resolve()
+    shutil.rmtree(work, ignore_errors=True)
+    pics = work / "pictures"
+    pics.mkdir(parents=True, exist_ok=True)
+    groups = pack_parts(parts, o.jobs)
+    script = str(Path(__file__).resolve())
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        futs = []
+        for idx, grp in enumerate(groups):
+            gwork = work / f"g{idx}"
+            cmd = [sys.executable, script, "--work", str(gwork), "--reaper", o.reaper, "--xvfb", o.xvfb,
+                   "--vst3", o.vst3, "--clap", o.clap, "--jobs", "1", o.effect, ",".join(grp)]
+            futs.append((idx, grp, pool.submit(run_group_child, cmd, gwork)))
+        build_ok, build_details, log_ok, log_details = True, [], True, []
+        for idx, grp, fut in futs:
+            out, rc, timed_out, gwork = fut.result()
+            gpics = gwork / "pictures"
+            if gpics.is_dir():
+                for p in gpics.iterdir():
+                    shutil.move(p, pics / p.name)
+            shutil.rmtree(gwork, ignore_errors=True)
+            saw_build = saw_log = saw_fail = False
+            for line in out.splitlines():
+                saw_fail |= line.startswith("FAIL ")
+                if line.startswith(("PASS all three formats load | ", "FAIL all three formats load | ")):
+                    saw_build = True
+                    detail = line.split(" | ", 1)[1]
+                    if line.startswith("FAIL "):
+                        build_ok = False
+                    if not build_details or line.startswith("FAIL "):
+                        build_details.append(detail)
+                elif line.startswith(("PASS REAPER log | ", "FAIL REAPER log | ")):
+                    saw_log = True
+                    detail = line.split(" | ", 1)[1]
+                    if line.startswith("FAIL "):
+                        log_ok = False
+                        log_details.append(f"group {idx} ({','.join(grp)}): {detail}")
+                elif line.startswith(("PASS ", "FAIL ")):
+                    if line.startswith("FAIL "):
+                        failures += 1
+                    print(line, flush=True)
+                elif line.startswith("INFO "):
+                    print(f"INFO group {idx}: {line[5:]}", flush=True)
+            if timed_out:
+                check(f"group {idx} ({','.join(grp)})", False, "timeout after 600 s")
+            elif not saw_build:
+                build_ok = False
+                build_details.append(f"group {idx} ({','.join(grp)}) exited {rc} before build check")
+            elif not saw_log:
+                log_ok = False
+                log_details.append(f"group {idx} ({','.join(grp)}) exited {rc} before log check")
+            elif rc and not saw_fail:
+                check(f"group {idx} ({','.join(grp)})", False, f"exited {rc} without a failed check: {' '.join(out.split())[-300:]}")
+        check("all three formats load", build_ok, build_details[-1] if build_details else "no build result")
+        check("REAPER log", log_ok, "; ".join(log_details[:3]) if log_details else "clean")
     sys.exit(failures > 0)
 
 

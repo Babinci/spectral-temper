@@ -51,10 +51,11 @@ class UpdatePanel final : public juce::Component {
     std::function<bool()> latencyChanged;
     std::function<void()> onFeedback;
     sfs::SfsLookAndFeel& lf;
-    juce::Label title, status, engineLine, howLine, channelLabel, privacy, trademark;
+    juce::Label title, status, engineLine, howLine, channelLabel, privacy, script, trademark;
     juce::TextButton checkNow{"Check for updates"}, update{"Update"}, feedback{"Feedback..."}, page{"Open download page"}, close{"x"};
     juce::ToggleButton onOpen{"Check when the plugin opens"};
     juce::ComboBox channel;
+    sfs::Channel shownChannel{};
 
     static int channelToId(sfs::Channel c) {
         switch (c) {
@@ -98,6 +99,10 @@ public:
         styleLabel(privacy, 11.5f, false, sfs::SfsLookAndFeel::kDim);
         privacy.setText("Checks only when you ask. Sends GitHub the request alone: no audio, settings or IDs.",
                         juce::dontSendNotification);
+        styleLabel(script, 11.5f, false, sfs::SfsLookAndFeel::kDim);
+        if (runningInReaper())
+            script.setText("The REAPER script (JSFX) is not updated here. Update it in ReaPack or replace its file.",
+                           juce::dontSendNotification);
         styleLabel(trademark, 10.5f, false, sfs::SfsLookAndFeel::kDim);
         trademark.setText("VST is a registered trademark of Steinberg Media Technologies GmbH.",
                           juce::dontSendNotification);
@@ -106,7 +111,8 @@ public:
         channel.addItem(sfs::channelLabel(sfs::Channel::stable), 1);
         channel.addItem(sfs::channelLabel(sfs::Channel::beta), 2);
         channel.addItem(sfs::channelLabel(sfs::Channel::latest), 3);
-        channel.setSelectedId(channelToId(updater().channel()), juce::dontSendNotification);
+        shownChannel = updater().channel();
+        channel.setSelectedId(channelToId(shownChannel), juce::dontSendNotification);
         channel.onChange = [this] { updater().setChannel(idToChannel(channel.getSelectedId())); };
         checkNow.onClick = [this] { updater().check(); };
         update.onClick = [this] { updater().install(); };
@@ -119,7 +125,7 @@ public:
         update.setColour(juce::TextButton::buttonColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
         update.setColour(juce::TextButton::textColourOffId, juce::Colour(sfs::SfsLookAndFeel::kGround));
         update.setColour(juce::TextButton::textColourOnId, juce::Colour(sfs::SfsLookAndFeel::kGround));
-        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
+        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &script, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
             addAndMakeVisible(c);
         refresh();
     }
@@ -135,8 +141,12 @@ public:
         const bool busy = s.state == S::checking || s.state == S::installing;
         const juce::String host = runningInReaper() ? "REAPER" : "your DAW";
         const auto activeCh = updater().channel();
-        if (channel.getSelectedId() != channelToId(activeCh))
+        // Follow a choice made in another window. The menu reports a choice a moment after it shows it, so
+        // comparing with the menu itself put the old channel back and the click was lost.
+        if (activeCh != shownChannel) {
+            shownChannel = activeCh;
             channel.setSelectedId(channelToId(activeCh), juce::dontSendNotification);
+        }
         title.setText(sfs::product + " " + version() + "  " + formatName(), juce::dontSendNotification);
         status.setText(s.text.isEmpty() ? "Click to check " + sfs::channelLabel(activeCh) + " for a newer version." : s.text,
                        juce::dontSendNotification);
@@ -152,6 +162,9 @@ public:
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
             howLine.setText("Staged on disk. This update changed the host shim, so restart " + host + " to finish.",
                             juce::dontSendNotification);
+        } else if (s.hint.isNotEmpty()) {
+            howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kText));
+            howLine.setText(s.hint, juce::dontSendNotification);
         } else {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kDim));
             howLine.setText("Updates swap the sound engine and UI live without restarting " + host + ". If latency changes, VST3 hosts apply it at next play start.",
@@ -206,7 +219,8 @@ public:
         actions.removeFromLeft(8);
         page.setBounds(actions.removeFromLeft(172));
         r.removeFromTop(4);
-        privacy.setBounds(r.removeFromTop(34));
+        privacy.setBounds(r.removeFromTop(17));
+        script.setBounds(r.removeFromTop(17));
         r.removeFromTop(2);
         trademark.setBounds(r.removeFromTop(16));
     }

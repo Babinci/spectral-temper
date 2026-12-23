@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PATH = "gate/attestation.json"
 SCHEMA = 1
 # Every stage a full run has; an attestation that misses one is not a full run.
-FULL_STAGES = ["build", "release", "portability", "ctest", "twin", "shell", "sound", "reaper"]
+FULL_STAGES = ["build", "release", "portability", "ctest", "twin", "shell", "sound", "reaper", "update"]
 
 sys.path.insert(0, str(ROOT / "packaging"))
 try:

@@ -776,12 +776,30 @@ inline void render(double* b,double& l,double& r){
     section(b+76,.7653668647301796);
   }
 }
+// One group of eight peak filters of the new shelves, on Mid (x[0]) and Side
+// (x[1]). The layout follows sp_bank in the JSFX. The output is written as
+// x*gain+offset, so the next filter waits for one multiply and one add only.
+constexpr int slotSize=320, peakCount=8;
+inline void peaks(double* b,double* x){
+  double* p=b+176;
+  for(int j=0;j<peakCount;++j,p+=18) if(p[13]>0){
+    p[5]+=p[6]; p[9]+=p[10];
+    const double a=p[5], g=p[7], d=p[9], inv=1/(1+g*(g+d)), c=d*(a*a-1)*inv;
+    for(int k=0;k<2;++k){
+      double* z=p+14+2*k;
+      const double in=x[k], q=b[31+k]*c, u=z[0]-g*z[1];
+      x[k]=in*(1+q*g)+q*u;
+      const double h=(u+g*in)*inv, v=z[1]+g*h;
+      z[0]=clean(2*h-z[0]); z[1]=clean(2*v-z[1]);
+    }
+  }
+}
 }
 
 
 struct Engine {
   NSEEL_VMCTX vm; EEL_F** blocks;
-  NSEEL_CODEHANDLE shelf=nullptr,hop=nullptr,listen_block=nullptr,live_listen=nullptr,res_step=nullptr;
+  NSEEL_CODEHANDLE shelf=nullptr,shelves=nullptr,hop=nullptr,listen_block=nullptr,live_listen=nullptr,res_step=nullptr;
 #define SFS_VARS(X) X(live) X(solo_target) X(solo_blend) X(solo_running) X(ear_dry) X(ear_band) X(ear_gain) \
   X(ear_pos) X(ear_h) X(det_l) X(det_r) X(dsp_position) X(mono_run) X(sc_mono_run) \
   X(look_n) X(tap_l) X(tap_r) X(tap_head) X(dsp_ring_l) X(dsp_ring_r) X(dsp_sc_l) \
@@ -791,8 +809,8 @@ struct Engine {
   X(dsp_mix_ramp_step) X(dsp_mix_target) X(dsp_out_gain) X(ear_a) X(ear_b) X(ear_l) X(ear_r) \
   X(ear_rate) X(lab_bypass) X(bypass_mix) X(bypass_step) X(dsp_samples_seen) X(RING_SIZE) X(res_phase) \
   X(audio_ran) X(srate) X(ft_active) X(ft_target) X(ft_xf_pos) X(ft_native_mode) \
-  X(dsp_cut_l) X(dsp_cut_r) X(dsp_point_cached_on) X(dsp_point_log_freq) X(dsp_point_q) X(point_channel) \
-  X(ft_is_ms_hop) X(ds_running) X(ft_bins) X(ft_peaks) X(ft_room_l) X(ft_room_r) X(ds_low) X(ds_high) X(ds_clock) X(ds_shift) X(ds_key) X(ms_merge) X(ms_cut0) \
+  X(dsp_cut_l) X(dsp_cut_r) X(dsp_point_filter) X(dsp_point_log_freq) X(dsp_point_q) X(point_channel) \
+  X(ft_is_ms_hop) X(ds_running) X(ft_bins) X(ft_peaks) X(ft_room_l) X(ft_room_r) X(ds_low) X(ds_high) X(ds_clock) X(ds_shift) X(ds_key) X(sp_running) X(sp_n) X(sp_list) X(sp_bank) X(sp_clock) X(ms_merge) X(ms_cut0) X(heron_new) X(hr_d) \
   X(jump_left) X(jump_len) X(jump_fill) X(jump_l) X(jump_r) X(jump_dl) X(jump_dr) \
   X(jump_prev_l) X(jump_prev_r) X(jump_last_l) X(jump_last_r)
 #define SFS_DECL(n) EEL_F* n=nullptr;
@@ -837,8 +855,10 @@ extern "C" void* sfs_block_create(NSEEL_VMCTX vm){
   e->live_listen=NSEEL_code_compile_ex(vm,"live_listen();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
   e->res_step=NSEEL_code_compile_ex(vm,"res_step();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
   e->shelf=NSEEL_code_compile_ex(vm,"ds_update();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
-  if(!e->shelf || !e->hop || !e->listen_block || !e->live_listen || !e->res_step){
+  e->shelves=NSEEL_code_compile_ex(vm,"sp_update();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+  if(!e->shelf || !e->shelves || !e->hop || !e->listen_block || !e->live_listen || !e->res_step){
     if(e->shelf) NSEEL_code_free(e->shelf);
+    if(e->shelves) NSEEL_code_free(e->shelves);
     if(e->hop) NSEEL_code_free(e->hop); if(e->listen_block) NSEEL_code_free(e->listen_block); if(e->live_listen) NSEEL_code_free(e->live_listen);
     if(e->res_step) NSEEL_code_free(e->res_step);
     delete e; return nullptr;
@@ -848,7 +868,7 @@ extern "C" void* sfs_block_create(NSEEL_VMCTX vm){
 }
 extern "C" void sfs_block_free(void* p){
   auto* e=(Engine*)p; if(!e) return;
-  NSEEL_code_free(e->shelf); NSEEL_code_free(e->hop); NSEEL_code_free(e->listen_block); NSEEL_code_free(e->live_listen); NSEEL_code_free(e->res_step); delete e;
+  NSEEL_code_free(e->shelf); NSEEL_code_free(e->shelves); NSEEL_code_free(e->hop); NSEEL_code_free(e->listen_block); NSEEL_code_free(e->live_listen); NSEEL_code_free(e->res_step); delete e;
 }
 // ins: code input count num_code_ins (missing ones are zero); writes spl0/spl1 to outs[0..1], other outs keep spl2/spl3.
 extern "C" void sfs_block_process(void* p,const double* const* ins,double* const* outs,int num_ins,int num_outs,int frames){
@@ -885,13 +905,16 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
   const bool dsOn=t_(*e.ds_running);
   EEL_F* dl=dsOn ? e.ram(*e.ds_low) : nullptr;
   EEL_F* dh=dsOn ? e.ram(*e.ds_high) : nullptr;
+  const bool spOn=t_(*e.sp_running);
+  const double* spList=spOn ? e.ram(*e.sp_list) : nullptr;
+  const auto slot=[&](int j){ return e.ram(*e.sp_bank+spList[j]*shelf::slotSize); };
   const double* keyL=t_(*e.ds_key) ? sc_l : det_l;
   const double* keyR=t_(*e.ds_key) ? sc_r : det_r;
   int available = 0, index = 0;
   for(int i=0;i<frames;i++){
     // The sample at each hop boundary still uses the general path. This loop
     // consumes one prepared tile without crossing a hop.
-    if(!dsOn && available>0 && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
+    if(!dsOn && !spOn && available>0 && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
        && *e.slider4<=0 && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
        && !t_(*e.lab_bypass) && *e.bypass_mix<=0 && *e.look_n==0){
       int op=(int)*e.dsp_out_position;
@@ -1001,6 +1024,16 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
       *e.ds_clock-=1;
       shelf::render(dl,wet_l,wet_r); shelf::render(dh,wet_l,wet_r);
     }
+    if(spOn){
+      const int n=int(*e.sp_n);
+      if(*e.sp_clock<=0) NSEEL_code_execute(e.shelves);
+      *e.sp_clock-=1;
+      if(n>0){
+        double x[2]={.5*(wet_l+wet_r),.5*(wet_l-wet_r)};
+        for(int k=0;k<n;++k) shelf::peaks(slot(k),x);
+        wet_l=x[0]+x[1]; wet_r=x[0]-x[1];
+      }
+    }
     if(*e.dsp_mix_ramp_remaining>0){
       *e.dsp_mix_smooth+=*e.dsp_mix_ramp_step; *e.dsp_mix_ramp_remaining-=1;
       if(*e.dsp_mix_ramp_remaining<=0) *e.dsp_mix_smooth=*e.dsp_mix_target;
@@ -1035,7 +1068,7 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
       *e.dsp_out_position=0; NSEEL_code_execute(e.hop);
       {
         const double* cl=e.ram(*e.dsp_cut_l); const double* cr=e.ram(*e.dsp_cut_r);
-        const double* pon=e.ram(*e.dsp_point_cached_on); const double* plf=e.ram(*e.dsp_point_log_freq);
+        const double* pon=e.ram(*e.dsp_point_filter); const double* plf=e.ram(*e.dsp_point_log_freq);
         const double* pq=e.ram(*e.dsp_point_q); const double* pch=e.ram(*e.point_channel);
         double pf[32];
         if((e.ft.xfade_pos>0?e.ft.target_ft:e.ft.active_ft)!=4)
@@ -1057,7 +1090,8 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         e.ft.bank.ceiling=*e.slider14;
         e.ft.bank.room[0]=dsOn ? e.ram(*e.ft_room_l) : nullptr;
         e.ft.bank.room[1]=dsOn ? e.ram(*e.ft_room_r) : nullptr;
-        e.ft.on_hop(cl,cr,ms_h,pon,pf,pq,pch,(int)*e.dsp_hop,shared);
+        e.ft.on_hop(cl,cr,ms_h,pon,pf,pq,pch,(int)*e.dsp_hop,shared,t_(*e.sp_running),
+                  t_(*e.heron_new) ? e.ram(*e.hr_d) : nullptr);
       }
     }
     if(t_(*e.res_phase)) NSEEL_code_execute(e.res_step);

@@ -7,9 +7,10 @@ Three real-time runs of sfs_swap_host (synthetic input, host automation on A):
   swap     an engine newer than the built-in one is installed at 3.0 s;
   latency  an engine reporting 64 more samples of delay is installed at 2.0 s while
            playing, and playback stops at 4.0 s.
+Then a copy is added after a full install moved the plug-in's files away, before the restart.
 Checks: both instances switch within a second; output identical to ref before the
 switch; no click (sample steps and high-frequency energy around the switch against
-ref); all 250 values and the saved state equal; a reopened instance loads the new
+ref); all 347 values and the saved state equal; a reopened instance loads the new
 engine with the same values; a delay change waits for the stop.
 """
 import array, json, math, os, re, shutil, subprocess, sys, tempfile
@@ -89,12 +90,15 @@ for k in "ab":
     check(step(s) <= step(r) * 1.05 + 1e-9 and worst < 1.0,
           f"{k}: no click: largest step {step(s):.4f} vs {step(r):.4f} without update, HF energy at most {worst:+.2f} dB per 5 ms window")
 for k in "ab":
-    check(swap[k + "_values"] == ref[k + "_values"], f"{k}: all 283 values equal to the run without update")
+    check(swap[k + "_values"] == ref[k + "_values"], f"{k}: all 347 values equal to the run without update")
     check(swap[k + "_state"] == ref[k + "_state"], f"{k}: saved state equal")
 check(swap["a_values"][1] == ref["a_values"][1] and abs(swap["a_values"][1] - (4 + 12) / 40) < 1e-6,
       "automation: Threshold ramp reached +4 dB on the new engine")
+for n, (x, y) in enumerate(zip(swap["a_values"], swap["reopened_values"]), 1):
+    if x != y:
+        print(f"     reopen: parameter {n} was {x}, now {y}")
 check(swap["reopened_values"] == swap["a_values"] and f"engine {NEW} loaded (installed update)" in swap["log"],
-      "reopen: a new instance loads the installed engine and the saved 283 values")
+      "reopen: a new instance loads the installed engine and the saved 347 values")
 check(f"engine {NEW}" not in ref["log"], "ref: no engine change without an install")
 
 # Delay change: waits while playing, applies after the stop.
@@ -108,6 +112,16 @@ for k in "ab":
     after = next((i for i in range(stop, len(d)) if d[i] == d0[i] + 64), None)
     check(before and after is not None and (after - stop) * 256 / RATE < 1.0,
           f"{k}: delay unchanged while playing, +64 samples {((after or stop) - stop) * 256 / RATE * 1000:.0f} ms after the stop")
+
+# A full install moves the files away; copies added before the restart must still load.
+for name, engine in (("its own engine", []), ("an engine from Update", [str(new_engine)])):
+    home = Path(tempfile.mkdtemp(dir=work))
+    (home / ".config").mkdir()
+    shutil.copytree(bundle, home / bundle.name)
+    env = {**os.environ, "HOME": str(home)}
+    env.pop("XDG_CONFIG_HOME", None)
+    p = subprocess.run([str(hostexe), "moved", str(home / bundle.name), *engine], capture_output=True, text=True, env=env, timeout=60)
+    check(p.returncode == 0, f"new copy after a full install, running {name}: exit {p.returncode} {' '.join(l for l in p.stderr.splitlines() if 'what()' in l or 'refused' in l)}")
 
 shutil.rmtree(work)
 print(f"{'FAILED ' + str(len(failed)) if failed else 'all'} engine swap host cases {'' if failed else 'passed'}")

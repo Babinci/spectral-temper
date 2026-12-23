@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Release a version (stable or `-beta` pre-release) through the gate. Nobody tags by hand.
+"""Release a version through the gate. Nobody tags by hand.
 
   1. Commit the version: version.txt, the "## <version>" section in CHANGELOG.md (moved from Unreleased),
      docs/RELEASE-NOTES.md, the version line of the JSFX, setup.iss, index.xml, README.md and docs/INSTALL.md.
      Run `tools/release --sync-links [<version>]` to rewrite direct download links and version labels in
      README.md and docs/INSTALL.md to match `version.txt`.
   2. tools/gate full    (green writes gate/attestation.json for exactly these files)
-  3. tools/release <version>
+  3. tools/release <version>                (add --dry-run to stop right before the push)
+
+A test version (1.6.1-beta.1) never touches main, because the download links in README.md and the ReaPack
+list on main must stay on the public version. It goes out as branch test/<version> with tag v<version>.
+The tag starts release.yml, which verifies the attestation, builds and publishes a pre-release.
+Only people who chose "Beta releases" or "Latest" in the Updates window are offered it.
+
+A public version (1.6.1) goes to main:
 
 tools/release refuses unless the attestation is green for the current files, the version is higher than
 the latest tag and CHANGELOG.md has its section. It commits the attestation, fetches and rebases on
@@ -81,6 +88,18 @@ def commit_attestation(version):
         git("commit", "-q", "-m", f"Gate attestation for {version}")
 
 
+def push(refs, dry_run):
+    """All refs or none. A dry run stops here and prints the command."""
+    if dry_run:
+        print("Ready. Nothing was pushed. The push would be:\n  git push --atomic origin " + " ".join(refs))
+        sys.exit(0)
+    r = git("push", "--atomic", "origin", *refs, check=False)
+    if r.returncode:
+        refuse([f"push failed: {r.stderr.strip()[:300]}"])
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    print(f"Pushed {sha[:12]} to " + " and ".join(x.split(":")[1] for x in refs))
+
+
 def main():
     if len(sys.argv) in (2, 3) and sys.argv[1] == "--sync-links":
         version = (sys.argv[2] if len(sys.argv) == 3 else (ROOT / "version.txt").read_text().strip()).removeprefix("v")
@@ -89,9 +108,11 @@ def main():
         changed = sync_download_links(version)
         print(f"Synced download links to v{version}: {', '.join(changed) if changed else 'already up to date'}")
         return
-    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+    words = [a for a in sys.argv[1:] if a != "--dry-run"]
+    dry_run = "--dry-run" in sys.argv
+    if len(words) != 1 or words[0].startswith("-"):
         sys.exit(__doc__)
-    version = sys.argv[1].removeprefix("v")
+    version = words[0].removeprefix("v")
     if (ROOT / "version.txt").read_text().strip() != version:
         refuse([f"version.txt is {(ROOT / 'version.txt').read_text().strip()}, not {version}: commit the version first"])
     git("fetch", "-q", "--tags", "origin")
@@ -101,6 +122,12 @@ def main():
     commit_attestation(version)
     if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
         refuse(bad)
+    if "-" in version:
+        if sync_download_links(version):
+            refuse(["README.md or docs/INSTALL.md named another version. They are rewritten now: commit them and run tools/gate full"])
+        push([f"HEAD:refs/heads/test/{version}", f"HEAD:refs/tags/v{version}"], dry_run)
+        print(f"release.yml now verifies, builds and publishes v{version} as a pre-release.")
+        return
     # Rebase on what others pushed and keep README/INSTALL direct download links on v<version>.
     before = attest.attested_tree("HEAD")
     need_gate = False
@@ -122,11 +149,8 @@ def main():
         commit_attestation(version)
         if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
             refuse(bad)
-    r = git("push", "origin", "HEAD:refs/heads/main", check=False)
-    if r.returncode:
-        refuse([f"push failed: {r.stderr.strip()[:300]}"])
-    sha = git("rev-parse", "HEAD").stdout.strip()
-    print(f"Pushed {sha[:12]} to main. auto-release.yml now checks it and, if all passes, tags v{version}.")
+    push(["HEAD:refs/heads/main"], dry_run)
+    print(f"auto-release.yml now checks it and, if all passes, tags v{version}.")
 
 
 if __name__ == "__main__":

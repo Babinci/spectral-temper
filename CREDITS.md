@@ -13,3 +13,4 @@ The project source is [GPL-3.0-or-later](LICENSE). The linked native binaries us
 - **Windows static runtime (`/MT`):** Windows x64 binaries statically link the Microsoft Visual C++ runtime under the GPLv3 Section 1 System Libraries exception and Microsoft's Visual Studio runtime redistribution terms so builds work on a fresh Windows install without separate runtime packages. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - The tagged sources include the build and packaging scripts. Native release archives include `THIRD-PARTY-NOTICES.md` and dependency licence texts in `Documentation`. The Windows installer (packaged with Inno Setup 6) places them in the application folder.
 - The macOS build disables an unused JUCE window snapshot function that references an API removed from the macOS 15 SDK.
+- The voice and the mix in the pictures are real recordings under CC BY 4.0 and CC0. Names, links and changes are in [screenshots/SOURCES.md](screenshots/SOURCES.md).

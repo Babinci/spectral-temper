@@ -5,6 +5,8 @@
 //
 // usage: sfs_swap_host <bundle> <out dir> <seconds> [<engine file> <install at s> [<stop at s>]]
 // Writes out/a.f64, out/b.f64 (interleaved stereo doubles), out/run.json.
+//        sfs_swap_host moved <bundle> [<engine file>]
+// Adds a copy after a full install moved <bundle> away; with an engine file the first copy runs that engine by then.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "EngineStore.h"
 #include <atomic>
@@ -55,9 +57,37 @@ struct Source {
 float get(juce::AudioPluginInstance& p, int n) { return p.getParameters()[n - 1]->getValue(); }
 }  // namespace
 
+int moved(const juce::File& bundle, const juce::File& engine) {
+    if (engine != juce::File{}) {
+        juce::MemoryBlock data;
+        engine.loadFileAsData(data);
+        if (sfs::EngineStore().install(data, juce::SHA256(data).toHexString()).result.failed()) return 1;
+    }
+    juce::VST3PluginFormat format;
+    juce::OwnedArray<juce::PluginDescription> found;
+    format.findAllTypesForFile(found, bundle.getFullPathName());
+    if (found.isEmpty()) return 1;
+    juce::String error;
+    auto first = format.createInstanceFromDescription(*found[0], rate, block, error);
+    // A folder stays at the old path, as after a real install, or the host refuses before it asks the plug-in.
+    if (!first || !bundle.moveFileTo(bundle.getSiblingFile("previous")) || bundle.createDirectory().failed()) return 1;
+    for (int n = 0; n < 2; ++n) {
+        auto next = format.createInstanceFromDescription(*found[0], rate, block, error);
+        if (!next || next->getParameters().size() < 300) { std::cerr << "copy " << n << " refused: " << error << "\n"; return 1; }
+        // The host may keep the module after the last copy is gone; the second round starts without any.
+        next.reset();
+        first.reset();
+    }
+    std::cout << "done\n";
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc < 4) return 2;
+    if (argc < 3) return 2;
     juce::ScopedJuceInitialiser_GUI init;
+    if (juce::String(argv[1]) == "moved")
+        return moved(juce::File(juce::String::fromUTF8(argv[2])), argc > 3 ? juce::File(juce::String::fromUTF8(argv[3])) : juce::File());
+    if (argc < 4) return 2;
     const juce::File out(juce::String::fromUTF8(argv[2]));
     out.createDirectory();
     const double seconds = juce::String(argv[3]).getDoubleValue();
@@ -166,7 +196,7 @@ int main(int argc, char** argv) {
     json->setProperty("installed_at", (juce::int64)installedAt);
     for (int k = 0; k < 2; ++k) {
         juce::Array<juce::var> values, d;
-        for (int n = 1; n <= 283; ++n) values.add(get(*inst[k], n));
+        for (int n = 1; n <= 347; ++n) values.add(get(*inst[k], n));
         for (auto x : delays[k]) d.add(x);
         juce::MemoryBlock state;
         inst[k]->getStateInformation(state);
@@ -181,7 +211,7 @@ int main(int argc, char** argv) {
         auto reopened = format.createInstanceFromDescription(*found[0], rate, block, error);
         reopened->setStateInformation(state.getData(), (int)state.getSize());
         juce::Array<juce::var> values;
-        for (int n = 1; n <= 283; ++n) values.add(get(*reopened, n));
+        for (int n = 1; n <= 347; ++n) values.add(get(*reopened, n));
         json->setProperty("reopened_values", values);
     }
     for (auto& p : inst) p.reset();

@@ -26,7 +26,7 @@ struct Engine {
 #ifdef NATIVE
     std::unique_ptr<juce::AudioProcessor> p{createPluginFilter()};
     juce::MidiBuffer midi;
-    Engine() { set(1,30); set(2,3); set(24,0); set(28,0); set(32,0); }   // goldens rendered with beta.5 defaults (Depth 30, Thresh 3, no points)
+    Engine() { set(1,30); set(2,3); set(14,18); set(24,0); set(28,0); set(32,0); }   // goldens rendered with beta.5 defaults (Depth 30, Thresh 3, Max cut 18, no points)
     void start(int rate) { p->prepareToPlay(rate, block); }
     void set(int n, float value) {
         auto* param = dynamic_cast<juce::AudioParameterFloat*>(p->getParameters()[n-1]);
@@ -57,7 +57,7 @@ struct Engine {
         p=ysfx_new(cfg);
         ysfx_config_free(cfg);
         require(ysfx_load_file(p,"test.jsfx",ysfx_load_ignoring_imports) && ysfx_compile(p,0),"JSFX compile");
-        set(1,30); set(2,3); set(24,0); set(28,0); set(32,0);   // goldens rendered with beta.5 defaults (Depth 30, Thresh 3, no points)
+        set(1,30); set(2,3); set(14,18); set(24,0); set(28,0); set(32,0);   // goldens rendered with beta.5 defaults (Depth 30, Thresh 3, Max cut 18, no points)
     }
     ~Engine() { ysfx_free(p); }
     std::array<float, 32> pending_mc{};
@@ -83,8 +83,9 @@ struct Engine {
         ysfx_init(p);
         if (has_pending_mc) {
             auto* st = ysfx_save_state(p);
-            require(st != nullptr && st->data_size >= 32 * sizeof(float), "save state for pt_max_cut");
-            std::memcpy(st->data + st->data_size - 32 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
+            // After the 32 values come Edge and the lower Threshold range, each for two banks, five numbers with the points that keep old shapes, and the view.
+            require(st != nullptr && st->data_size >= 166 * sizeof(float), "save state for pt_max_cut");
+            std::memcpy(st->data + st->data_size - 166 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
             require(ysfx_load_state(p, st), "load state for pt_max_cut");
             ysfx_state_free(st);
         }
@@ -512,7 +513,7 @@ void sharpness() {
         for(int i=0;i<n;++i) {
             seed=1664525u*seed+1013904223u;
             const double w=double(seed)/2147483648.0-1.0;
-            b0=0.99886*b0+w*0.0555179; b1=0.99332*b1+w*0.0750759; b2=0.96900*b2+w*0.1538520;
+            b0=0.99886*b0+w*0.0555179; b1=0.99332*b1+w*0.0750759; b2=0.96900*b2+w*0.1534720;
             b3=0.86650*b3+w*0.3104856; b4=0.55000*b4+w*0.5329522; b5=-0.7616*b5-w*0.0168980;
             x[i]=(b0+b1+b2+b3+b4+b5+b6+w*0.5362)*0.04;
             b6=w*0.115926;
@@ -968,10 +969,10 @@ void state() {
     f.p->setStateInformation(data.getData(),(int)data.getSize());
     require(value(150)==-11 && value(153)==0 && value(154)==100 && value(186)==0,"legacy state");
     juce::MemoryBlock leg; f.p->getStateInformation(leg);
-    require(leg.getSize()==4+283*4+24,"legacy state writes 283 params + SFSC(1,1)+SFSD(1)");
+    require(leg.getSize()==4+347*4+36,"legacy state writes 347 params + SFSC(1,1)+SFSD(1), and the view this copy already had");
     {
         juce::MemoryInputStream lin(leg.getData(),leg.getSize(),false);
-        lin.setPosition(4+283*4);
+        lin.setPosition(4+347*4);
         char tag[4]={}; lin.read(tag,4);
         int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4);
@@ -985,15 +986,15 @@ void state() {
     e.p->getStateInformation(data);
     f.p->setStateInformation(data.getData(),(int)data.getSize());
     f.p->getStateInformation(leg);
-    require(leg.getSize()==4+283*4+24,"beta.17 state keeps 283 params + SFSC(3,3)+SFSD(2)");
+    require(leg.getSize()==4+347*4+36,"beta.17 state keeps 347 params + SFSC(3,3)+SFSD(2) and the view");
     {
         juce::MemoryInputStream lin(leg.getData(),leg.getSize(),false);
-        lin.setPosition(4+283*4);
+        lin.setPosition(4+347*4);
         char tag[4]={}; lin.read(tag,4);
         int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4);
         int dc=lin.readInt(); lin.readInt();
-        require(std::memcmp(tag,"SFSC",4)==0 && sc==3 && shc==3 && std::memcmp(tagd,"SFSD",4)==0 && dc==2,"beta.17 SFSC/SFSD values");
+        require(std::memcmp(tag,"SFSC",4)==0 && sc==3 && shc==3 && std::memcmp(tagd,"SFSD",4)==0 && dc==3,"beta.17 SFSC/SFSD values");
         auto* sp=dynamic_cast<juce::AudioParameterFloat*>(f.p->getParameters()[7]);
         juce::AudioProcessorParameter* base=sp;
         require(base->getText(1.0f/3.0f,32)==juce::String("33.3") && base->getText(0.5f,32)==juce::String("50.0")
@@ -1023,7 +1024,7 @@ void state() {
         require(value(251) == 25.0f && value(282) == 25.0f && value(150) == -11.0f,"beta.16 250-param chunk defaults sfs251..282 to Off");
         juce::MemoryBlock b16Out; f.p->getStateInformation(b16Out);
         juce::MemoryInputStream lin(b16Out.getData(), b16Out.getSize(), false);
-        lin.setPosition(4 + 283 * 4);
+        lin.setPosition(4 + 347 * 4);
         char tag[4]={}; lin.read(tag,4); int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4); int dc=lin.readInt();
         require(std::memcmp(tag,"SFSC",4)==0 && sc==3 && shc==3 && std::memcmp(tagd,"SFSD",4)==0 && dc==2,"beta.16 250-param chunk preserves SFSC(3,3)+SFSD(2)");
@@ -1033,6 +1034,33 @@ void state() {
         { juce::MemoryOutputStream out(b21, false); out.writeInt(1); for (int i = 0; i < 282; ++i) out.writeFloat(value(i + 1)); }
         f.p->setStateInformation(b21.getData(), (int)b21.getSize());
         require(value(283) == 0.0f, "282-param chunk opens with Filter type = Heron");
+        // Edge follows as sfs284..sfs315. A 1.5 project (283 values) has none, a new instance starts at 50%.
+        auto* ed=dynamic_cast<juce::AudioParameterFloat*>(f.p->getParameters()[283]);
+        juce::AudioProcessorParameter* edBase=ed;
+        require(f.p->getParameters().size()==347 && ed && ed->getName(64)==juce::String("P01 Edge %"),"sfs284 name");
+        require(edBase->getText(0,32)==juce::String("Off") && edBase->getText(.5f,32)==juce::String("50.0 %")
+            && std::abs(ed->convertFrom0to1(edBase->getValueForText("35 %"))-35.f)<1e-4f,"Edge host formatting");
+        require(ed->convertFrom0to1(edBase->getDefaultValue())==50.f,"Edge starts at 50%");
+        f.set(284,70); f.set(315,20); f.set(283,2);
+        juce::MemoryBlock now, b15; f.p->getStateInformation(now);
+        { juce::MemoryOutputStream out(b15,false); out.writeInt(1); for (int i=0;i<283;++i) out.writeFloat(value(i+1)); out.write("SFSD",4); out.writeInt(2); out.writeInt(0); }
+        f.p->setStateInformation(b15.getData(),(int)b15.getSize());
+        require(value(283)==2.0f && value(284)==0.0f && value(315)==0.0f,"a 1.5 project opens without Edge");
+        f.p->setStateInformation(now.getData(),(int)now.getSize());
+        require(value(284)==70.0f && value(315)==20.0f && value(283)==2.0f,"Edge is saved");
+        // A 1.5.0 project has 283 values. It opens with its Filter type and with no extra threshold.
+        for (int tail : {0, 24, 36}) {
+            const auto params = f.p->getParameters();
+            f.set(283, 2.0f);
+            for (int i = 315; i < 347; ++i) params[i]->setValueNotifyingHost(params[i]->getDefaultValue() > .5f ? .1f : .9f);
+            juce::MemoryBlock b15;
+            { juce::MemoryOutputStream out(b15, false); out.writeInt(1); for (int i = 0; i < 283; ++i) out.writeFloat(value(i + 1));
+              if (tail == 36) { out.write("SFSW", 4); out.writeInt(1200); out.writeInt(700); }
+              if (tail) { out.write("SFSC", 4); out.writeInt(3); out.writeInt(3); out.write("SFSD", 4); out.writeInt(2); out.writeInt(0); } }
+            f.p->setStateInformation(b15.getData(), (int)b15.getSize());
+            require(value(283) == 2.0f && value(316) == 0.0f && value(347) == 0.0f, "283-param chunk keeps Filter type and opens with no extra threshold");
+            for (int i = 315; i < 347; ++i) require(std::abs(params[i]->getValue() - params[i]->getDefaultValue()) < 1e-6f, "283-param chunk opens with start values");
+        }
     }
 #else
     e.set(187,2); e.set(219,1);
@@ -1057,7 +1085,7 @@ int main(int argc,char**) try {
     std::ofstream file("reference.bin",std::ios::binary);
 #else
     std::ifstream file("reference.bin",std::ios::binary);
-    // Verify fresh-load defaults (Init): +22 dB threshold and 3 starting points at 200 Hz, 3 kHz, 5 kHz
+    // Verify fresh-load defaults (Init): +20 dB threshold and 3 starting points at 200 Hz, 3 kHz, 5 kHz
     {
 #ifdef NATIVE
         std::unique_ptr<juce::AudioProcessor> fresh{createPluginFilter()};
@@ -1067,10 +1095,10 @@ int main(int argc,char**) try {
         require(ysfx_load_file(fp,"test.jsfx",ysfx_load_ignoring_imports) && ysfx_compile(fp,0),"fresh JSFX");
         auto fv=[&](int n){ return float(ysfx_slider_get_value(fp,n-1)); };
 #endif
-        require(std::abs(fv(1)-50.f)<1e-4f && std::abs(fv(2)-22.f)<1e-4f,"fresh Depth=50, Threshold=+22 dB");
-        require(fv(24)==1.f && std::abs(fv(25)-200.f)<1e-3f && std::abs(fv(26)+8.f)<1e-3f && std::abs(fv(27)-0.8f)<1e-3f,"fresh P01 200Hz");
-        require(fv(28)==1.f && std::abs(fv(29)-3000.f)<1e-3f && std::abs(fv(30)+10.f)<1e-3f && std::abs(fv(31)-1.0f)<1e-3f,"fresh P02 3kHz");
-        require(fv(32)==1.f && std::abs(fv(33)-5000.f)<1e-3f && std::abs(fv(34)+10.f)<1e-3f && std::abs(fv(35)-1.2f)<1e-3f,"fresh P03 5kHz");
+        require(std::abs(fv(1)-50.f)<1e-4f && std::abs(fv(2)-20.f)<1e-4f && std::abs(fv(14)-3.f)<1e-4f,"fresh Depth=50, Threshold=+20 dB, Max cut=3 dB");
+        require(fv(24)==1.f && std::abs(fv(25)-200.f)<1e-3f && std::abs(fv(26)+4.f)<1e-3f && std::abs(fv(27)-0.8f)<1e-3f,"fresh P01 200Hz");
+        require(fv(28)==1.f && std::abs(fv(29)-3000.f)<1e-3f && std::abs(fv(30)+5.f)<1e-3f && std::abs(fv(31)-1.0f)<1e-3f,"fresh P02 3kHz");
+        require(fv(32)==1.f && std::abs(fv(33)-5000.f)<1e-3f && std::abs(fv(34)+5.f)<1e-3f && std::abs(fv(35)-1.2f)<1e-3f,"fresh P03 5kHz");
         require(fv(36)==0.f && fv(154)==100.f && fv(155)==100.f && fv(156)==100.f,"fresh P04 empty & depths 100%");
         require(std::abs(fv(4)-50.f)<1e-4f,"fresh Tilt=50%");
         require(std::abs(fv(13)-6.f)<1e-4f,"fresh Knee=6 dB for Heron");

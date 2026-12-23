@@ -4,12 +4,12 @@ Architecture, permanent compatibility invariants, gate checks, and release proce
 
 ## 1. Repository Layout
 
-- **`Effects/Spectral Flex Shaper.jsfx`** — single source of truth for the DSP, spectrum/GR UI, 56 hover help cards, and inline editing. Keep the filename unchanged so saved REAPER projects keep loading. Must remain strictly **plain ASCII** (no UTF-8 bytes `>= 0x80`) and keep `gfx_drawstr(` count `== 1` (all text goes through `label()`).
+- **`Effects/Spectral Flex Shaper.jsfx`** — single source of truth for the DSP, spectrum/GR UI, 60 hover help cards, and inline editing. Keep the filename unchanged so saved REAPER projects keep loading. Must remain strictly **plain ASCII** (no UTF-8 bytes `>= 0x80`) and keep `gfx_drawstr(` count `== 1` (all text goes through `label()`).
 - **`src/native/sfs_native.cpp`, `src/native/vmath.h`** — C++17 double-precision accelerated DSP kernels (`pffft`) linked into VST3/CLAP builds. Check the native output against JSFX with the sound suite.
 - **`src/EngineApi.h`, `src/EngineLib.cpp`, `src/EngineHub.h`, `src/Plugin.cpp`** — thin permanent host shim + versioned dynamically loaded engine (`engine-<version>.so/.dll/.dylib`) enabling live in-place updates without restarting the DAW.
 - **`src/UpdatePanel.h`, `src/FeedbackPanel.h`, `src/Updater.h`, `src/SfsLookAndFeel.h`** — native **Updates** card, **Feedback** form, HTTPS GitHub Releases updater (SHA256SUMS-verified), and bundled IBM Plex Sans styling.
 - **`packaging/`** — `stage.py` (bundles binaries + `THIRD-PARTY-NOTICES.md` + dependency licences), `check-release.py` (version/link/inventory gate), `check-win-imports.py` (Windows `/MT` import verification via `dumpbin`), `public_text.py` (public-text hygiene & SPDX/notice checks), `setup.iss` (Inno Setup Windows installer).
-- **`docs/`** — `UI-PRINCIPLES.md`, `GLOSSARY.md`, `INSTALL.md`, `TESTING.md`, `FILTER-DESIGN.md`, `WHY-THE-FILTERS.md`, `RELEASE-NOTES.md`.
+- **`docs/`** — `UI-PRINCIPLES.md`, `GLOSSARY.md`, `INSTALL.md`, `TESTING.md`, `FILTER-DESIGN.md`, `EDGE.md`, `STEEPNESS.md`, `WHY-THE-FILTERS.md`, `WHY-NO-OVERSAMPLING.md`, `CODE-SIGNING-POLICY.md`, `RELEASE-NOTES.md`.
 - **`tests/`** — CTest headless regression suite (`js_audio`, `embedded_audio`, `native_audio`, `redraw`, `update.cpp`/`update.py`, `swap.cpp`/`swap_host.cpp`/`swap_host.py`, `resize`, `engine_abi`, `help`, `hover`, `public_text_test.py`, `attest_test.py`) plus `tests/e2e/` (`twin.cpp`, `shell.cpp`, `sweep.cpp`, `reaper/real_host.py`).
 - **`tools/`** — `gate` (`quick` / `full`), `release`, `attest.py`, `capture_demos.py`, `measure_filters.py`.
 
@@ -20,10 +20,10 @@ Architecture, permanent compatibility invariants, gate checks, and release proce
    - CLAP ID: `com.babinci.spectralflexshaper`
    - Windows installer `AppId`: `com.babinci.spectralflexshaper`
    - JSFX path: `Effects/Spectral Flex Shaper.jsfx`
-   - Keep the first 250 shared controls in order. Filter type is slider 251 in JSFX. In native formats sfs251–sfs282 hold per-point Max cut and sfs283 holds Filter type. Append any new slots.
+   - Keep the first 250 shared controls in order. Filter type is slider 251 in JSFX. In native formats sfs251–sfs282 hold per-point Max cut, sfs283 holds Filter type and sfs284–sfs315 hold per-point Edge and sfs316–sfs347 hold per-point thresholds below −36 dB. Append any new slots.
    - Trailing state chunk tags: `SFSW`, `SFSC`, `SFSD`.
 2. **Audio comparisons** • For UI and packaging changes, require identical output within each format. Test saved settings, reported delay and native versus JSFX audio. Document intentional audio differences in `tests/e2e/baseline.txt`.
-3. **Shim C ABI (`SFS_SHIM_ABI`):** Currently `3u` (`src/EngineApi.h`, `src/native/engine-abi.txt`). Keep `SFS_SHIM_ABI` unchanged unless the C boundary struct changes; never unwind C++ exceptions across `extern "C"` boundaries (`src/EngineLib.cpp`), especially because Windows binaries link MSVC `/MT` statically. Run `python3 src/engine_abi.py accept` after backwards-compatible comment edits to `src/EngineApi.h`.
+3. **Shim C ABI (`SFS_SHIM_ABI`):** Currently `7u` (`src/EngineApi.h`, `src/native/engine-abi.txt`). Raise `SFS_SHIM_ABI` only when the C boundary struct changes or the Updates window itself must be replaced; never unwind C++ exceptions across `extern "C"` boundaries (`src/EngineLib.cpp`), especially because Windows binaries link MSVC `/MT` statically. Run `python3 src/engine_abi.py accept` after backwards-compatible comment edits to `src/EngineApi.h`.
 4. **Windows self-contained builds:** Windows binaries link MSVC statically (`/MT`) via `CMAKE_MSVC_RUNTIME_LIBRARY` so they run on a fresh Windows install with no external `MSVCP140` / `VCRUNTIME140` imports (enforced in CI by `packaging/check-win-imports.py`).
 5. **Privacy & zero background telemetry:** Clicking **Updates** never starts a network request; checks run only when explicitly clicked (or if the user opts into **Check when the plugin opens**). Never embed tokens or send audio, settings, project names, or machine IDs.
 
@@ -45,7 +45,4 @@ tools/gate full
 ```
 
 ### Release preparation
-1. Update `CMakeLists.txt`, `version.txt`, `packaging/setup.iss`, `Effects/Spectral Flex Shaper.jsfx` (`version:` and `#guide_title`), `docs/RELEASE-NOTES.md` (use absolute GitHub URLs, never relative links), `CHANGELOG.md`, `index.xml`, and run `tools/release --sync-links <version>`.
-2. Run `python3 packaging/check-release.py` and commit the version bump on `main`.
-3. Run `tools/gate full` — a green run writes `gate/attestation.json` for that exact tree.
-4. Run `tools/release <version>` — commits the attestation and pushes to `main`. GitHub Actions (`auto-release.yml`) re-verifies the attestation, builds Linux/Windows/macOS, checks Windows static imports, tags `v<version>`, and publishes the GitHub release (marked as a pre-release only when the tag contains `-`).
+Follow the single release checklist in [docs/TESTING.md](docs/TESTING.md#releasing-a-version): bump versions, run `python3 packaging/check-release.py`, run `tools/gate full`, then `tools/release <version>`. GitHub Actions (`auto-release.yml`) re-verifies the attestation, builds Linux/Windows/macOS, checks Windows static imports, tags `v<version>`, and publishes the GitHub release (marked as a pre-release only when the tag contains `-`).

@@ -2,6 +2,7 @@
 // The engine wrapper, the synthetic signals and the audio case matrix shared by the end-to-end checks.
 #pragma once
 #include <ysfx.h>
+#include <ysfx.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -38,14 +39,27 @@ struct Fx {
   }
   ~Fx(){ ysfx_free(p); }
   Fx(const Fx&)=delete; Fx& operator=(const Fx&)=delete;
+  // Keys 2001-2032 set a point's Edge in percent: a parameter in the plug-in, saved state in the JSFX.
+  // Keys 3001-3032 lower a point's Threshold by up to 24 dB more, the same way.
   // Keys 1001-1032 set a point channel (0 Stereo, 1 Mid, 2 Side), packed into its Shape slider.
+  std::map<int,double> later_points;
+  void point_state(int id,int slider,const char* name,double scale,double v){
+    const int j=(id-1)%1000;
+    if(ysfx_slider_exists(p,slider+j)) ysfx_slider_set_value(p,slider+j,v);
+    else if(auto* a=var(name); a && *a>0) write(name,j,v*scale);
+    else later_points[id]=v;   // before @init
+  }
   void set(int id,double v){
+    if(id>3000){ point_state(id,315,"pt_thr_ext",1,v); return; }
+    if(id>2000){ point_state(id,283,"pt_edge",.01,v); return; }
     if(id>1000){ int j=id-1001; double sh=std::fmod(std::floor(ysfx_slider_get_value(p,186+j)+.5),3.0); ysfx_slider_set_value(p,186+j,sh+3*v); return; }
     ysfx_slider_set_value(p,id-1,v); }
-  void start(int rate,int block){ ysfx_set_sample_rate(p,rate); ysfx_set_block_size(p,block); ysfx_init(p); }
+  void start(int rate,int block){ ysfx_set_sample_rate(p,rate); ysfx_set_block_size(p,block); ysfx_init(p); auto m=std::move(later_points); later_points.clear(); for(auto [k,v]:m) set(k,v); }
   void run(double** b,int nch,int n){ ysfx_process_double(p,b,b,nch,nch,n); }
   int delay(){ return (int)ysfx_get_pdc_delay(p); }
   double* var(const char* name){ return ysfx_find_var(p,name); }
+  double* mem(const char* name,int i=0){ auto* a=var(name); require(a,name); int n=0; auto* q=NSEEL_VM_getramptr(p->vm.get(),(unsigned)*a+i,&n); require(q && n>0,name); return q; }
+  void write(const char* name,int i,double v){ *mem(name,i)=v; }
   void read(const char* name,double* dst,int n){ auto* v=var(name); require(v,name); ysfx_read_vmem(p,(uint32_t)*v,dst,n); }
 };
 
@@ -73,11 +87,13 @@ struct Render { std::vector<double> out, gr; int pdc=0; };
 
 // Render one case. The output is time-aligned (PDC removed, tail flushed with zeros).
 // GR: dsp_cut_l/r and dsp_last_cut_l/r read at every hop boundary that ends a block.
-inline Render render(const std::string& jsfx,const Case& c,bool gr=true){
+// behaviour: the saved Depth behaviour of an older project, 0 for a new instance.
+inline Render render(const std::string& jsfx,const Case& c,bool gr=true,double behaviour=0){
   Fx e(jsfx);
   int res=1; auto it0=c.ev.find(0);
   if(it0!=c.ev.end()){ for(auto& [id,v]:it0->second){ e.set(id,v); if(id==18) res=(int)v; } }
   e.start(c.rate,c.block);
+  if(auto* v=e.var("depth_curve"); v && behaviour>0) *v=behaviour;
   int pdc=e.delay(); int h=hop_of(res,c.rate);
   long n=c.sig->n, len=n+pdc; len=(len+c.block-1)/c.block*c.block;
   // beta.6: Low/High Efficient add pad_n samples after the engine. GR is read for the engine's own length.

@@ -62,6 +62,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev libfreetype6-dev libfontconfig1-dev libcurl4-openssl-dev
+      - name: Refuse a pushed tag without a green full gate
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: python3 tools/attest.py verify HEAD
       - name: Check release metadata
         run: python packaging/check-release.py
       - name: Configure

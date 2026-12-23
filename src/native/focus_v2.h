@@ -61,6 +61,12 @@ struct FocusSlot {
     double fc = 1000.0, q = 4.0;
     FocusWin w1, w2;
     bool same_window = false;
+    // The windows a moving bell leaves behind, faded out over the hop.
+    FocusWin x1, x2;
+    bool fading = false;
+    CurrentEstimate leftOld, rightOld;
+    double cOld=0, sOld=0, rateOld=0, rateSlowOld=0, lowOld=0;
+    double dens_to = 0.0, dens_step = 0.0;
     double e_sum = 0.0, h_sum = 0.0;
     double thr_floor = 0.0;
     double gain_sm = 0.0, disagreement = 0.0, applied = 0.0;
@@ -85,6 +91,8 @@ struct FocusSlot {
         fc = q = 0.0;
         last_cut_fc = -1.0;
         dens_taper = 1.0;
+        fading = false;
+        dens_to = dens_step = 0.0;
         w1.reset_state();
         w2.reset_state();
         e_sum = h_sum = gain_sm = disagreement = applied = 0.0;
@@ -175,6 +183,15 @@ struct FocusState {
         prefill_rot(u.rot, 2, u.w + u.b, u.l, ref_pos);
         prefill_rot(u.rot, 3, u.b, u.l, ref_pos);
     }
+    // Weights from the script (hr_update) keep overlapping bells inside Max cut. Null: older projects.
+    const double* weights=nullptr;
+    int fade_pos=0;
+    double fade_inv=0.0;
+    static void fadeWindows(double w,double x1l,double x1r,double x2l,double x2r,
+                     double& l1,double& r1,double& l2,double& r2) {
+        l1=x1l+w*(l1-x1l); r1=x1r+w*(r1-x1r);
+        l2=x2l+w*(l2-x2l); r2=x2r+w*(r2-x2r);
+    }
     void recompute_density() {
         int* act = order;
         int na = 0;
@@ -189,7 +206,7 @@ struct FocusState {
             int i = act[ai];
             double wi = slots[i].w1.w;
             double sum = 0.0;
-            for (int aj = 0; aj < na; ++aj) {
+            for (int aj = 0; aj < (weights ? 0 : na); ++aj) {
                 int j = act[aj];
                 // A routed point cannot change shared or opposite-half weights.
                 if (slots[j].chan && slots[i].chan != slots[j].chan) continue;
@@ -206,14 +223,15 @@ struct FocusState {
                 contribution[i][j] = std::max(0.0, (a + 0.45 * c * d) * (0.95 + 0.05 * c));
                 sum += contribution[i][j];
             }
-            double dens = 1.0 / std::max(1.0, sum);
+            double dens = weights ? weights[i] : 1.0 / std::max(1.0, sum);
             double fhz = wi * sr / (2.0 * kPi);
             double low = std::max(0.0, std::min(1.0, (fhz - 150.0) / 150.0));
             slots[i].lowNow=low*low*(3.0-2.0*low);
             slots[i].dens_taper = dens * low * low * (3.0 - 2.0 * low);
         }
+        // The kept contributions are not refreshed while the script supplies the weights.
         std::fill_n(dirty, kMaxPoints, false);
-        density_dirty = false;
+        density_dirty = weights != nullptr;
     }
     void prepare(double sample_rate) {
         sr = std::max(8000.0, sample_rate);
@@ -245,13 +263,19 @@ struct FocusState {
     }
     void update_hop(const double* cut_l, const double* cut_r,
                     const double* pt_on, const double* pt_freq, const double* pt_q,
-                    const double* pt_chan, int hop_len, const double* linked_cut = nullptr) {
+                    const double* pt_chan, int hop_len, const double* linked_cut = nullptr,
+                    const double* script_weights = nullptr) {
         double inv_hop = 1.0 / std::max(1, hop_len);
+        weights = script_weights;
+        fade_pos = 0;
+        fade_inv = inv_hop;
         int ref_pos = (pos - delay - 1) & kMask;
         bool need_dens = density_dirty;
         for (int p = 0; p < kMaxPoints; ++p) {
             FocusSlot& s = slots[p];
             bool on = pt_on[p] >= 0.5;
+            s.fading = false;
+            if (s.dens_step != 0.0) { s.dens_taper = s.dens_to; s.dens_step = 0.0; }
             if (!on) {
                 if (s.active) { s.active = 0; s.str_cur_l = s.str_cur_r = s.str_step_l = s.str_step_r = 0.0; need_dens = true; }
                 continue;
@@ -263,7 +287,13 @@ struct FocusState {
             bool was_off = !s.active;
             if (s.chan != ch) need_dens = true;
             if (geom_changed || was_off || s.chan != ch) dirty[p] = true;
-            if (was_off || s.chan!=ch || std::fabs(s.fc-fc)>.15*std::max(60.,s.fc)) {
+            if (weights && causal && geom_changed && !was_off && s.chan == ch) {
+                s.leftOld=s.leftNow; s.rightOld=s.rightNow;
+                s.cOld=s.w1.rot.c[0]; s.sOld=s.w1.rot.s[0];
+                s.rateOld=s.rateNow; s.rateSlowOld=s.rateSlow; s.lowOld=s.lowNow;
+                s.fading=true;
+            }
+            if (was_off || s.chan!=ch || (!weights && std::fabs(s.fc-fc)>.15*std::max(60.,s.fc))) {
                 s.leftNow=s.rightNow=CurrentEstimate{};
                 s.disagreement=s.applied=0.0;
             }
@@ -274,6 +304,11 @@ struct FocusState {
                 s.rateSlow=s.rateNow*0.87;
             }
             if (geom_changed) {
+                if (weights && !causal && !was_off && warm > 0) {
+                    s.x1 = s.w1; s.x2 = s.same_window ? s.w1 : s.w2;
+                    prefill_win(s.x1, ref_pos); prefill_win(s.x2, ref_pos);
+                    s.fading = true;
+                }
                 setup_win(s.w1, fc, q, 1.0);
                 setup_win(s.w2, fc, q, 1.65);
                 // Only equal fractional radii, never merely equal integer lengths.
@@ -313,6 +348,7 @@ struct FocusState {
             double dbr = shared ? dbl : (cut_r[ci] * (1.0 - cf) + cut_r[ci + 1] * cf);
             if (ch == 1) dbr = dbl;
             if (ch == 2) dbl = dbr;
+            if (weights && causal) { dbl *= weights[p]; dbr *= weights[p]; }
             double rl = db_to_rem(dbl);
             double rr = db_to_rem(dbr);
             if (ch == 0) {
@@ -330,7 +366,16 @@ struct FocusState {
             s.str_step_l = (rl - s.str_cur_l) * inv_hop;
             s.str_step_r = (rr - s.str_cur_r) * inv_hop;
         }
-        if (need_dens) recompute_density();
+        if (weights) {
+            for (auto& s : slots) s.dens_to = s.dens_taper;
+            recompute_density();
+            if (!causal)
+                for (auto& s : slots)
+                    if (s.active && s.applied > 0.0 && s.dens_taper != s.dens_to) {
+                        std::swap(s.dens_taper, s.dens_to);
+                        s.dens_step = (s.dens_to - s.dens_taper) * inv_hop;
+                    }
+        } else if (need_dens) recompute_density();
     }
 #if defined(__GNUC__) && defined(__x86_64__) && !defined(FOCUS_SCALAR)
     // Each lane uses the old scalar operation order, including both magnitude checks.
@@ -424,6 +469,7 @@ struct FocusState {
         feed(in_l,in_r);
 
         int kpos = (pos - delay) & kMask;
+        ++fade_pos;
         double dl = 0.0, dr = 0.0;
         for (int i = 0; i < active_count; ++i) {
             FocusSlot& s = slots[order[i]];
@@ -432,6 +478,12 @@ struct FocusState {
             fit<wide>(s.w1, kpos, l1, r1);
             if (s.same_window) { l2 = l1; r2 = r1; }
             else fit<wide>(s.w2, kpos, l2, r2);
+            s.dens_taper += s.dens_step;
+            if (s.fading) {
+                double a, b, c, d;
+                fit<wide>(s.x1, kpos, a, b); fit<wide>(s.x2, kpos, c, d);
+                fadeWindows(std::min(1.0, fade_pos*fade_inv), a, b, c, d, l1, r1, l2, r2);
+            }
             accumulate(s,l1,r1,l2,r2,t,warm,dl,dr);
         }
         dry_l = dryl[kpos];
@@ -463,7 +515,7 @@ struct FocusState {
             FocusSlot& u=slots[order[i]];
             // Efficient may use fused operations in its original tile.
             // Leave all moving controls to that exact path until settled.
-            if (!causal && (u.applied!=0. || u.str_cur_l!=0. || u.disagreement!=0. ||
+            if (!causal && (u.dens_step!=0. || u.fading || u.applied!=0. || u.str_cur_l!=0. || u.disagreement!=0. ||
                             u.str_step_l!=0. || u.str_step_r!=0.)) return false;
             if (u.str_step_l==0. && u.str_step_r==0.) continue;
             // Keep the original Live addition order, including hop rounding.
@@ -472,6 +524,7 @@ struct FocusState {
                 u.str_cur_r+=u.str_step_r;
             }
         }
+        fade_pos+=n;
         if (causal) {
             for(int k=0;k<n;++k){ wl[k]=l[k]; wr[k]=r[k]; }
         } else {
@@ -496,12 +549,14 @@ struct FocusState {
             const auto& u=slots[order[i]];
             if(!u.leftNow.empty() || !u.rightNow.empty()) return;
         }
+        for(auto& u:slots) u.fading=false;
         pristine=true;
     }
     // Estimate on the remaining signal in point order. The windowed
     // path's density compensation would count the overlap a second time.
     void current(double l,double r,double& wl,double& wr) {
         double dl=0, dr=0;
+        ++fade_pos;
         for(int i=0;i<active_count;++i) {
             FocusSlot& u=slots[order[i]];
             const int ch=u.chan;
@@ -510,8 +565,13 @@ struct FocusState {
             const double y=ch==0?b0:0;
             const double c=u.w1.rot.c[0], s=u.w1.rot.s[0];
             u.str_cur_l+=u.str_step_l; u.str_cur_r+=u.str_step_r;
-            const double a=u.leftNow.tick(x,c,s,u.rateNow,u.rateSlow,ctrl)*(u.lowNow*u.str_cur_l);
-            const double b=u.rightNow.tick(y,c,s,u.rateNow,u.rateSlow,ctrl)*(u.lowNow*u.str_cur_r);
+            double a=u.leftNow.tick(x,c,s,u.rateNow,u.rateSlow,ctrl)*(u.lowNow*u.str_cur_l);
+            double b=u.rightNow.tick(y,c,s,u.rateNow,u.rateSlow,ctrl)*(u.lowNow*u.str_cur_r);
+            if(u.fading) {
+                const double w=std::min(1.0,fade_pos*fade_inv);
+                a=w*a+(1.-w)*u.leftOld.tick(x,u.cOld,u.sOld,u.rateOld,u.rateSlowOld,ctrl)*(u.lowOld*u.str_cur_l);
+                b=w*b+(1.-w)*u.rightOld.tick(y,u.cOld,u.sOld,u.rateOld,u.rateSlowOld,ctrl)*(u.lowOld*u.str_cur_r);
+            }
             dl+=a; dr+=ch==1?a:ch==2?-a:b;
         }
         wl=l-clean_scalar(dl); wr=r-clean_scalar(dr);
@@ -669,7 +729,8 @@ struct FocusState {
 #endif
     inline
     void tileImpl(double* xl, double* xr, double* yl, double* yr, int n) {
-        const int p0=pos, t0=t, w0=warm;
+        const int p0=pos, t0=t, w0=warm, f0=fade_pos;
+        fade_pos+=n;
         for(int k=0;k<n;++k){
             const double in_l=xl[k], in_r=xr[k];
             feed(in_l,in_r);
@@ -685,6 +746,7 @@ struct FocusState {
             if(pristine){
                 for(int k=0;k<n;++k){
                     advance_strength(s);
+                    s.dens_taper += s.dens_step;
                     if (s.disagreement != 0.0)
                         s.disagreement = clean_scalar(s.disagreement - agree * s.disagreement);
                 }
@@ -693,6 +755,8 @@ struct FocusState {
             double al[tileCapacity], ar[tileCapacity], bl[tileCapacity], br[tileCapacity];
             if(!fitMono<wide>(s.w1,p0,n,al,ar)) fitRun<wide>(s.w1,p0,n,al,ar);
             if(!s.same_window && !fitMono<wide>(s.w2,p0,n,bl,br)) fitRun<wide>(s.w2,p0,n,bl,br);
+            double cl[tileCapacity], cr[tileCapacity], el[tileCapacity], er[tileCapacity];
+            if(s.fading){ fitRun<wide>(s.x1,p0,n,cl,cr); fitRun<wide>(s.x2,p0,n,el,er); }
             int t=t0;
             for(int k=0;k<n;++k){
                 const int warm=w0+k;
@@ -700,6 +764,8 @@ struct FocusState {
                 advance_strength(s);
                 double l1=al[k], r1=ar[k];
                 double l2=s.same_window?l1:bl[k], r2=s.same_window?r1:br[k];
+                s.dens_taper += s.dens_step;
+                if(s.fading) fadeWindows(std::min(1.0,(f0+k+1)*fade_inv),cl[k],cr[k],el[k],er[k],l1,r1,l2,r2);
                 accumulate(s,l1,r1,l2,r2,t,warm,dl,dr);
                 if(warm>=delay && ++t>=len) t=0;
             }
@@ -828,7 +894,9 @@ struct FocusState {
         if (pristine && sleep(l,r,a,b,n)) return;
         if(causal) {
 #if defined(__GNUC__) && defined(__x86_64__) && defined(__ELF__) && !defined(SFS_NO_CLONES) && !defined(FOCUS_SCALAR)
-            if(__builtin_cpu_supports("avx2")) return liveTile(l,r,a,b,n);
+            bool fading=false;
+            for(int i=0;i<active_count;++i) fading|=slots[order[i]].fading;
+            if(!fading && __builtin_cpu_supports("avx2")) return liveTile(l,r,a,b,n);
 #endif
             for(int i=0;i<n;++i) current(l[i],r[i],a[i],b[i]);
             return;

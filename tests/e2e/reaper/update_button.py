@@ -521,7 +521,9 @@ def run_case(args, case):
                 emit("says the same as without the test version", without[0] and not np.abs(without[2] - lines).max(), "the lines of the answer, pixel by pixel")
                 click(k, *CHANNEL, 0.25)
                 click(k, CHANNEL[0], ROWS["beta"], 0.25)
-                emit("no Channel list where it was", read_settings(settings) == was_settings, f"settings {read_settings(settings)}")
+                # The switch for checking on open is there now, so only that one may change.
+                now, was = ({a: b for a, b in (x or {}).items() if a != "checkOnOpen"} for x in (read_settings(settings), was_settings))
+                emit("no Channel list where it was", now == was, f"settings {now}, before {was}")
             elif case["channel"] == "beta":
                 reopen_panel(k)
                 tries = select(k, "beta")

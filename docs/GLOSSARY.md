@@ -23,7 +23,7 @@
 | Steep | How quickly the point fades out beside its centre or flat side, in dB/oct. It stays put when you change Q. |
 | Edge | Extra cut toward 20 Hz on a low shelf or 20 kHz on a high shelf while it works. It stays inside Max cut. Starts at 50%. |
 | Listens to | How much of the spectrum triggers the point, measured in octaves. Right-click the point, or Alt+wheel on it. A blue dot beside Q means it has its own width. |
-| Sharp | On a bell, a local adjustment around the main Sharpness. With Canopy it goes from wide and soft to narrow. With Heron and Swallow, Q alone sets the width: above 50% the point cuts the peak that sits on it, noise less, and leaves peaks beside it alone, and below 50% nothing changes unless the main Sharpness is above 50%. On a shelf, 0% moves the whole side together and 100% mostly cuts its peaks. |
+| Sharp | On a bell, a local adjustment around the main Sharpness. With Canopy it goes from wide and soft to narrow. With Heron and Swallow, Q alone sets the width: above 50% the point cuts only a peak that sits on it, and below 50% nothing changes unless the main Sharpness is above 50%. On a shelf, 0% moves the whole side together and 100% mostly cuts its peaks. |
 | Depth | How much of the requested cut to use here. |
 | Max cut | The deepest cut this point can make. On a shelf it covers the broad move, the peaks and Edge together. |
 | Shape | Bell, low shelf or high shelf. |
@@ -38,7 +38,7 @@ Draw a box around the points, or hold Shift and click them. Freq, Thresh, Q and 
 | Control | What it changes |
 | --- | --- |
 | Filter type | Heron for steady peaks, Canopy for broad changes, Swallow for peaks that move. |
-| Sharpness | With Canopy, low spreads a cut and high concentrates it around a peak. With Heron and Swallow, Q alone sets the width of a bell: near 0% it cuts less deep, above 50% it cuts the peak that sits on it, noise less, and leaves peaks beside it alone. A shelf changes only a little with any filter. |
+| Sharpness | Softer spreads a cut. Sharper concentrates it around a peak and tightens the shelf transition. |
 | Depth | Scales the overall reduction. Zero leaves the signal uncut. |
 | Max cut | Ceiling on the deepest cut across the whole instance (0–24 dB). |
 | Knee | How gradually gain reduction starts above the line (0–24 dB). |

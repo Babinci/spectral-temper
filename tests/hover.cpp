@@ -1493,7 +1493,7 @@ int main() {
         ysfx_gfx_setup(p,&gc);
         click(int(var("ft_x")+var("ft_w")/2),ty);
         for (int f=0;f<3;++f) move(5,5);
-        if (last!="!Heron:  steady tone|Canopy:  broad shape|Swallow:  moving whistle") { std::cerr<<"Failure line "<<__LINE__<<" filter menu "<<last<<"\n"; return 1; }
+        if (last!="!Heron|Canopy|Swallow") { std::cerr<<"Failure line "<<__LINE__<<" filter menu "<<last<<"\n"; return 1; }
         std::cout<<"Filter menu words OK\n";
     }
     ysfx_free(p);

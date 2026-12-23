@@ -17,11 +17,7 @@ cards = re.findall(
 )
 # 39 was the old delay readout. The engine switch, Lookahead, and Point max cut have distinct help.
 assert {int(n) for n, *_ in cards} == set(range(1, 60)) - {39}, f"Got {len(cards)} cards"
-assert len(cards) == 62   # Sharp and Steepness have a second card for a shelf, Sharp a third and Sharpness a second for Heron and Swallow
-# With Heron and Swallow, Sharpness changes how deep a bell cuts and what it reacts to, never its width.
-narrow_card, canopy_card = [" ".join(c) for c in cards if c[0] == "8"]
-assert "n==8 && ft_val()!=4 ?" in gt_block and "Q alone sets the width" in narrow_card and "How wide" not in narrow_card
-assert "How wide" in canopy_card
+assert len(cards) == 61   # Sharp and Steepness have a second card for a shelf, Sharp a third for Heron and Swallow
 assert any(c[:2] == ("58", "Edge") and "12 dB" in " ".join(c) and "Max cut stays the limit" in " ".join(c) for c in cards)
 assert not re.search(r'"[^"\n]*\b(Dyn|Dynamic shelf)\b[^"\n]*"', src, re.I), "Every shelf is dynamic: no switch and no second name for it"
 for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:

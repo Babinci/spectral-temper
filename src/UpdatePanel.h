@@ -171,7 +171,7 @@ public:
         row.removeFromLeft(8);
         update.setBounds(row);
         r.removeFromTop(8);
-        onOpen.setBounds(r.removeFromTop(28));
+        onOpen.setBounds(r.removeFromTop(28).removeFromLeft(160));
         r.removeFromTop(8);
         auto actions = r.removeFromTop(28);
         feedback.setBounds(actions.removeFromLeft(116));

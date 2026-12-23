@@ -4,7 +4,7 @@
 
 **The Updates window offers normal releases only.** The Channel list is gone. A choice made there in an older version no longer matters.
 
-**The help for Sharpness and Sharp fits the filter you use.** With Heron and Swallow, Q alone sets the width of a bell.
+**The Filter menu shows the names only:** Heron, Canopy and Swallow.
 
 The sound is the same as in 1.6.1.
 

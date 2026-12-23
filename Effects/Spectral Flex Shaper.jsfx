@@ -440,8 +440,7 @@ function sh_build(f,chan) local(i,b,x,w,h,dw) (
   );
 );
 dsp_mix_initialized=0;
-// Preserve digital silence at the Heron input. The estimator flushes its own tiny states.
-ext_nodenorm = slider251<0.5;
+ext_nodenorm = 0;
 speed_curve==0 ? speed_curve=3;
 sharp_curve==0 ? sharp_curve=3;
 depth_curve==0 ? depth_curve=3;
@@ -566,7 +565,7 @@ dsp_main_low_r=reserve(BANDS);
 dsp_side_low_l=reserve(BANDS);
 dsp_side_low_r=reserve(BANDS);
 dsp_hann_lo=reserve(8192);
-perm_long=reserve(4096);perm_short=reserve(1024);
+perm_filter=reserve(4096);perm_long=reserve(4096);perm_short=reserve(1024);
 cep_base_raw=reserve(4096);cep_frac_raw=reserve(4096);cep_valid_raw=reserve(4096);
 dsp_log_energy=reserve(BANDS);
 dsp_base0=reserve(BANDS);
@@ -656,6 +655,10 @@ loop(BANDS+32,
 
 // Each bank is inside a separate FFT page. Tap storage uses WDL real-FFT
 // normalization (a unit impulse is represented by 0.5 in the time buffer).
+function streaming_bank(addr) (
+  // Mid/Side stage responses (1409024 + k*8192) own the pages from 1441792.
+  addr>=1409024 ? 1441792+((addr-1409024)/8192)*65536 : 720896+((addr-81920)/8192)*65536;
+);
 function partition(bank,taps,h,n)
 local(b)
 (
@@ -668,6 +671,11 @@ local(b)
   );
   memcpy(bank+16384,taps,n);
   fft_real(bank+16384,n);
+);
+function flat_bank(addr)
+(
+  memset(dsp_fft_a,0,filter_fft_size);dsp_fft_a[0]=.5;
+  partition(streaming_bank(addr),dsp_fft_a,dsp_hop,filter_fft_size);
 );
 // Multiply all packed pairs, restoring independent DC and Nyquist products.
 function inverse_product(buf,mask,n)
@@ -792,6 +800,14 @@ local(i)
   ear_pos=(ear_pos+1)&511;
 );
 
+function dsp_clear_response(dsp_dst)
+local(dsp_k)
+(
+  memset(dsp_dst,0,filter_fft_size);
+  dsp_dst[0]=1; dsp_dst[1]=1;
+  dsp_k=1; loop(dsp_bins-1, dsp_dst[2*dsp_k]=1; dsp_k+=1;);
+);
+
 function dsp_prepare_weights(dsp_length,dsp_starts,dsp_counts,dsp_norms,dsp_indices,dsp_weights,dsp_low_limit,dsp_high_limit,raw)
 local(dsp_b,dsp_hz,dsp_center,dsp_lo,dsp_hi,dsp_k,dsp_frac,dsp_weight,dsp_sum,dsp_pos,dsp_count)
 (
@@ -899,42 +915,31 @@ ft_m=ceil(ft_m/4096)*4096; ft_bcep=ft_res(4096); ft_by=ft_res(480);
 ft_bs1_l=ft_res(72); ft_bs2_l=ft_res(72); ft_bs1_r=ft_res(72); ft_bs2_r=ft_res(72);
 ft_bb0_l=ft_res(72); ft_bb1_l=ft_res(72); ft_bb0_r=ft_res(72); ft_bb1_r=ft_res(72);
 ft_db0_l=ft_res(72); ft_db1_l=ft_res(72); ft_db0_r=ft_res(72); ft_db1_r=ft_res(72);
-// Heron (ft=6) and Swallow (ft=7) private arenas.
-fc_left=ft_res(4096); fc_right=ft_res(4096); fc_dryl=ft_res(4096); fc_dryr=ft_res(4096);
-fc_mask=4095; fc_stride_max=904; fc_base=ft_res(32*fc_stride_max);
-fc_act=ft_res(32); fc_cfg=ft_res(32); fc_ch=ft_res(32); fc_fc=ft_res(32); fc_q=ft_res(32);
-fc_applied=ft_res(32); fc_scl=ft_res(32); fc_scr=ft_res(32); fc_ssl=ft_res(32); fc_ssr=ft_res(32);
-fc_delay=144; fc_len=96; fc_stride=296; fc_speed=0; fc_slew=0; fc_eps=0.0000000000000000000001;
-fc_pos=0; fc_warm=0; fc_t=0; fc_hist=0; fc_pp=0; fc_last=0; fc_ddirty=1;
+// Swallow (ft=7) private arena.
 fl_base=ft_res(32*32); fl_act=ft_res(32); fl_ch=ft_res(32); fl_fc=ft_res(32);
 fl_sc=ft_res(32); fl_ss=ft_res(32);
 fl_tick=0; fl_tiny=0.0000000000000000000001; fl_fast=0; fl_atk=0; fl_rel=0;
-flv_base=ft_res(32*26); fc_order=ft_res(32); fc_count=0;
-// Projects saved from this version on (depth_curve 3): fx fades a moved bell from its old
-// place, hr keeps neighbouring bells together inside Max cut.
-heron_new=0;
-fx_base=ft_res(32*96); fx_on=ft_res(32); fx_to=ft_res(32); fx_step=ft_res(32); fx_k=fx_inv=0;
-hr_d=ft_res(32); hr_key=ft_res(32*4); hr_u=ft_res(96); hr_r=ft_res(32*480); hr_t=ft_res(240); hr_x=ft_res(240); hr_g=ft_res(480);
-hr_live=hr_cap=hr_sr=-1;
-ft_active=6; ft_target=6; ft_xf_pos=0; ft_xf_from=6; ft_xf_len=480; ft_native_mode=0; ft_sr=48000;
+ft_active=0; ft_target=0; ft_xf_pos=0; ft_xf_from=0; rel_run=0; ft_xf_len=480; ft_native_mode=0; ft_sr=48000;
 ft_bms=0;
 
 // Host and menu order: Heron, Canopy, Swallow. Use the same three DSP IDs in both engines.
 function ft_val() local(id) (
   id=floor(max(0,min(2,native_mc_sliders?slider283:slider251))+.5);
-  id==0 ? 6 : id==1 ? 4 : 7;
+  id==0 ? 0 : id==1 ? 4 : 7;
 );
 function ft_id() (native_mc_sliders?283:251);
 // Timing requests are distinct from the taps currently in the signal path.
 function requested_look_ms() (floor(10*max(0,min(40,slider186))+.5)*.1;);
 function timing_engine() (clap_lock ? active_engine : slider152;);
 function timing_filter() (clap_lock ? active_filter : ft_val(););
+// Heron in Efficient waits one Balanced hop, at every Resolution.
+function ft_release_delay(ft) (ft==0 ? 1024*(srate>=88200?2:1) : 0;);
 function latch_look() local(md,ft,ms,need) (
   // Never scrub an audible delay head or rebuild the ring throughout a drag.
   clap_lock ? (
     // Allow any same-latency tuple, including Live Canopy to Efficient Canopy at Off.
     md=slider152; ft=ft_val(); ms=requested_look_ms();
-    need=md<.5 ? 0 : (ft==6 ? max(8,floor(.003*srate+.5)) : 0)
+    need=md<.5 ? 0 : ft_release_delay(ft)
                    + min(16383,floor(.001*srate*ms+.5));
     need==res_total ? (active_engine=md; active_filter=ft; stored_look=ms;);
   ) : !(play_state&1) && !(drag==1 && param==186)
@@ -942,7 +947,7 @@ function latch_look() local(md,ft,ms,need) (
 );
 function effective_look_ms() (timing_engine()<.5?0:stored_look;);
 function ft_extra_delay(ft) (
-  ft==6 && timing_engine()>=.5?max(8,floor(0.003*srate+.5)):0;
+  timing_engine()>=.5 ? ft_release_delay(ft) : 0;
 );
 function ft_flush(x) (abs(x)<0.000000000000000000000001?0:x;);
 // Older projects only: the separate Dynamic Shelf of 1.4 and 1.5, sample for sample.
@@ -1350,599 +1355,6 @@ function ft_bank_reset() (
   memset(ft_db0_l,0,72); memset(ft_db1_l,0,72);
   memset(ft_db0_r,0,72); memset(ft_db1_r,0,72);
 );
-function fc_rot(m,w,l) (
-  m[0]=cos(w); m[1]=sin(w);
-  m[2]=cos(l*w); m[3]=-sin(l*w);
-  m[4]=cos((l+1)*w); m[5]=sin((l+1)*w);
-);
-function fc_dir(l,w) local(z) (
-  z=sin(w*0.5);
-  abs(z)<0.00000000001 ? 2*l+1 : sin((l+0.5)*w)/z;
-);
-function fc_window(l,b,w) (
-  fc_dir(l,w)+0.5*(fc_dir(l,w+b)+fc_dir(l,w-b));
-);
-function fc_setup(u,f,q,mult) local(rad,l,w,s0,s1,s2,b) (
-  w=2*$pi*f/ft_sr;
-  rad=max(4,min(fc_delay-1,(0.83+1.25*(q/3)^0.98)*ft_sr/f*mult));
-  l=floor(rad); b=$pi/rad;
-  u[0]=l; u[1]=w; u[2]=b;
-  s0=fc_window(l,b,0); s1=fc_window(l,b,w);
-  s2=0.5*(s0+fc_window(l,b,2*w));
-  u[3]=s1/s0; u[4]=1/(s2-u[3]*s1);
-  fc_rot(u+8,w,l); fc_rot(u+18,w-b,l);
-  fc_rot(u+28,w+b,l); fc_rot(u+38,b,l);
-);
-function fc_tone(u,w) local(l,b) (
-  l=u[0]; b=u[2];
-  (0.5*(fc_window(l,b,w+u[1])+fc_window(l,b,w-u[1]))-u[3]*fc_window(l,b,w))*u[4];
-);
-function fc_prefill_rot(m,w,l,rp) local(ni,idx,xl,xr,cw,sw,rl,il,rr,ir) (
-  rl=il=rr=ir=0; ni=-l;
-  loop(2*l+1,
-    idx=(rp+ni)&fc_mask; xl=fc_left[idx]; xr=fc_right[idx];
-    cw=cos(w*ni); sw=-sin(w*ni);
-    rl+=xl*cw; il+=xl*sw; rr+=xr*cw; ir+=xr*sw;
-    ni+=1;
-  );
-  m[6]=rl; m[7]=il; m[8]=rr; m[9]=ir;
-);
-function fc_prefill_win(u,rp) local(l,w,b,ni,idx,sl,srr) (
-  l=u[0]; w=u[1]; b=u[2]; sl=srr=0; ni=-l;
-  loop(2*l+1,
-    idx=(rp+ni)&fc_mask; sl+=fc_left[idx]; srr+=fc_right[idx];
-    ni+=1;
-  );
-  u[5]=sl; u[6]=srr;
-  fc_prefill_rot(u+8,w,l,rp);
-  fc_prefill_rot(u+18,w-b,l,rp);
-  fc_prefill_rot(u+28,w+b,l,rp);
-  fc_prefill_rot(u+38,b,l,rp);
-);
-function fc_recompute_density() local(ai,aj,wi,sm,m,a,b,d,c,dens,fhz,low) (
-  ai=0;
-  loop(32,
-    fc_act[ai] && fc_cfg[ai] ? (
-      wi=(fc_base+ai*fc_stride)[1]; sm=0; aj=0;
-      !heron_new ? loop(32,
-        // Stereo is shared. Only points on the same half can add to its density.
-        fc_act[aj] && fc_cfg[aj] && (fc_ch[aj]==0 || fc_ch[ai]==fc_ch[aj]) ? (
-          m=fc_base+aj*fc_stride;
-          a=fc_tone(m,wi); b=fc_tone(m+48,wi); d=a-b;
-          c=a*a/(a*a+1.2*d*d+fc_eps);
-          sm+=max(0,(a+0.45*c*d)*(0.95+0.05*c));
-        );
-        aj+=1;
-      );
-      dens=heron_new ? hr_d[ai] : 1/max(1,sm);
-      fhz=wi*ft_sr/(2*$pi);
-      low=max(0,min(1,(fhz-150)/150));
-      (fc_base+ai*fc_stride)[102]=low*low*(3-2*low);
-      (fc_base+ai*fc_stride)[100]=dens*low*low*(3-2*low);
-    );
-    ai+=1;
-  );
-  // In Live a later stereo estimator must never see a Mid or Side cut.
-  // Keep the original order within each pass.
-  fc_count=0; aj=0;
-  loop(2,
-    ai=0;
-    loop(32,
-      fc_act[ai] && (fc_ch[ai]>0)==aj ? (fc_order[fc_count]=ai; fc_count+=1;);
-      ai+=1;
-    );
-    aj+=1;
-  );
-  fc_ddirty=0;
-);
-// How much each bell takes in every band, from 0 to 1 at its centre. The strongest
-// reading any sound can give, so the limit below holds on tones and on noise.
-function hr_row(i,f,q) local(r,w,w0,b,a,d,k,c,cw,sw,nr,ni,dr,di,m,re,im) (
-  r=hr_r+i*480; b=0; w0=2*$pi*f/ft_sr;
-  live ? (
-    // One Live estimate: H=(1-a/2)aK/(1-(1-a)K)+a/2, K=z(c-z)/(1-cz), z=exp(-jw).
-    a=3.25*sin(w0)/(5*(max(1.0,q)/5)^(q>5?1.15:0.56)); a=2*a/(2+a); c=cos(w0);
-    loop(240,
-      w=2*$pi*dsp_freq_grid[b]/ft_sr; cw=cos(w); sw=-sin(w);
-      nr=c*cw-(cw*cw-sw*sw); ni=c*sw-2*cw*sw; dr=1-c*cw; di=-c*sw;
-      dr-=(1-a)*nr; di-=(1-a)*ni; m=(1-.5*a)*a/max(0.000000000001,dr*dr+di*di);
-      re=m*(nr*dr+ni*di)+.5*a; im=m*(ni*dr-nr*di);
-      r[b]=re; r[240+b]=re*re+im*im; b+=1;
-    );
-  ) : (
-    fc_setup(hr_u,f,q,1); fc_setup(hr_u+48,f,q,1.65); k=3*hr_u[2];
-    loop(240,
-      w=2*$pi*dsp_freq_grid[b]/ft_sr;
-      r[b]=abs(w-w0)<k ? (a=fc_tone(hr_u,w); d=a-fc_tone(hr_u+48,w); max(0,a+.45*max(0,d));) : 0;
-      b+=1;
-    );
-  );
-);
-// The dB one Live bell takes in band b when it removes the part m at its centre.
-function hr_live_db(r,b,m) (-4.3429448190325182765*log(max(0.000001,1-2*m*r[b]+m*m*r[240+b])););
-// Share Max cut between bells that overlap. The sum of their cuts stays inside it everywhere,
-// not only at their centres. A bell standing alone keeps its full cut.
-function hr_update() local(i,j,b,f,q,c,k,r,m,x,s,cap) (
-  hr_moved=0; cap=live ? slider14 : 0; i=0;
-  live!==hr_live || cap!==hr_cap || ft_sr!==hr_sr ? (memset(hr_key,0,128); hr_live=live; hr_cap=cap; hr_sr=ft_sr;);
-  loop(32,
-    k=hr_key+i*4;
-    dsp_point_filter[i]>=.5 ? (
-      f=max(60,min(ft_sr*.45,exp(dsp_point_log_freq[i]))); q=max(.3,min(40,dsp_point_q[i]));
-      c=max(0,min(2,floor(point_channel[i]+.5)));
-      k[0]!==f || k[1]!==q ? (hr_row(i,f,q); k[0]=f; k[1]=q; hr_moved=1;);
-      k[2]!==c+1 ? (k[2]=c+1; hr_moved=1;);
-    ) : k[0] ? (k[0]=k[1]=k[2]=0; hr_moved=1;);
-    i+=1;
-  );
-  hr_moved ? (
-    i=0; loop(32, hr_d[i]=1; i+=1;);
-    loop(live ? 3 : 1,
-      memcpy(hr_g,hr_d,32); s=1;
-      loop(3,
-        // Bells on both sides are shared. Mid and Side bells yield to them, not the reverse.
-        j=k=0; loop(32, (c=hr_key[i=j*4+2])==s ? k=1; j+=1;);
-        k ? (
-          memset(hr_t,0,240); memset(hr_x,0,240); i=0;
-          loop(32,
-            c=hr_key[i*4+2];
-            c && (c==1 || c==s) ? (
-              r=hr_r+i*480; m=ft_db_rem(-cap*hr_g[i]); b=0;
-              loop(240,
-                x=live ? (cap>.01 ? max(0,hr_live_db(r,b,m))/cap : 0) : r[b];
-                hr_t[b]+=x; x>hr_x[b] ? hr_x[b]=x; b+=1;
-              );
-            );
-            i+=1;
-          );
-          i=0;
-          loop(32,
-            hr_key[i*4+2]==s ? (
-              r=hr_r+i*480; m=ft_db_rem(-cap*hr_g[i]); q=1; b=0;
-              loop(240,
-                hr_t[b]>max(1,hr_x[b]) ? (
-                  x=live ? max(0,hr_live_db(r,b,m))/cap : r[b];
-                  q=max(q,1+(hr_t[b]-max(1,hr_x[b]))*min(1,4*x/hr_x[b]));
-                );
-                b+=1;
-              );
-              hr_d[i]/=q;
-            );
-            i+=1;
-          );
-        );
-        s+=1;
-      );
-    );
-  );
-);
-// The cut the bells really make together, in dB per band: 240 for left or Mid, then 240 for right or Side.
-function hr_curve(dst) local(i,b,c,f,l,q,r,m,s,p) (
-  s=2; p=0;
-  loop(2,
-    s==2 || p ? (
-      memset(hr_t,0,240); live ? (b=0; loop(240, hr_t[b]=1; b+=1;););
-      i=0;
-      loop(32,
-        c=hr_key[i*4+2];
-        c>1 ? p=1;
-        c && (c==1 || c==s) ? (
-          f=hr_key[i*4]; r=hr_r+i*480; b=0;
-          l=max(0,min(1,(f-150)/150)); l*=l*(3-2*l);
-          // A stereo bell takes the average of both sides from each of them, like fc_update_hop().
-          q=live ? hr_d[i] : 1;
-          m=ft_db_rem(q*ft_interp_cut(c==1 && ms_merge ? ms_cut0 : c==3 ? dsp_cut_r : dsp_cut_l,f));
-          c==1 && !ms_merge ? m=.5*(m+ft_db_rem(q*ft_interp_cut(dsp_cut_r,f)));
-          m*=l*(live ? 1 : hr_d[i]);
-          live ? (
-            m>0 ? loop(240, hr_t[b]*=1-2*m*r[b]+m*m*r[240+b]; b+=1;);
-          ) : (
-            m>0 ? loop(240, hr_t[b]+=m*r[b]; b+=1;);
-          );
-        );
-        i+=1;
-      );
-      b=0; loop(240,
-        m=live ? sqrt(max(0.000001,hr_t[b])) : 1-hr_t[b];
-        dst[b]=m===1 ? 0 : 8.6858896380650365530*log(max(0.001,m)); b+=1;
-      );
-    ) : memcpy(dst,dst-240,240);
-    dst+=240; s+=1;
-  );
-);
-function fc_reset_all() local(i) (
-  fc_pristine=1; fc_zeros=0; fc_static=1;
-  fc_count=0; memset(flv_base,0,32*26);
-  memset(fc_left,0,4096); memset(fc_right,0,4096);
-  memset(fc_dryl,0,4096); memset(fc_dryr,0,4096);
-  memset(fc_base,0,32*fc_stride_max);
-  memset(fc_act,0,32); memset(fc_cfg,0,32);
-  memset(fc_applied,0,32);
-  memset(fx_on,0,32); memset(fx_step,0,32); fx_k=0;
-  memset(fc_scl,0,32); memset(fc_scr,0,32); memset(fc_ssl,0,32); memset(fc_ssr,0,32);
-  fc_pos=fc_warm=fc_t=fc_hist=fc_pp=fc_last=fc_reject=fc_guard=0; fc_ddirty=1;
-);
-function fc_prepare(sr) (
-  fc_delay=max(8,floor(0.003*sr+.5));
-  fc_len=max(4,min(400,floor(0.002*sr+.5)));
-  fc_stride=104+2*fc_len;
-  fc_speed=1-exp(-1/(0.0007*sr));
-  fc_slew=1-exp(-1/(0.00045*sr));
-  fc_ctrl=1-exp(-1/(0.002*sr));
-  fc_agree=1-exp(-1/(0.005*sr));
-  fc_fine=1-exp(-1/(0.003*sr));
-  fc_reset_all();
-);
-function fv_setup(u) instance(l0 mean0 norm0 suml sumr s0_c s0_s s0_a s0_b s0_E s0_F s0_r s0_z s0_t s0_v s1_c s1_s s1_a s1_b s1_E s1_F s1_r s1_z s1_t s1_v s2_c s2_s s2_a s2_b s2_E s2_F s2_r s2_z s2_t s2_v s3_c s3_s s3_a s3_b s3_E s3_F s3_r s3_z s3_t s3_v) (
-  l0=u[0]; mean0=u[3]; norm0=u[4]; suml=u[5]; sumr=u[6]; s0_c=u[8]; s0_s=u[9]; s0_a=u[10]; s0_b=u[11]; s0_E=u[12]; s0_F=u[13]; s0_r=u[14]; s0_z=u[15]; s0_t=u[16]; s0_v=u[17];
-  s1_c=u[18]; s1_s=u[19]; s1_a=u[20]; s1_b=u[21]; s1_E=u[22]; s1_F=u[23]; s1_r=u[24]; s1_z=u[25]; s1_t=u[26]; s1_v=u[27];
-  s2_c=u[28]; s2_s=u[29]; s2_a=u[30]; s2_b=u[31]; s2_E=u[32]; s2_F=u[33]; s2_r=u[34]; s2_z=u[35]; s2_t=u[36]; s2_v=u[37];
-  s3_c=u[38]; s3_s=u[39]; s3_a=u[40]; s3_b=u[41]; s3_E=u[42]; s3_F=u[43]; s3_r=u[44]; s3_z=u[45]; s3_t=u[46]; s3_v=u[47];
-);
-function fv_fit(kp) instance(l0 mean0 norm0 suml sumr s0_c s0_s s0_a s0_b s0_E s0_F s0_r s0_z s0_t s0_v s1_c s1_s s1_a s1_b s1_E s1_F s1_r s1_z s1_t s1_v s2_c s2_s s2_a s2_b s2_E s2_F s2_r s2_z s2_t s2_v s3_c s3_s s3_a s3_b s3_E s3_F s3_r s3_z s3_t s3_v) local(j,k,fx,fy,fa,fb,old) (
-  j=(kp+l0)&fc_mask; k=(kp-l0-1)&fc_mask;
-  fx=fc_left[j]; fy=fc_right[j]; fa=fc_left[k]; fb=fc_right[k];
-  suml=suml+fx-fa; sumr=sumr+fy-fb;
-  old=s0_r; s0_r=s0_c*old-s0_s*s0_z+s0_a*fx-s0_E*fa; s0_z=s0_s*old+s0_c*s0_z+s0_b*fx-s0_F*fa;
-  old=s0_t; s0_t=s0_c*old-s0_s*s0_v+s0_a*fy-s0_E*fb; s0_v=s0_s*old+s0_c*s0_v+s0_b*fy-s0_F*fb;
-  old=s1_r; s1_r=s1_c*old-s1_s*s1_z+s1_a*fx-s1_E*fa; s1_z=s1_s*old+s1_c*s1_z+s1_b*fx-s1_F*fa;
-  old=s1_t; s1_t=s1_c*old-s1_s*s1_v+s1_a*fy-s1_E*fb; s1_v=s1_s*old+s1_c*s1_v+s1_b*fy-s1_F*fb;
-  old=s2_r; s2_r=s2_c*old-s2_s*s2_z+s2_a*fx-s2_E*fa; s2_z=s2_s*old+s2_c*s2_z+s2_b*fx-s2_F*fa;
-  old=s2_t; s2_t=s2_c*old-s2_s*s2_v+s2_a*fy-s2_E*fb; s2_v=s2_s*old+s2_c*s2_v+s2_b*fy-s2_F*fb;
-  old=s3_r; s3_r=s3_c*old-s3_s*s3_z+s3_a*fx-s3_E*fa; s3_z=s3_s*old+s3_c*s3_z+s3_b*fx-s3_F*fa;
-  old=s3_t; s3_t=s3_c*old-s3_s*s3_v+s3_a*fy-s3_E*fb; s3_v=s3_s*old+s3_c*s3_v+s3_b*fy-s3_F*fb;
-  min(min(min(min(min(abs(suml),abs(sumr)),abs(s0_r)),abs(s0_z)),abs(s0_t)),abs(s0_v))<0.000000000000000000000001 ? (suml=ft_flush(suml); sumr=ft_flush(sumr); s0_r=ft_flush(s0_r); s0_z=ft_flush(s0_z); s0_t=ft_flush(s0_t); s0_v=ft_flush(s0_v););
-  min(min(min(min(min(abs(s1_r),abs(s1_z)),abs(s1_t)),abs(s1_v)),abs(s2_r)),abs(s2_z))<0.000000000000000000000001 ? (s1_r=ft_flush(s1_r); s1_z=ft_flush(s1_z); s1_t=ft_flush(s1_t); s1_v=ft_flush(s1_v); s2_r=ft_flush(s2_r); s2_z=ft_flush(s2_z););
-  min(min(min(min(min(abs(s2_t),abs(s2_v)),abs(s3_r)),abs(s3_z)),abs(s3_t)),abs(s3_v))<0.000000000000000000000001 ? (s2_t=ft_flush(s2_t); s2_v=ft_flush(s2_v); s3_r=ft_flush(s3_r); s3_z=ft_flush(s3_z); s3_t=ft_flush(s3_t); s3_v=ft_flush(s3_v););
-  old=s0_r; old+=0.5*s1_r; old+=0.5*s2_r; fc_ol=(old-mean0*(suml+s3_r))*norm0;
-  old=s0_t; old+=0.5*s1_t; old+=0.5*s2_t; fc_or=(old-mean0*(sumr+s3_t))*norm0;
-);
-// The same estimate read from memory, for the window a moving bell leaves behind.
-function fx_fit(u,kp) local(j,k,fx,fy,fa,fb,m,old) (
-  j=(kp+u[0])&fc_mask; k=(kp-u[0]-1)&fc_mask;
-  fx=fc_left[j]; fy=fc_right[j]; fa=fc_left[k]; fb=fc_right[k];
-  u[5]=ft_flush(u[5]+fx-fa); u[6]=ft_flush(u[6]+fy-fb); m=u+8;
-  loop(4,
-    old=m[6]; m[6]=ft_flush(m[0]*old-m[1]*m[7]+m[2]*fx-m[4]*fa); m[7]=ft_flush(m[1]*old+m[0]*m[7]+m[3]*fx-m[5]*fa);
-    old=m[8]; m[8]=ft_flush(m[0]*old-m[1]*m[9]+m[2]*fy-m[4]*fb); m[9]=ft_flush(m[1]*old+m[0]*m[9]+m[3]*fy-m[5]*fb);
-    m+=10;
-  );
-  fc_ol=(u[14]+0.5*u[24]+0.5*u[34]-u[3]*(u[5]+u[44]))*u[4];
-  fc_or=(u[16]+0.5*u[26]+0.5*u[36]-u[3]*(u[6]+u[46]))*u[4];
-);
-function fc_bind_windows(pi,u) (
-        pi==0 ? (fv0.a.fv_setup(u); fv0.b.fv_setup(u+48);) :
-        pi==1 ? (fv1.a.fv_setup(u); fv1.b.fv_setup(u+48);) :
-        pi==2 ? (fv2.a.fv_setup(u); fv2.b.fv_setup(u+48);) :
-        pi==3 ? (fv3.a.fv_setup(u); fv3.b.fv_setup(u+48);) :
-        pi==4 ? (fv4.a.fv_setup(u); fv4.b.fv_setup(u+48);) :
-        pi==5 ? (fv5.a.fv_setup(u); fv5.b.fv_setup(u+48);) :
-        pi==6 ? (fv6.a.fv_setup(u); fv6.b.fv_setup(u+48);) :
-        pi==7 ? (fv7.a.fv_setup(u); fv7.b.fv_setup(u+48);) :
-        pi==8 ? (fv8.a.fv_setup(u); fv8.b.fv_setup(u+48);) :
-        pi==9 ? (fv9.a.fv_setup(u); fv9.b.fv_setup(u+48);) :
-        pi==10 ? (fv10.a.fv_setup(u); fv10.b.fv_setup(u+48);) :
-        pi==11 ? (fv11.a.fv_setup(u); fv11.b.fv_setup(u+48);) :
-        pi==12 ? (fv12.a.fv_setup(u); fv12.b.fv_setup(u+48);) :
-        pi==13 ? (fv13.a.fv_setup(u); fv13.b.fv_setup(u+48);) :
-        pi==14 ? (fv14.a.fv_setup(u); fv14.b.fv_setup(u+48);) :
-        pi==15 ? (fv15.a.fv_setup(u); fv15.b.fv_setup(u+48);) :
-        pi==16 ? (fv16.a.fv_setup(u); fv16.b.fv_setup(u+48);) :
-        pi==17 ? (fv17.a.fv_setup(u); fv17.b.fv_setup(u+48);) :
-        pi==18 ? (fv18.a.fv_setup(u); fv18.b.fv_setup(u+48);) :
-        pi==19 ? (fv19.a.fv_setup(u); fv19.b.fv_setup(u+48);) :
-        pi==20 ? (fv20.a.fv_setup(u); fv20.b.fv_setup(u+48);) :
-        pi==21 ? (fv21.a.fv_setup(u); fv21.b.fv_setup(u+48);) :
-        pi==22 ? (fv22.a.fv_setup(u); fv22.b.fv_setup(u+48);) :
-        pi==23 ? (fv23.a.fv_setup(u); fv23.b.fv_setup(u+48);) :
-        pi==24 ? (fv24.a.fv_setup(u); fv24.b.fv_setup(u+48);) :
-        pi==25 ? (fv25.a.fv_setup(u); fv25.b.fv_setup(u+48);) :
-        pi==26 ? (fv26.a.fv_setup(u); fv26.b.fv_setup(u+48);) :
-        pi==27 ? (fv27.a.fv_setup(u); fv27.b.fv_setup(u+48);) :
-        pi==28 ? (fv28.a.fv_setup(u); fv28.b.fv_setup(u+48);) :
-        pi==29 ? (fv29.a.fv_setup(u); fv29.b.fv_setup(u+48);) :
-        pi==30 ? (fv30.a.fv_setup(u); fv30.b.fv_setup(u+48);) :
-        pi==31 ? (fv31.a.fv_setup(u); fv31.b.fv_setup(u+48);) : 0;
-);
-function fc_update_hop(cut_l,cut_r,hop_len) local(invh,rp,nd,pi,u,on,fci,qi,chi,gch,wof,lv,w,vl_step,dbl,dbr,rl,rr,avg,dl,dr,al,ar,x) (
-  fc_static=fc_pristine;
-  invh=1/max(1,hop_len); fx_k=0; fx_inv=invh; rp=(fc_pos-fc_delay-1)&fc_mask; nd=fc_ddirty; pi=0;
-  loop(32,
-    u=fc_base+pi*fc_stride; on=dsp_point_filter[pi]>=0.5;
-    heron_new ? (fx_on[pi]=0; fx_step[pi]!==0 ? (u[100]=fx_to[pi]; fx_step[pi]=0;););
-    !on ? (
-      fc_act[pi] ? (fc_act[pi]=0; fc_scl[pi]=fc_scr[pi]=fc_ssl[pi]=fc_ssr[pi]=0; nd=1;);
-    ) : (
-      fci=max(60,min(ft_sr*0.45,exp(dsp_point_log_freq[pi])));
-      qi=max(0.3,min(40,dsp_point_q[pi]));
-      chi=max(0,min(2,floor(point_channel[pi]+.5)));
-      gch=!fc_cfg[pi] || abs(fc_fc[pi]-fci)>0.0001*fci || abs(fc_q[pi]-qi)>0.001;
-      wof=!fc_act[pi];
-      fc_ch[pi]!=chi ? nd=1;
-      lv=flv_base+pi*26;
-      heron_new && live && gch && !wof && fc_ch[pi]==chi ? (
-        x=fx_base+pi*96; memcpy(x,lv,26); x[26]=u[102]; fx_on[pi]=1;
-      );
-      wof || fc_ch[pi]!=chi || (!heron_new && abs(fc_fc[pi]-fci)>.15*max(60,fc_fc[pi])) ? (
-        memset(lv,0,26); u[103]=0; fc_applied[pi]=0;
-      );
-      gch || wof || fc_ch[pi]!=chi ? (
-        w=2*$pi*fci/ft_sr;
-        // Native rotates at the cached window centre, even on a re-enable
-        // inside the geometry deadband. Keep the current rate calculation.
-        lv[0]=gch?cos(w):u[8]; lv[1]=gch?sin(w):u[9];
-        vl_step=3.25*sin(w)/(5*(max(1.0,qi)/5)^(qi>5?1.15:0.56));
-        lv[2]=2*vl_step/(2+vl_step);
-        lv[3]=lv[2]*0.87;
-        lv[13]=lv[0]; lv[14]=lv[1]; lv[15]=lv[2]; lv[16]=lv[3];
-      );
-      gch ? (
-        heron_new && !live && !wof && fc_warm>0 ? (
-          x=fx_base+pi*96; memcpy(x,u,96); fx_on[pi]=1;
-          fc_prefill_win(x,rp); fc_prefill_win(x+48,rp);
-        );
-        fc_setup(u,fci,qi,1); fc_setup(u+48,fci,qi,1.65);
-        u[101]=(u[2] === u[50]);
-        fc_fc[pi]=fci; fc_q[pi]=qi; fc_cfg[pi]=1;
-        fc_warm>0 ? (fc_prefill_win(u,rp); fc_prefill_win(u+48,rp);) : (
-          u[5]=u[6]=0; (u+48)[5]=(u+48)[6]=0;
-        );
-        nd=1;
-      ) : wof && fc_warm>0 ? (
-        fc_prefill_win(u,rp); fc_prefill_win(u+48,rp);
-      );
-      gch || wof ? (
-        fc_bind_windows(pi,u);
-      );
-      fc_act[pi]=1; fc_ch[pi]=chi; u[98]=fc_len*10^((-6-68)/10);
-      wof ? nd=1;
-      // The merged cuts are Mid and Side. Shared points use the original
-      // linked detector, before either half's points are applied.
-      chi==0 && ms_merge ? dbl=dbr=ft_interp_cut(ms_cut0,fci) : (
-        dbl=ft_interp_cut(cut_l,fci); dbr=ft_interp_cut(cut_r,fci);
-      );
-      chi==1 ? dbr=dbl; chi==2 ? dbl=dbr;
-      heron_new && live ? (dbl*=hr_d[pi]; dbr*=hr_d[pi];);
-      rl=ft_db_rem(dbl); rr=ft_db_rem(dbr);
-      chi==0 ? (avg=0.5*(rl+rr); rl=rr=avg;);
-      live ? (
-        dl=rl-fc_scl[pi]; dr=rr-fc_scr[pi];
-        al=fc_scl[pi]<0.0001 || rl===0 ? 1 : min(1,(dl>0?0.1:0.11)+1.5*dl*dl);
-        ar=fc_scr[pi]<0.0001 || rr===0 ? 1 : min(1,(dr>0?0.1:0.11)+1.5*dr*dr);
-        rl=fc_scl[pi]+al*dl; rr=fc_scr[pi]+ar*dr;
-      );
-      fc_ssl[pi]=(rl-fc_scl[pi])*invh;
-      fc_ssr[pi]=(rr-fc_scr[pi])*invh;
-      (fc_ssl[pi]!==0 || fc_ssr[pi]!==0 || (!live && (fc_scl[pi]!==0 || fc_applied[pi]!==0 || u[103]!==0))) ? fc_static=0;
-    );
-    pi+=1;
-  );
-  heron_new ? (
-    nd || hr_moved ? (
-      pi=0; loop(32, fx_to[pi]=fc_act[pi] ? (fc_base+pi*fc_stride)[100] : 0; pi+=1;);
-      fc_recompute_density();
-      !live ? (pi=0; loop(32,
-        u=fc_base+pi*fc_stride;
-        fc_act[pi] && fc_applied[pi]>0 && u[100]!==fx_to[pi] ? (
-          w=u[100]; u[100]=fx_to[pi]; fx_to[pi]=w; fx_step[pi]=(w-u[100])*invh; fc_static=0;
-        );
-        pi+=1;
-      ););
-    );
-  ) : nd ? fc_recompute_density();
-);
-function fv_accum(u,pi,l1,r1,a,b) local(e,h,kptr,v,d,c,g,sc,res,chi,ml,ma,sl,sa) (
-      fc_warm>=fc_delay ? (
-        chi=fc_ch[pi];
-        chi==1 ? (ml=0.5*(l1+r1); ma=0.5*(a+b); e=ml*ml; h=ma*ma;) :
-        chi==2 ? (sl=0.5*(l1-r1); sa=0.5*(a-b); e=sl*sl; h=sa*sa;) :
-                 (e=0.5*(l1*l1+r1*r1); h=0.5*(a*a+b*b););
-        kptr=u+104+fc_t;
-        u[96]=ft_flush(u[96]+e-kptr[0]); u[97]=ft_flush(u[97]+h-kptr[fc_len]);
-        kptr[0]=e; kptr[fc_len]=h;
-        v=max(0,u[96]); d=max(0,u[97]);
-        u[103]=ft_flush(u[103]+fc_agree*(1.2*d/(v+u[98]+1.2*d+fc_eps)-u[103]));
-        c=1-u[103];
-        g=(0.95+0.05*c)*v/(v+u[98]+fc_eps);
-        u[99]=ft_flush(u[99]+fc_slew*(g-u[99]));
-        sc=u[99]*u[100];
-        sc>0 ? (
-          chi==1 ? (res=(0.5*(l1+r1)+0.45*c*0.5*(a+b))*sc*fc_applied[pi]; fv_ll+=res; fv_rr+=res;) :
-          chi==2 ? (res=(0.5*(l1-r1)+0.45*c*0.5*(a-b))*sc*fc_applied[pi]; fv_ll+=res; fv_rr-=res;) :
-                   (fv_ll+=(l1+0.45*c*a)*sc*fc_applied[pi]; fv_rr+=(r1+0.45*c*b)*sc*fc_applied[pi];);
-        );
-      );
-);
-function fc_strength(pi) local(target,sm) (
-  fc_scl[pi]+=fc_ssl[pi]; fc_scr[pi]+=fc_ssr[pi];
-  // Linked and M/S points each have a single strength after routing.
-  // Limit smoothing error to 0.0001 of the removed fraction.
-  target=fc_scl[pi];
-  sm=fc_applied[pi]+fc_fine*(target-fc_applied[pi]);
-  fc_applied[pi]=target<=0.000000000001 ? 0 : max(target-0.0001,min(target+0.0001,sm));
-  0;
-);
-function fv_run(pi,u,kp) local(l1,r1,l2,r2,w) (
-  fc_strength(pi);
-  this.a.fv_fit(kp); l1=fc_ol; r1=fc_or;
-  !u[101] ? this.b.fv_fit(kp);
-  heron_new ? (
-    fx_step[pi]!==0 ? u[100]+=fx_step[pi];
-    fx_on[pi] ? (
-      l2=fc_ol; r2=fc_or; w=min(1,fx_k*fx_inv);
-      fx_fit(fx_base+pi*96,kp); l1=fc_ol+w*(l1-fc_ol); r1=fc_or+w*(r1-fc_or);
-      fx_fit(fx_base+pi*96+48,kp); fc_ol+=w*(l2-fc_ol); fc_or+=w*(r2-fc_or);
-    );
-  );
-  fv_accum(u,pi,l1,r1,l1-fc_ol,r1-fc_or);
-);
-// Heron Live. Two quadrature estimates share a fixed centre. The longer
-// estimate checks the faster one before subtracting anything from dry.
-function fc_live_tick(v,x) local(c,s,a,b,p,q,e,t,y,z,d,g,n,k,re,im,slow,quad,en,mm,loss,sup) (
-  c=v[0]; s=v[1]; a=v[2]; b=v[3];
-  re=v[4]; im=v[5]; slow=v[6]; quad=v[7];
-  p=c*re-s*im; q=s*re+c*im;
-  y=c*slow-s*quad; z=s*slow+c*quad;
-  t=x*x+sqr(v[8]); v[8]=ft_flush(x);
-  // Reject isolated zero crossings, but drain on a truly silent pair.
-  sup=ft_flush(min(65536*t,max(t,0.5*v[12]))); v[12]=sup;
-  e=x-p; re=ft_flush(p+a*e); im=ft_flush(q);
-  slow=ft_flush(y+b*(x-y)); quad=ft_flush(z);
-  d=sqr(re-slow)+sqr(q-z);
-  n=sqr(slow)+z*z;
-  // Cache the old controls and store each result once. Keep rounding order.
-  en=v[9]; mm=v[10]; loss=v[11];
-  en+=fc_ctrl*(n-en); abs(en)<0.000000000000000000000001 ? en=0; v[9]=en;
-  mm+=fc_ctrl*(d-mm); abs(mm)<0.000000000000000000000001 ? mm=0; v[10]=mm;
-  g=0.004*mm/(en+0.004*mm+0.00000000000001);
-  loss+=fc_ctrl*(g-loss); abs(loss)<0.000000000000000000000001 ? loss=0; v[11]=loss;
-  g=1-loss;
-  k=min(1, 16384.0*sup/(n*s*s+0.00000000000001));
-  k<1 ? (re*=k; im*=k; slow*=k; quad*=k;);
-  v[4]=re; v[5]=im; v[6]=slow; v[7]=quad;
-  (p+0.5*a*e)*k*g;
-);
-// In Live, silence drains the quadrature terms before the three
-// slower control terms. Test all nine fields in each channel exactly.
-function fc_live_empty() local(j,u,k,ok) (
-  j=0; ok=1;
-  loop(fc_count,
-    u=flv_base+fc_order[j]*26; k=4;
-    loop(9, (u[k]!==0 || u[k+13]!==0) ? ok=0; k+=1;);
-    j+=1;
-  );
-  ok;
-);
-function fc_live_sample(il,ir) local(i,c,u,x,y,l,r,dl,dr,j,low,w) (
-  j=0; dl=dr=0; fx_k+=1;
-  loop(fc_count,
-      i=fc_order[j];
-      c=fc_ch[i]; u=flv_base+i*26;
-      fc_scl[i]+=fc_ssl[i]; fc_scr[i]+=fc_ssr[i];
-      x=il-dl; y=ir-dr;
-      x=c==1?0.5*(x+y):c==2?0.5*(x-y):x;
-      y=c==0?y:0;
-      low=(fc_base+i*fc_stride)[102];
-      l=fc_live_tick(u,x); l*=low*fc_scl[i];
-      r=fc_live_tick(u+13,y); r*=low*fc_scr[i];
-      fx_on[i] ? (
-        // Both start the hop in the same state, so a moving bell changes over without a step.
-        u=fx_base+i*96; w=min(1,fx_k*fx_inv);
-        l=w*l+(1-w)*fc_live_tick(u,x)*(u[26]*fc_scl[i]);
-        r=w*r+(1-w)*fc_live_tick(u+13,y)*(u[26]*fc_scr[i]);
-      );
-      dl+=l; dr+=c==1?l:c==2?-l:r;
-      j+=1;
-  );
-  ft_wl=il-ft_flush(dl); ft_wr=ir-ft_flush(dr);
-);
-function fc_step_sample(il,ir) local(pwr,prev,rrt,wt,kp,pi,u,l1,r1,l2,r2,a,b,e,h,kptr,v,d,c,g,sc,res,chi,ml,ma,sl,sa,accl,accr) (
-  fc_dryl[fc_pos]=il; fc_dryr[fc_pos]=ir;
-  pwr=0.5*(il*il+ir*ir); prev=(fc_pos-1)&fc_mask;
-  rrt=fc_last/(32*fc_hist+12*(fc_pp+pwr)+0.00000000000001); rrt*=rrt;
-  fc_reject=ft_flush(fc_reject+fc_slew*(rrt*rrt/(1+rrt*rrt)-fc_reject));
-  // Keep the fast guard for isolated spikes (8^4 = 4096).
-  fc_guard=ft_flush(fc_guard+fc_slew*(fc_reject-fc_guard));
-  wt=(1-fc_guard)/(1+rrt*rrt/4096);
-  fc_hist=ft_flush(fc_hist+fc_speed*(fc_last-fc_hist));
-  fc_left[prev]=wt*fc_dryl[prev]; fc_right[prev]=wt*fc_dryr[prev];
-  fc_pp=fc_last; fc_last=pwr;
-  kp=(fc_pos-fc_delay)&fc_mask; fv_ll=fv_rr=0; fx_k+=1;
-  fc_act[0] ? fv0.fv_run(0,fc_base+0*fc_stride,kp);
-  fc_act[1] ? fv1.fv_run(1,fc_base+1*fc_stride,kp);
-  fc_act[2] ? fv2.fv_run(2,fc_base+2*fc_stride,kp);
-  fc_act[3] ? fv3.fv_run(3,fc_base+3*fc_stride,kp);
-  fc_act[4] ? fv4.fv_run(4,fc_base+4*fc_stride,kp);
-  fc_act[5] ? fv5.fv_run(5,fc_base+5*fc_stride,kp);
-  fc_act[6] ? fv6.fv_run(6,fc_base+6*fc_stride,kp);
-  fc_act[7] ? fv7.fv_run(7,fc_base+7*fc_stride,kp);
-  fc_act[8] ? fv8.fv_run(8,fc_base+8*fc_stride,kp);
-  fc_act[9] ? fv9.fv_run(9,fc_base+9*fc_stride,kp);
-  fc_act[10] ? fv10.fv_run(10,fc_base+10*fc_stride,kp);
-  fc_act[11] ? fv11.fv_run(11,fc_base+11*fc_stride,kp);
-  fc_act[12] ? fv12.fv_run(12,fc_base+12*fc_stride,kp);
-  fc_act[13] ? fv13.fv_run(13,fc_base+13*fc_stride,kp);
-  fc_act[14] ? fv14.fv_run(14,fc_base+14*fc_stride,kp);
-  fc_act[15] ? fv15.fv_run(15,fc_base+15*fc_stride,kp);
-  fc_act[16] ? fv16.fv_run(16,fc_base+16*fc_stride,kp);
-  fc_act[17] ? fv17.fv_run(17,fc_base+17*fc_stride,kp);
-  fc_act[18] ? fv18.fv_run(18,fc_base+18*fc_stride,kp);
-  fc_act[19] ? fv19.fv_run(19,fc_base+19*fc_stride,kp);
-  fc_act[20] ? fv20.fv_run(20,fc_base+20*fc_stride,kp);
-  fc_act[21] ? fv21.fv_run(21,fc_base+21*fc_stride,kp);
-  fc_act[22] ? fv22.fv_run(22,fc_base+22*fc_stride,kp);
-  fc_act[23] ? fv23.fv_run(23,fc_base+23*fc_stride,kp);
-  fc_act[24] ? fv24.fv_run(24,fc_base+24*fc_stride,kp);
-  fc_act[25] ? fv25.fv_run(25,fc_base+25*fc_stride,kp);
-  fc_act[26] ? fv26.fv_run(26,fc_base+26*fc_stride,kp);
-  fc_act[27] ? fv27.fv_run(27,fc_base+27*fc_stride,kp);
-  fc_act[28] ? fv28.fv_run(28,fc_base+28*fc_stride,kp);
-  fc_act[29] ? fv29.fv_run(29,fc_base+29*fc_stride,kp);
-  fc_act[30] ? fv30.fv_run(30,fc_base+30*fc_stride,kp);
-  fc_act[31] ? fv31.fv_run(31,fc_base+31*fc_stride,kp);
-  ft_dl=fc_dryl[kp]; ft_dr=fc_dryr[kp];
-  ft_wl=ft_dl-ft_flush(fv_ll); ft_wr=ft_dr-ft_flush(fv_rr);
-  fc_pos=(fc_pos+1)&fc_mask;
-  fc_warm<fc_delay ? fc_warm+=1 : (fc_t+=1; fc_t>=fc_len ? fc_t=0;);
-);
-// Match native's exhausted window at two full rings of exact zeros.
-// Clear round-off left by the sliding sums. Keep the disagreement
-// follower and applied strength running through the entire rest.
-function fc_empty_windows() local(i,u,j,w) (
-  i=0;
-  loop(32,
-    u=fc_base+i*fc_stride;
-    u[96]=u[97]=u[99]=0; memset(u+104,0,2*fc_len);
-    fc_act[i] ? (
-      w=u;
-      loop(2,
-        w[5]=w[6]=0; j=14;
-        loop(4, memset(w+j,0,4); j+=10;);
-        w+=48;
-      );
-      fc_bind_windows(i,u);
-    );
-    i+=1;
-  );
-);
-function fc_sleep() local(j,i,u) (
-  j=0;
-  !fc_static ? loop(fc_count,
-    i=fc_order[j];
-    live ? (
-      fc_scl[i]+=fc_ssl[i]; fc_scr[i]+=fc_ssr[i];
-    ) : (
-      fc_strength(i); u=fc_base+i*fc_stride;
-      u[103]!==0 ? u[103]=ft_flush(u[103]-fc_agree*u[103]);
-    );
-    j+=1;
-  );
-  fx_k+=1;
-  !live ? (
-    heron_new ? (
-      j=0;
-      loop(fc_count, i=fc_order[j]; fx_step[i]!==0 ? (fc_base+i*fc_stride)[100]+=fx_step[i]; j+=1;);
-    );
-    fc_pos=(fc_pos+1)&fc_mask;
-    fc_warm<fc_delay ? fc_warm+=1 : (fc_t+=1; fc_t>=fc_len ? fc_t=0;);
-  );
-  ft_wl=ft_wr=0;
-);
-function fc_process(il,ir) (
-  (il!==0 || ir!==0) ? (fc_pristine=0; fc_zeros=0; fc_static=0;);
-  fc_pristine ? fc_sleep() : (
-    live ? fc_live_sample(il,ir) : fc_step_sample(il,ir);
-    (il===0 && ir===0) ? (
-      fc_zeros+=1;
-      live ? (
-        fc_zeros>=256 ? (fc_zeros=0; (fc_pristine=fc_live_empty()) ? memset(fx_on,0,32););
-      ) : (
-        fc_zeros>=8192 && fc_hist===0 && fc_guard===0 && fc_reject===0 &&
-        fc_pp===0 && fc_last===0 ? (fc_empty_windows(); fc_pristine=1;);
-      );
-    );
-  );
-);
 function fl_reset_all() (
   memset(fl_base,0,1024); memset(fl_act,0,32); memset(fl_sc,0,32); memset(fl_ss,0,32);
   fl_tick=0;
@@ -2063,12 +1475,12 @@ function fl_step_sample(il,ir) local(pi,u,chi,m,sd,is2) (
   ft_wl=ft_flush(fl_cl); ft_wr=ft_flush(fl_cr);
 );
 function ft_reset_all() local(i) (
-  ft_bank_reset(); fc_reset_all(); fl_reset_all();
+  ft_bank_reset(); fl_reset_all();
   ft_xf_pos=0;
 );
 function ft_prepare(sr) local(sc,j,m,k,fmin,fmax,lr,rat,bw,r,w,lg,ang,z1r,z1i,z2r,z2i,dr,di,id,h0r,h0i,h1r,h1i,np_,nr_,i,c,piv,best,v,diag,f,tmp) (
   ft_sr=max(8000,sr); ft_ready_rate=ft_sr;
-  fc_prepare(ft_sr); fl_prepare(ft_sr);
+  fl_prepare(ft_sr);
   ft_xf_len=max(32,floor(0.010*ft_sr+.5));
   // Canopy fixed poles (M=72, K=240 log grid)
   fmin=40; fmax=min(18000,ft_sr*0.45);
@@ -2276,8 +1688,6 @@ function ft_on_hop(is_ms) local(ft,k,f,share) (
   bk54.read_ramps(54); bk55.read_ramps(55); bk56.read_ramps(56); bk57.read_ramps(57); bk58.read_ramps(58); bk59.read_ramps(59);
   bk60.read_ramps(60); bk61.read_ramps(61); bk62.read_ramps(62); bk63.read_ramps(63); bk64.read_ramps(64); bk65.read_ramps(65);
   bk66.read_ramps(66); bk67.read_ramps(67); bk68.read_ramps(68); bk69.read_ramps(69); bk70.read_ramps(70); bk71.read_ramps(71);
-    ) : ft==6 ? (
-      fc_update_hop(dsp_cut_l,dsp_cut_r,dsp_hop);
     ) : ft==7 ? (
       fl_update_hop(dsp_cut_l,dsp_cut_r,dsp_hop);
     );
@@ -2306,20 +1716,20 @@ function ft_step_one(ft,il,ir) local(idx,rnl,rnr,xpl,xpr) (
   ft_dl=il; ft_dr=ir;
   ft==4 ? (
     ft_step_bank(il,ir);
-  ) : ft==6 ? (
-    fc_process(il,ir);
   ) : ft==7 ? (
     fl_step_sample(il,ir);
   ) : (
     ft_wl=il; ft_wr=ir;
   );
 );
-function ft_sample_run(il,ir) local(t,w,dla,dra,wla,wra,dlb,drb,wlb,wrb) (
+function ft_sample_run(il,ir,rwl,rwr) local(t,w,dla,dra,wla,wra,dlb,drb,wlb,wrb) (
   ft_xf_pos>0 ? (
     t=ft_xf_pos/max(1,ft_xf_len);
     w=0.5-0.5*cos($pi*t);
-    ft_step_one(ft_xf_from,il,ir); dla=ft_dl; dra=ft_dr; wla=ft_wl; wra=ft_wr;
-    ft_step_one(ft_target,il,ir); dlb=ft_dl; drb=ft_dr; wlb=ft_wl; wrb=ft_wr;
+    dla=il; dra=ir; wla=rwl; wra=rwr;
+    dlb=il; drb=ir; wlb=rwl; wrb=rwr;
+    ft_xf_from>0 ? (ft_step_one(ft_xf_from,il,ir); dla=ft_dl; dra=ft_dr; wla=ft_wl; wra=ft_wr;);
+    ft_target>0 ? (ft_step_one(ft_target,il,ir); dlb=ft_dl; drb=ft_dr; wlb=ft_wl; wrb=ft_wr;);
     ft_dl=dla*(1-w)+dlb*w; ft_dr=dra*(1-w)+drb*w;
     ft_wl=wla*(1-w)+wlb*w; ft_wr=wra*(1-w)+wrb*w;
     ft_xf_pos+=1;
@@ -2334,7 +1744,12 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
 (
   dsp_scale = srate >= 88200 ? 2 : 1;
   long_fft_size=4096*dsp_scale; short_fft_size=1024*dsp_scale;
-  dsp_hop=dsp_mode==1 ? 1024*dsp_scale : 256*dsp_scale;
+  dsp_mode == 0 ? (filter_fft_size=2048*dsp_scale; dsp_hop=256*dsp_scale;) : (
+    filter_fft_size=4096*dsp_scale;
+    dsp_hop=dsp_mode==1 ? 1024*dsp_scale : 256*dsp_scale;
+  );
+  dsp_bins=filter_fft_size/2;
+  dsp_filter_len=filter_fft_size-dsp_hop+1;
   live=timing_engine()<.5;
   look_ms=effective_look_ms();
   look_n=min(16383,floor(.001*srate*look_ms+.5));
@@ -2346,7 +1761,12 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
     native_host ? ft_ready_rate=0 : ft_prepare(srate);
   ););
   res_total=res_keep ? res_total : ft_extra_delay(ft_cur_p)+look_n;
+  pad_n=ft_cur_p==0 ? res_total-dsp_delay-look_n : 0;
+  rel_run=ft_active==0 || ft_target==0;
   live ? (
+    flat_bank(dsp_h_prev_l);flat_bank(dsp_h_cur_l);
+    flat_bank(dsp_h_prev_r);flat_bank(dsp_h_cur_r);
+    !res_keep ? memset(stream_mid,0,32768);
     dsp_j=0;loop(512,stream_fade[2048+dsp_j]=.5-.5*cos($pi*(dsp_j+.5)/512);dsp_j+=1;);
     dsp_j=0;loop(dsp_hop,
       stream_fade[dsp_j]=.5-.5*cos($pi*(dsp_j+.5)/dsp_hop);
@@ -2360,16 +1780,33 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
     memset(dsp_ring_r,0,RING_SIZE);
     memset(dsp_sc_l,0,RING_SIZE);
     memset(dsp_sc_r,0,RING_SIZE);
-    audio_ran=0;
+    memset(pad_l,0,32768);pad_w=0;audio_ran=0;
   );
+  memset(dsp_out_l,0,2048); memset(dsp_out_r,0,2048);
   memset(dsp_smooth_l,0,BANDS); memset(dsp_smooth_r,0,BANDS);
   memset(dsp_last_cut_l,0,BANDS); memset(dsp_last_cut_r,0,BANDS);
+  dsp_clear_response(dsp_h_prev_l);
+  dsp_clear_response(dsp_h_cur_l);
+  dsp_clear_response(dsp_h_prev_r);
+  dsp_clear_response(dsp_h_cur_r);
+  live ? (
+    flat_bank(ms_h_prev_m);flat_bank(ms_h_cur_m);flat_bank(ms_h_prev_s);flat_bank(ms_h_cur_s);
+  );
+  dsp_clear_response(ms_h_prev_m);dsp_clear_response(ms_h_cur_m);
+  dsp_clear_response(ms_h_prev_s);dsp_clear_response(ms_h_cur_s);
+  memset(ms_ring_a,0,32768);
   memset(ms_cut_m,0,BANDS);memset(ms_cut_s,0,BANDS);memset(ms_last_m,0,BANDS);memset(ms_last_s,0,BANDS);
   memset(ms_smooth_m,0,BANDS);memset(ms_smooth_s,0,BANDS);memset(ms_pstate_m,0,BANDS);memset(ms_pstate_s,0,BANDS);
   memset(ms_ema_m,0,BANDS);memset(ms_ema_s,0,BANDS);memset(ms_route_m,0,BANDS);memset(ms_route_s,0,BANDS);
   memset(point_channel,0,32);
   ms_run=ms_run_m=ms_run_s=ms_live=ms_live_m=ms_live_s=ms_count=ms_count_m=ms_count_s=0;
-  ms_init_m=ms_init_s=0;ms_changed_m=ms_changed_s=0;ms_zside=live_zs=ms_rings=0;ms_merge=0;ms_entry=ms_direct=0;
+  ms_init_m=ms_init_s=0;ms_low_ready_m=ms_low_ready_s=0;ms_changed_m=ms_changed_s=0;ms_zside=live_zs=ms_rings=0;ms_merge=ms_capture=0;ms_entry=ms_left=ms_direct=0;
+  memset(dsp_fft_a,0,filter_fft_size); dsp_fft_a[0]=1;
+  fft_real(dsp_fft_a,filter_fft_size);
+  fft_permute(dsp_fft_a,dsp_bins);
+  fft_ipermute(dsp_fft_a,dsp_bins);
+  ifft_real(dsp_fft_a,filter_fft_size);
+  dsp_inv_fft=1/dsp_fft_a[0];
   dsp_j=0;
   loop(long_fft_size,dsp_window_low[dsp_j]=.5-.5*cos(2*$pi*dsp_j/long_fft_size);
   dsp_j+=1;);
@@ -2393,9 +1830,36 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
     tilt_k_norm+=tilt_k_grid[dsp_j];
     dsp_j+=1;
   );
-  make_perm(perm_long,long_fft_size/2);make_perm(perm_short,short_fft_size/2);
+  make_perm(perm_filter,dsp_bins);make_perm(perm_long,long_fft_size/2);make_perm(perm_short,short_fft_size/2);
   dsp_prepare_weights(long_fft_size,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights,0,700,perm_long);
   dsp_prepare_weights(short_fft_size,dsp_high_start,dsp_high_count,dsp_high_norm,dsp_high_bins,dsp_high_weights,350,1000000,perm_short);
+  dsp_j=1;
+  loop(dsp_bins-1,
+    dsp_f=dsp_j*srate/filter_fft_size;
+    dsp_index=24*log(max(dsp_f,20)/20)/dsp_LOG2;
+    dsp_base=max(0,min(BANDS-2,floor(dsp_index)));
+    dsp_frac=max(0,min(1,dsp_index-dsp_base));
+    cepstrum_base[dsp_j]=dsp_base;
+    cepstrum_frac[dsp_j]=dsp_frac;
+    cepstrum_valid[dsp_j]=dsp_f>=20 && dsp_f<=20000;
+    dsp_j+=1;
+  );
+  dsp_j=1;loop(dsp_bins-1,
+    dsp_index=perm_filter[dsp_j];
+    cep_base_raw[dsp_index]=cepstrum_base[dsp_j];cep_frac_raw[dsp_index]=cepstrum_frac[dsp_j];
+    cep_valid_raw[dsp_index]=cepstrum_valid[dsp_j];dsp_j+=1;
+  );
+  dsp_tail=dsp_filter_len-dsp_hop-1;dsp_j=0;
+  loop(filter_fft_size,
+    dsp_z=dsp_j<dsp_tail ? 1 : dsp_j<dsp_filter_len ? .5+.5*cos($pi*(dsp_j-dsp_tail)/(dsp_filter_len-dsp_tail-1)) : 0;
+    cepstrum_taper[dsp_j]=dsp_inv_fft*dsp_z;dsp_j+=1;
+  );
+  dsp_j=0;loop(dsp_hop,
+    dsp_w=.5-.5*cos($pi*(dsp_j+.5)/dsp_hop);
+    dsp_xfade_cur[dsp_j]=dsp_w*dsp_inv_fft;
+    dsp_xfade_prev[dsp_j]=(1-dsp_w)*dsp_inv_fft;
+    dsp_j+=1;
+  );
   dsp_blend_step=1/(.015*srate);
   memset(dsp_point_log_freq,0,32);memset(dsp_point_cached_on,0,32);memset(dsp_point_filter,0,32);
   memset(dsp_point_gain,0,32);
@@ -2446,10 +1910,12 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
   dsp_last_speed_curve=-1;
   dsp_last_sharp_curve=-1;
   dsp_last_low=-1000;dsp_last_high=-1000;dsp_linked_share=1;
+  dsp_low_tick=0;dsp_low_cache_ready=0;dsp_low_last_mode=-1;dsp_low_last_ms=-1;
   dsp_current_mode=dsp_mode; dsp_current_rate=srate; engine_id=timing_engine();
 );
 
-// Change resolution with a wet fade when the time base is unchanged.
+// Change resolution with a wet fade when the time base is unchanged. Heron in Efficient keeps
+// one delay: the switch waits until the pad line of Low and High is empty of the old sound.
 function res_need() local(ft_n,lk_n) (
   ft_n=timing_filter();
   lk_n=min(16383,floor(.001*srate*effective_look_ms()+.5));
@@ -2470,13 +1936,14 @@ function res_relook() local(i) (
 );
 function res_step() local(lk) (
   dsp_wet_blend<=0 && solo_blend<=0 ? res_count+=1 : res_count=0;
-  // Two hops: the rebuild tick alternates every hop, so this keeps them in step with a fresh start.
-  res_count>0 &&
+  // Two hops: the refresh ticks alternate every hop, so this keeps them in step with a fresh start.
+  (res_count>pad_n || res_bridge>0) &&
     !(dsp_position&(512*(srate>=88200?2:1)*(floor(slider18+.5)==1?4:1)-1)) ? (
     res_changed() ? (
       lk=look_n;
       res_keep=1;prepare_filters(floor(slider18+.5));res_keep=0;
       look_n!=lk ? res_relook();
+      res_bridge=pad_n;
     ) : res_phase=0;
   );
 );
@@ -3400,6 +2867,101 @@ local(
   dsp_channel==0 ? power_init_l=dsp_init : power_init_r=dsp_init;
 );
 
+// Reconstruct a causal minimum-phase impulse from the real cepstrum.
+function dsp_build_response(dsp_dst,dsp_gains)
+local(dsp_k,dsp_base,dsp_frac,dsp_db,dsp_lr,dsp_li,dsp_mag)
+(
+  memset(dsp_fft_b,0,filter_fft_size);
+  dsp_k=1;
+  loop(dsp_bins-1,
+    dsp_base=cep_base_raw[dsp_k];dsp_frac=cep_frac_raw[dsp_k];
+    // Outside 20 Hz - 20 kHz the response is flat, except that an active shelf holds the edge band's cut.
+    dsp_db=cep_valid_raw[dsp_k] ? dsp_gains[dsp_base]*(1-dsp_frac)+dsp_gains[dsp_base+1]*dsp_frac :
+      dsp_base ? (shelf_hi ? dsp_gains[BANDS-1] : 0) : (shelf_lo ? dsp_gains[0] : 0);
+    dsp_fft_b[2*dsp_k]=dsp_db*dsp_log_gain; dsp_fft_b[2*dsp_k+1]=0; dsp_k+=1;
+  );
+  shelf_lo ? dsp_fft_b[0]=dsp_gains[0]*dsp_log_gain;
+  shelf_hi ? dsp_fft_b[1]=dsp_gains[BANDS-1]*dsp_log_gain;
+  ifft_real(dsp_fft_b,filter_fft_size);
+  dsp_fft_b[0]*=dsp_inv_fft; dsp_k=1;
+  loop(dsp_bins-1,dsp_fft_b[dsp_k]*=2*dsp_inv_fft;dsp_k+=1;);
+  dsp_fft_b[dsp_bins]*=dsp_inv_fft;
+  memset(dsp_fft_b+dsp_bins+1,0,filter_fft_size-dsp_bins-1);
+  fft_real(dsp_fft_b,filter_fft_size);
+  dsp_fft_b[0]=exp(dsp_fft_b[0]); dsp_fft_b[1]=exp(dsp_fft_b[1]); dsp_k=1;
+  loop(dsp_bins-1,
+    dsp_lr=dsp_fft_b[2*dsp_k];dsp_li=dsp_fft_b[2*dsp_k+1];dsp_mag=exp(dsp_lr);
+    dsp_fft_b[2*dsp_k]=dsp_mag*cos(dsp_li);
+    dsp_fft_b[2*dsp_k+1]=dsp_mag*sin(dsp_li);
+    dsp_k+=1;
+  );
+  ifft_real(dsp_fft_b,filter_fft_size);
+  dsp_k=0;
+  loop(dsp_filter_len,dsp_dst[dsp_k]=dsp_fft_b[dsp_k]*cepstrum_taper[dsp_k];
+  dsp_k+=1;);
+  memset(dsp_dst+dsp_filter_len,0,filter_fft_size-dsp_filter_len);
+  live ? partition(streaming_bank(dsp_dst),dsp_dst,dsp_hop,filter_fft_size) : fft_real(dsp_dst,filter_fft_size);
+);
+
+// Overlap-save convolution. Blend successive responses across one hop.
+// DC and Nyquist share the first pair and have independent real gains.
+function apply_response(buf,mask) local(dc,ny) (
+  dc=buf[0]*mask[0];ny=buf[1]*mask[1];
+  convolve_c(buf,mask,dsp_bins);
+  buf[0]=dc;buf[1]=ny;
+);
+
+function dsp_filter_channel(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache)
+local(dsp_idx,dsp_j,dsp_a,dsp_b,dsp_k,dsp_prev_re,dsp_prev_im,dsp_source_ring,dsp_first)
+(
+  dsp_idx=(dsp_position-filter_fft_size+RING_SIZE*2)&RING_MASK;dsp_j=0;
+  !dsp_is_ms ? (
+    dsp_source_ring=dsp_channel==0 ? dsp_ring_l : dsp_ring_r;
+    dsp_first=min(filter_fft_size,RING_SIZE-dsp_idx);
+    memcpy(dsp_fft_a,dsp_source_ring+dsp_idx,dsp_first);
+    dsp_first<filter_fft_size ? memcpy(dsp_fft_a+dsp_first,dsp_source_ring,filter_fft_size-dsp_first);
+  ) : (
+    loop(filter_fft_size,
+      dsp_a=dsp_ring_l[dsp_idx];dsp_b=dsp_ring_r[dsp_idx];
+      dsp_fft_a[dsp_j]=dsp_channel==0 ? .5*(dsp_a+dsp_b) : .5*(dsp_a-dsp_b);
+      dsp_idx=(dsp_idx+1)&RING_MASK;dsp_j+=1;
+    );
+  );
+  fft_real(dsp_fft_a,filter_fft_size);
+  dsp_capture_low ? (
+    dsp_k=1;loop(67,
+      dsp_a=2*perm_filter[dsp_k-1];dsp_b=2*perm_filter[dsp_k];dsp_first=2*perm_filter[dsp_k+1];
+      dsp_prev_re=dsp_k==1 ? dsp_fft_a[0] : dsp_fft_a[dsp_a];
+      dsp_prev_im=dsp_k==1 ? 0 : dsp_fft_a[dsp_a+1];
+      dsp_hann_lo[dsp_b]=.5*dsp_fft_a[dsp_b]-.25*(dsp_prev_re+dsp_fft_a[dsp_first]);
+      dsp_hann_lo[dsp_b+1]=.5*dsp_fft_a[dsp_b+1]-.25*(dsp_prev_im+dsp_fft_a[dsp_first+1]);
+      dsp_k+=1;
+    );
+    dsp_j=0;loop(BANDS,
+      dsp_low_cache[dsp_j]=dsp_freq_grid[dsp_j]<700 ? dsp_band_power_cached(dsp_hann_lo,dsp_j,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights) : 0;
+      dsp_j+=1;
+    );
+  );
+  !live ? (
+  dsp_changed ? memcpy(dsp_fft_b,dsp_fft_a,filter_fft_size);
+  apply_response(dsp_fft_a,dsp_current);
+  ifft_real(dsp_fft_a,filter_fft_size);
+  dsp_changed ? (
+    apply_response(dsp_fft_b,dsp_previous);
+    ifft_real(dsp_fft_b,filter_fft_size);
+    dsp_j=0;
+    loop(dsp_hop,
+      dsp_destination[dsp_j]=dsp_fft_b[filter_fft_size-dsp_hop+dsp_j]*dsp_xfade_prev[dsp_j]+dsp_fft_a[filter_fft_size-dsp_hop+dsp_j]*dsp_xfade_cur[dsp_j];
+      dsp_j+=1;
+    );
+  ) : (
+    dsp_j=0;
+    loop(dsp_hop,dsp_destination[dsp_j]=dsp_fft_a[filter_fft_size-dsp_hop+dsp_j]*dsp_inv_fft;
+    dsp_j+=1;);
+  );
+);
+
+);
 // Estimate the residual spectral slope for the compensating shelf.
 function dsp_update_retilt()
 local(
@@ -3451,7 +3013,6 @@ function sample_mid_hop(ring,dst) local(idx,j) (
  );
 );
 function publish_spectrum(capture_gr) local(i,level,g,m,s,d,cl,cr) (
- capture_gr && heron_new ? hr_curve(hr_g);
  meter_interleaved=dsp_hop==short_fft_size&&abs(slider16)<=.001;
  meter_interleaved?(sample_mid_hop(det_l,meter_alt_l);
  sample_mid_hop(det_r,meter_alt_r););
@@ -3459,7 +3020,7 @@ function publish_spectrum(capture_gr) local(i,level,g,m,s,d,cl,cr) (
  level=dsp_main_l[i]+dsp_main_r[i];
  meter_interleaved&&i>=124?level=max(level,meter_alt_l[i]+meter_alt_r[i]);
  level=dsp_power_db*log(max(.5*level,.000000000001));
- heron_new ? (cl=hr_g[i]; cr=hr_g[240+i];) : (cl=dsp_cut_l[i]; cr=dsp_cut_r[i];);
+ cl=dsp_cut_l[i]; cr=dsp_cut_r[i];
  g=capture_gr ? min(0,min(cl,cr)) : 0;
  capture_gr && sp_running ? g=min(cl-sf_shown[i],cr-sf_shown[240+i]);
  capture_gr && ds_running ? (
@@ -3634,13 +3195,14 @@ function sf_render(is_ms) local(i,x,y,p) (
   );
 );
 // Mid and Side have their own detectors.
-function ms_detect(ch,mode,activity_ok,main,energy,low,sclow,ema,prev,smooth,cut,pstate,off,cnt,offs,amts,neg,init)
+function ms_detect(ch,mode,refresh,activity_ok,main,energy,low,sclow,ema,prev,smooth,cut,pstate,off,cnt,offs,amts,neg,init)
 local(i,hold,init_r,o,c,ofs,am,dn,zn,zw,zc,zs,zo)
 (
-  // The direct path already analysed both channels on this hop.
-  !ms_direct ? dsp_spectrum_to_bands(det_l,det_r,ch,1,main,low,1);
+  // On the direct path the hop already analysed Mid and Side into main and low. A half that just got its
+  // first point still starts from a fresh reading when the hop itself did not refresh.
+  !ms_direct || (refresh && !ms_rf) ? dsp_spectrum_to_bands(det_l,det_r,ch,1,main,low,refresh);
   mode==0 ? memcpy(energy,main,BANDS) : (
-    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,ch,1,energy,sclow,1);
+    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,ch,1,energy,sclow,refresh);
     mode==2 ? (
       i=0;loop(BANDS,energy[i]=main[i]/max(energy[i],0.000000000001);i+=1;);
     );
@@ -3673,6 +3235,10 @@ local(i,hold,init_r,o,c,ofs,am,dn,zn,zw,zc,zs,zo)
   init;
 );
 // Glue loops on the Mid/Side paths. VST3/CLAP run these as native kernels (native_embed.py).
+function ms_to_lr(a,b,n) local(j,m,s)
+(
+  j=0;loop(n,m=a[j];s=b[j];a[j]=m+s;b[j]=m-s;j+=1;);
+);
 function ms_sum_bands() local(i)
 (
   i=0;loop(BANDS,dsp_main_l[i]=dsp_main_r[i]=ms_main_m[i]+ms_main_s[i];i+=1;);
@@ -3686,21 +3252,22 @@ function ms_merge_curves() local(i,p)
     i+=1;
   );
 );
-function ms_analyse(mode,activity_ok)
+function ms_analyse(mode,refresh,activity_ok)
 local(i,k)
 (
   ms_count_m ? (
-    ms_init_m=ms_detect(0,mode,activity_ok,ms_main_m,ms_energy_m,ms_low_m,ms_sclow_m,ms_ema_m,ms_prev_m,
+    ms_init_m=ms_detect(0,mode,refresh || !ms_low_ready_m,activity_ok,ms_main_m,ms_energy_m,ms_low_m,ms_sclow_m,ms_ema_m,ms_prev_m,
       ms_smooth_m,ms_cut_m,ms_pstate_m,ms_off_m,ms_cnt_m,ms_offs_m,ms_amts_m,ms_neg_m,ms_init_m);
   ) : (
     memset(ms_cut_m,0,BANDS);memset(ms_smooth_m,0,BANDS);memset(ms_pstate_m,0,BANDS);ms_init_m=0;
   );
   ms_count_s && !ms_zside ? (
-    ms_init_s=ms_detect(1,mode,activity_ok,ms_main_s,ms_energy_s,ms_low_s,ms_sclow_s,ms_ema_s,ms_prev_s,
+    ms_init_s=ms_detect(1,mode,refresh || !ms_low_ready_s,activity_ok,ms_main_s,ms_energy_s,ms_low_s,ms_sclow_s,ms_ema_s,ms_prev_s,
       ms_smooth_s,ms_cut_s,ms_pstate_s,ms_off_s,ms_cnt_s,ms_offs_s,ms_amts_s,ms_neg_s,ms_init_s);
   ) : (
     memset(ms_cut_s,0,BANDS);memset(ms_smooth_s,0,BANDS);memset(ms_pstate_s,0,BANDS);ms_init_s=0;
   );
+  ms_low_ready_m=ms_count_m>0 || ms_capture;ms_low_ready_s=ms_count_s>0 || ms_capture;
   ms_count ? (
     i=0;loop(BANDS,
       ms_cut_m[i]*=ms_route_m[i];ms_cut_s[i]*=ms_route_s[i];
@@ -3722,21 +3289,65 @@ local(i,mm,ss,lim,swap)
   ms_changed_m=mm>=lim || (!ms_count_m && mm>0);
   ms_changed_s=ss>=lim || (!ms_count_s && ss>0);
   ms_changed_m ? (
+    rel_run ? (
+      swap=ms_h_prev_m;ms_h_prev_m=ms_h_cur_m;ms_h_cur_m=swap;
+      dsp_build_response(ms_h_cur_m,ms_cut_m);
+    );
     memcpy(ms_last_m,ms_cut_m,BANDS);
   );
   ms_changed_s ? (
+    rel_run ? (
+      swap=ms_h_prev_s;ms_h_prev_s=ms_h_cur_s;ms_h_cur_s=swap;
+      dsp_build_response(ms_h_cur_s,ms_cut_s);
+    );
     memcpy(ms_last_s,ms_cut_s,BANDS);
   );
   ms_run_m=ms_count_m>0 || ms_changed_m;
   ms_run_s=ms_count_s>0 || ms_changed_s;
   ms_run=ms_run_m || ms_run_s;
 );
+// Efficient: keep this hop's shaped output, then filter its mid and/or side.
+function ms_filter_hop()
+local(j,first,ra,rb,m,sd)
+(
+  j=(dsp_position-dsp_hop+RING_SIZE)&RING_MASK;
+  first=min(dsp_hop,RING_SIZE-j);
+  memcpy(ms_ring_a+j,dsp_out_l,first);memcpy(ms_ring_b+j,dsp_out_r,first);
+  first<dsp_hop ? (memcpy(ms_ring_a,dsp_out_l+first,dsp_hop-first);memcpy(ms_ring_b,dsp_out_r+first,dsp_hop-first););
+  ms_run ? (
+    ra=dsp_ring_l;rb=dsp_ring_r;dsp_ring_l=ms_ring_a;dsp_ring_r=ms_ring_b;
+    ms_run_m ? dsp_filter_channel(0,1,ms_h_prev_m,ms_h_cur_m,ms_out_m,ms_changed_m,0,0);
+    ms_run_s ? dsp_filter_channel(1,1,ms_h_prev_s,ms_h_cur_s,ms_out_s,ms_changed_s,0,0);
+    dsp_ring_l=ra;dsp_ring_r=rb;
+    j=0;loop(dsp_hop,
+      m=ms_run_m ? ms_out_m[j] : .5*(dsp_out_l[j]+dsp_out_r[j]);
+      sd=ms_run_s ? ms_out_s[j] : .5*(dsp_out_l[j]-dsp_out_r[j]);
+      dsp_out_l[j]=m+sd;dsp_out_r[j]=m-sd;
+      j+=1;
+    );
+  );
+);
+// Heron's convolution runs only while Heron is heard or fading. Coming back in Live it starts flat,
+// with its history taken from the input.
+function rel_start() local(i,a,b) (
+  live ? (
+    flat_bank(dsp_h_prev_l);flat_bank(dsp_h_cur_l);flat_bank(dsp_h_prev_r);flat_bank(dsp_h_cur_r);
+    flat_bank(ms_h_prev_m);flat_bank(ms_h_cur_m);flat_bank(ms_h_prev_s);flat_bank(ms_h_cur_s);
+  );
+  memset(dsp_last_cut_l,0,BANDS);memset(dsp_last_cut_r,0,BANDS);memset(ms_last_m,0,BANDS);memset(ms_last_s,0,BANDS);
+  dsp_response_changed_l=dsp_response_changed_r=ms_changed_m=ms_changed_s=0;
+  i=0;loop(RING_SIZE,
+    a=dsp_ring_l[i];b=dsp_ring_r[i];
+    stream_mid[i]=ms_ring_a[i]=.5*(a+b);stream_side[i]=ms_ring_b[i]=.5*(a-b);
+    i+=1;
+  );
+);
 function dsp_process_hop()
 local(
   dsp_is_ms, dsp_mode, dsp_link, dsp_i, dsp_p,
   dsp_weight_l, dsp_weight_r, dsp_max_l, dsp_max_r, dsp_j,
   dsp_m, dsp_s, dsp_activity_ok, dsp_main_mean, dsp_sc_mean,
-  dsp_linked_now, dsp_rebuild_l, dsp_rebuild_r,
+  dsp_linked_now, dsp_reuse_low, dsp_refresh_low, dsp_rebuild_l, dsp_rebuild_r,
   dsp_swap
 )
 (
@@ -3761,8 +3372,18 @@ local(
       memcpy(dsp_prev_db_r,dsp_prev_db_l,BANDS);
       memcpy(dsp_cut_r,dsp_cut_l,BANDS);
       memcpy(dsp_last_cut_r,dsp_last_cut_l,BANDS);
+      memcpy(dsp_h_prev_r,dsp_h_prev_l,filter_fft_size);
+      memcpy(dsp_h_cur_r,dsp_h_cur_l,filter_fft_size);
       dsp_response_changed_r=dsp_response_changed_l;
-    ) : dsp_response_changed_r=dsp_response_changed_l;
+    ) : (
+      memcpy(dsp_h_prev_r,dsp_h_prev_l,filter_fft_size);
+      memcpy(dsp_h_cur_r,dsp_h_cur_l,filter_fft_size);
+      dsp_response_changed_r=dsp_response_changed_l;
+    );
+    live && rel_run ? (
+      memcpy(streaming_bank(dsp_h_prev_r),streaming_bank(dsp_h_prev_l),32768);
+      memcpy(streaming_bank(dsp_h_cur_r),streaming_bank(dsp_h_cur_l),32768);
+    );
     dsp_linked_share=dsp_linked_now;
   );
   // Single path: enter when a Mid/Side point exists and the channels are linked;
@@ -3770,13 +3391,44 @@ local(
   !ms_merge ? (
     ms_count>0 && dsp_linked_now ? (
       ms_merge=1;ms_run=ms_run_m=ms_run_s=0;
+      // The mid/side rings are written only on this path: fill their history once.
+      !live ? (
+        dsp_i=0;loop(RING_SIZE,
+          stream_mid[dsp_i]=.5*(dsp_ring_l[dsp_i]+dsp_ring_r[dsp_i]);stream_side[dsp_i]=.5*(dsp_ring_l[dsp_i]-dsp_ring_r[dsp_i]);
+          dsp_i+=1;
+        );
+      );
+      memcpy(dsp_h_prev_r,dsp_h_prev_l,filter_fft_size);memcpy(dsp_h_cur_r,dsp_h_cur_l,filter_fft_size);
+      live && rel_run ? (
+        memcpy(streaming_bank(dsp_h_prev_r),streaming_bank(dsp_h_prev_l),32768);
+        memcpy(streaming_bank(dsp_h_cur_r),streaming_bank(dsp_h_cur_l),32768);
+      );
       memcpy(dsp_last_cut_r,dsp_last_cut_l,BANDS);dsp_response_changed_r=dsp_response_changed_l;
-      ms_entry=1;
+      ms_low_ready_m=ms_low_ready_s=0;ms_entry=1;
     );
   ) : (
     // Scan for equal curves only once no Mid/Side point is left.
     ms_eq=ms_count==0;dsp_i=0;ms_eq ? loop(BANDS,dsp_last_cut_l[dsp_i]!=dsp_last_cut_r[dsp_i] ? ms_eq=0;dsp_i+=1;);
-    !dsp_linked_now || (ms_count==0 && ms_eq && !dsp_response_changed_l && !dsp_response_changed_r) ? ms_merge=0;
+    !dsp_linked_now || (ms_count==0 && ms_eq && !dsp_response_changed_l && !dsp_response_changed_r) ? (ms_merge=0;ms_left=ms_direct;);
+  );
+  (dsp_mode!=dsp_low_last_mode || dsp_is_ms!=dsp_low_last_ms) ? dsp_low_cache_ready=0;
+  ft_hop_alt=(ft_active>0 || ft_target>0 || ft_xf_pos>0);
+  rel_run!=(ft_active==0 || ft_target==0) ? (rel_run=1-rel_run; rel_run ? rel_start(););
+  dsp_reuse_low=!ft_hop_alt && !look_n && filter_fft_size==long_fft_size && dsp_mode==0;
+  dsp_refresh_low=ft_hop_alt || (look_n && filter_fft_size==long_fft_size && dsp_mode==0) || !dsp_low_cache_ready || dsp_low_tick==0;
+  dsp_low_tick=1-dsp_low_tick;
+  dsp_low_last_mode=dsp_mode;
+  dsp_low_last_ms=dsp_is_ms;
+  // Leaving the direct path between two low-band readings: the direct path did not keep the left/right
+  // low bands, so rebuild the reading from the previous hop, exactly what they would hold.
+  ms_left ? (
+    !dsp_refresh_low && !dsp_reuse_low ? (
+      dsp_position=(dsp_position-dsp_hop+RING_SIZE)&RING_MASK;
+      dsp_spectrum_to_bands(det_l,det_r,0,dsp_is_ms,dsp_main_l,dsp_main_low_l,1);
+      dsp_spectrum_to_bands(det_l,det_r,1,dsp_is_ms,dsp_main_r,dsp_main_low_r,1);
+      dsp_position=(dsp_position+dsp_hop)&RING_MASK;
+    );
+    ms_left=0;
   );
   // Filter the completed hop with the response learned no later than its
   // preceding hop. This prevents a transient's detector response from
@@ -3787,28 +3439,52 @@ local(
   // Direct path: with linked channels the stereo reading is Mid + Side (|M|^2+|S|^2 = (|L|^2+|R|^2)/2 per bin),
   // so analyse Mid and Side once and sum them. Sidechain Match and the global Mid/Side weight keep left/right.
   ms_direct=ms_merge && dsp_mode<2 && !dsp_is_ms;
-  // Preserve the left/right reading for the first direct hop.
+  ms_capture=ms_merge && dsp_reuse_low;
+  ms_rings=ms_run || !dsp_linked_now;
+  rel_run && (!live || dsp_reuse_low) ? ms_merge ? (
+    // Mid and side through their own responses; their low bands feed the Mid/Side detectors.
+    ms_ra=dsp_ring_l;ms_rb=dsp_ring_r;dsp_ring_l=stream_mid;dsp_ring_r=stream_side;
+    dsp_filter_channel(0,0,dsp_h_prev_l,dsp_h_cur_l,dsp_out_l,dsp_response_changed_l,dsp_reuse_low,ms_low_m);
+    ms_zside ? (!live ? memset(dsp_out_r,0,dsp_hop);memset(ms_low_s,0,BANDS);) :
+      dsp_filter_channel(1,0,dsp_h_prev_r,dsp_h_cur_r,dsp_out_r,dsp_response_changed_r,dsp_reuse_low,ms_low_s);
+    dsp_ring_l=ms_ra;dsp_ring_r=ms_rb;
+  ) : (
+  dsp_filter_channel(0,dsp_is_ms,dsp_h_prev_l,dsp_h_cur_l,dsp_out_l,dsp_response_changed_l,dsp_reuse_low,dsp_main_low_l);
+  dsp_linked_now && mono_run>=RING_SIZE ? (
+    memcpy(dsp_out_r,dsp_out_l,dsp_hop);memcpy(dsp_main_low_r,dsp_main_low_l,BANDS);
+  ) : dsp_linked_now ? dsp_filter_channel(1,dsp_is_ms,dsp_h_prev_l,dsp_h_cur_l,dsp_out_r,dsp_response_changed_l,dsp_reuse_low,dsp_main_low_r)
+             : dsp_filter_channel(1,dsp_is_ms,dsp_h_prev_r,dsp_h_cur_r,dsp_out_r,dsp_response_changed_r,dsp_reuse_low,dsp_main_low_r);
+  );
+  rel_run && (dsp_is_ms || ms_merge) && !live ? ms_to_lr(dsp_out_l,dsp_out_r,dsp_hop);
+  rel_run && !live && !ms_merge && ms_rings ? ms_filter_hop();
+  // The first hop on the direct path reads the stereo level as before (from the left/right low bands it
+  // last cached) and starts Mid and Side from a fresh low-band reading, so entering it sounds as before.
   ms_first=ms_direct && ms_entry;ms_entry=0;
+  ms_capture && (!ms_direct || ms_first) ? (
+    dsp_i=0;loop(BANDS,dsp_p=ms_low_m[dsp_i]+ms_low_s[dsp_i];dsp_main_low_l[dsp_i]=dsp_main_low_r[dsp_i]=dsp_p;dsp_i+=1;);
+  );
   !ms_direct || ms_first ? (
-    dsp_spectrum_to_bands(det_l,det_r,0,dsp_is_ms,dsp_main_l,dsp_main_low_l,1);
+    ms_lr_refresh=ms_capture ? 0 : ms_merge ? dsp_refresh_low : !dsp_reuse_low && dsp_refresh_low;
+    dsp_spectrum_to_bands(det_l,det_r,0,dsp_is_ms,dsp_main_l,dsp_main_low_l,ms_lr_refresh);
     !dsp_is_ms && mono_run>=RING_SIZE ? (
       memcpy(dsp_main_r,dsp_main_l,BANDS);memcpy(dsp_main_low_r,dsp_main_low_l,BANDS);
-    ) : dsp_spectrum_to_bands(det_l,det_r,1,dsp_is_ms,dsp_main_r,dsp_main_low_r,1);
+    ) : dsp_spectrum_to_bands(det_l,det_r,1,dsp_is_ms,dsp_main_r,dsp_main_low_r,ms_lr_refresh);
   );
   ms_direct ? (
+    ms_rf=ms_first || (ms_capture ? 0 : dsp_refresh_low);
     // Identical channels: the side is zero and the mid equals the left channel.
-    dsp_spectrum_to_bands(det_l,det_r,0,!ms_zside,ms_main_m,ms_low_m,1);
-    ms_zside ? (memset(ms_main_s,0,BANDS);memset(ms_low_s,0,BANDS);) : dsp_spectrum_to_bands(det_l,det_r,1,1,ms_main_s,ms_low_s,1);
+    dsp_spectrum_to_bands(det_l,det_r,0,!ms_zside,ms_main_m,ms_low_m,ms_rf);
+    ms_zside ? (memset(ms_main_s,0,BANDS);memset(ms_low_s,0,BANDS);) : dsp_spectrum_to_bands(det_l,det_r,1,1,ms_main_s,ms_low_s,ms_rf);
     !ms_first ? ms_sum_bands();
   );
   dsp_activity_ok=1;
   dsp_mode==0 ? (
     memcpy(dsp_energy_l,dsp_main_l,BANDS);memcpy(dsp_energy_r,dsp_main_r,BANDS);
   ) : (
-    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,0,dsp_is_ms,dsp_energy_l,dsp_side_low_l,1);
+    dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,0,dsp_is_ms,dsp_energy_l,dsp_side_low_l,dsp_refresh_low);
     !dsp_is_ms && sc_mono_run>=RING_SIZE ? (
       memcpy(dsp_energy_r,dsp_energy_l,BANDS);memcpy(dsp_side_low_r,dsp_side_low_l,BANDS);
-    ) : dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,1,dsp_is_ms,dsp_energy_r,dsp_side_low_r,1);
+    ) : dsp_spectrum_to_bands(dsp_sc_l,dsp_sc_r,1,dsp_is_ms,dsp_energy_r,dsp_side_low_r,dsp_refresh_low);
     dsp_main_mean=0;dsp_sc_mean=0;dsp_i=0;
     loop(BANDS,
       dsp_main_mean+=.5*(dsp_main_l[dsp_i]+dsp_main_r[dsp_i]);
@@ -3830,6 +3506,7 @@ local(
     dsp_energy_r[dsp_i]+=(dsp_p-dsp_energy_r[dsp_i])*dsp_link;
     dsp_i+=1;
   );
+  dsp_low_cache_ready=1;
   dsp_calculate_points();
   dsp_weight_l=dsp_is_ms ? max(0,min(1,1+slider16/100)) : 1;
   dsp_weight_r=dsp_is_ms ? max(0,min(1,1-slider16/100)) : 1;
@@ -3853,7 +3530,7 @@ local(
   sp_running && !ms_merge && ms_count ? memset(sf_target+480,0,480);
   // Mid and Side write their own shares over these. The shared points still need theirs in sf_render.
   sp_running && ms_merge ? memcpy(sf_claim+480,sf_claim,240);
-  ms_count || ms_run || ms_merge ? ms_analyse(dsp_mode,dsp_activity_ok);
+  ms_count || ms_run || ms_merge ? ms_analyse(dsp_mode,ms_capture ? 0 : dsp_refresh_low,dsp_activity_ok);
   ms_merge ? ms_merge_curves();
   ft_is_ms_hop=dsp_is_ms || ms_merge;
   sf_render(ft_is_ms_hop);
@@ -3875,8 +3552,6 @@ local(
       dsp_i+=1;
     );
   );
-  heron_new=depth_curve>=3 && ft_target==6;
-  heron_new ? hr_update();
   ft_on_hop(ft_is_ms_hop);
   dsp_max_l=0;dsp_max_r=0;dsp_i=0;
   loop(BANDS,
@@ -3888,9 +3563,17 @@ local(
   dsp_rebuild_l=dsp_max_l>=(dsp_current_mode==1 ? .10 : dsp_rebuild_tick==0 ? .10 : 1);
   dsp_rebuild_r=dsp_max_r>=(dsp_current_mode==1 ? .10 : dsp_rebuild_tick==0 ? .10 : 1);
   dsp_rebuild_l ? (
+    rel_run ? (
+      dsp_swap=dsp_h_prev_l;dsp_h_prev_l=dsp_h_cur_l;dsp_h_cur_l=dsp_swap;
+      dsp_build_response(dsp_h_cur_l,dsp_cut_l);
+    );
     memcpy(dsp_last_cut_l,dsp_cut_l,BANDS);
   );
   (!dsp_linked_now || ms_merge) && dsp_rebuild_r ? (
+    rel_run ? (
+      dsp_swap=dsp_h_prev_r;dsp_h_prev_r=dsp_h_cur_r;dsp_h_cur_r=dsp_swap;
+      dsp_build_response(dsp_h_cur_r,dsp_cut_r);
+    );
     memcpy(dsp_last_cut_r,dsp_cut_r,BANDS);
   );
   dsp_linked_now && !ms_merge && dsp_rebuild_l ? memcpy(dsp_last_cut_r,dsp_last_cut_l,BANDS);
@@ -3907,7 +3590,7 @@ local(
 
 solo_slot=-1;
 dsp_current_mode=-1;dsp_current_rate=-1;
-res_keep=0;
+pad_l=1966080;pad_r=pad_l+16384;res_keep=0;res_bridge=0;
 audio_ran=jump_left=jump_last_l=jump_last_r=jump_prev_l=jump_prev_r=0;
 // @init is also invoked on play start. CLAP unlocks only for activation.
 !clap_lock ? (
@@ -4475,7 +4158,7 @@ function sync_timing() local(ft_req,old_pos) (
       !ft_native_mode && ft_ready_rate!=srate ? (
         ft_prepare(srate); ft_xf_pos=1;
       );
-      !ft_native_mode ? (ft_req==4?ft_bank_reset():ft_req==6?fc_reset_all():ft_req==7?fl_reset_all(););
+      !ft_native_mode ? (ft_req==4?ft_bank_reset():ft_req==7?fl_reset_all(););
       pdc_delay=res_need();
     );
   );
@@ -4560,7 +4243,6 @@ sync_timing();
 // In that case ysfx skips @slider. Check the current selection on the audio thread too.
 latch_look();
 timing_filter()!=ft_target || res_need()!=res_total || (res_changed() && !res_phase) ? sync_timing();
-ext_nodenorm = ft_active==6 || ft_target==6;
 native_host && !ft_native_mode && ft_ready_rate!=srate ? (
   ft_keep_x=ft_xf_pos; ft_prepare(srate); ft_xf_pos=ft_keep_x;
 );
@@ -4654,8 +4336,58 @@ res_phase ? wet_enabled=0;
 wet_enabled ? (
   dsp_wet_blend<1 ? dsp_wet_blend=min(1,dsp_wet_blend+dsp_blend_step);
 ) : dsp_wet_blend>0 ? dsp_wet_blend=max(0,dsp_wet_blend-dsp_blend_step);
-!ft_native_mode ? (
-  ft_sample_run(dsp_in_l,dsp_in_r);
+rel_run && (live || ms_merge) ? (
+  stream_mid[dsp_position]=.5*(dsp_in_l+dsp_in_r);
+  stream_side[dsp_position]=.5*(dsp_in_l-dsp_in_r);
+);
+!rel_run ? (dsp_wet_l=dsp_in_l;dsp_wet_r=dsp_in_r;) : live ? (
+  dsp_out_position==0 ? (
+    live_ms=abs(slider16)>.001 || ms_merge;
+    lp=streaming_bank(dsp_h_prev_l);lc=streaming_bank(dsp_h_cur_l);
+    live_share=(dsp_linked_share || (slider15>=99.9 && !live_ms)) && !ms_merge;
+    rp=live_share?lp:streaming_bank(dsp_h_prev_r);
+    rc=live_share?lc:streaming_bank(dsp_h_cur_r);
+    live_mono=live_share && !live_ms && mono_run>=RING_SIZE;
+    live_zs=ms_merge && mono_run>=RING_SIZE;
+  );
+  // Single path: the side was silent, then the channels differ inside this hop.
+  live_zs && mono_run==0 ? (
+    live_zs=0;live_k=0;
+    loop(dsp_out_position,
+      stream_sample(stream_side,(dsp_position-dsp_out_position+live_k)&RING_MASK,live_k,dsp_hop,filter_fft_size,rp,rc,dsp_response_changed_r,dsp_out_r);
+      live_k+=1;
+    );
+  );
+  // Mono ended inside this hop: rebuild the right accumulator for the earlier positions.
+  live_mono && mono_run==0 ? (
+    live_mono=0;live_k=0;
+    loop(dsp_out_position,
+      stream_sample(dsp_ring_r,(dsp_position-dsp_out_position+live_k)&RING_MASK,live_k,dsp_hop,filter_fft_size,rp,rc,dsp_response_changed_l,dsp_out_r);
+      live_k+=1;
+    );
+  );
+  live_a=stream_sample(live_ms?stream_mid:dsp_ring_l,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,lp,lc,dsp_response_changed_l,dsp_out_l);
+  live_b=live_mono ? live_a : live_zs ? 0 : stream_sample(live_ms?stream_side:dsp_ring_r,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,rp,rc,live_share?dsp_response_changed_l:dsp_response_changed_r,dsp_out_r);
+  dsp_wet_l=live_ms?live_a+live_b:live_a;
+  dsp_wet_r=live_ms?live_a-live_b:live_b;
+  // Mid/Side stage (Live): stream the shaped mid and/or side.
+  ms_rings ? (
+    ms_ring_a[dsp_position]=.5*(dsp_wet_l+dsp_wet_r);
+    ms_ring_b[dsp_position]=.5*(dsp_wet_l-dsp_wet_r);
+  );
+  dsp_out_position==0 ? (
+    ms_live=ms_run;ms_live_m=ms_run_m;ms_live_s=ms_run_s;
+    ms_mp=streaming_bank(ms_h_prev_m);ms_mc=streaming_bank(ms_h_cur_m);
+    ms_sp=streaming_bank(ms_h_prev_s);ms_sc=streaming_bank(ms_h_cur_s);
+  );
+  ms_live ? (
+    ms_a=ms_live_m ? stream_sample(ms_ring_a,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,ms_mp,ms_mc,ms_changed_m,ms_acc_m) : ms_ring_a[dsp_position];
+    ms_b=ms_live_s ? stream_sample(ms_ring_b,dsp_position,dsp_out_position,dsp_hop,filter_fft_size,ms_sp,ms_sc,ms_changed_s,ms_acc_s) : ms_ring_b[dsp_position];
+    dsp_wet_l=ms_a+ms_b;dsp_wet_r=ms_a-ms_b;
+  );
+) : (dsp_wet_l=dsp_out_l[dsp_out_position];dsp_wet_r=dsp_out_r[dsp_out_position];);
+!ft_native_mode && (ft_active>0 || ft_target>0 || ft_xf_pos>0) ? (
+  ft_sample_run(dsp_in_l,dsp_in_r,dsp_wet_l,dsp_wet_r);
   dsp_dry_l=ft_dl; dsp_dry_r=ft_dr; dsp_wet_l=ft_wl; dsp_wet_r=ft_wr;
 );
 slider4>0 && dsp_wet_blend>0 ? (
@@ -4709,6 +4441,21 @@ lab_bypass || bypass_mix>0 ? (
     spl0+=(dsp_dry_l-spl0)*bypass_mix;
     spl1+=(dsp_dry_r-spl1)*bypass_mix;
   );
+);
+// Low and High in Efficient: wait for the Balanced delay. While a switch fills the line,
+// play the dry input at that delay, as the engines do with the wet path off.
+(ft_active==0 && ft_target==0 && ft_xf_pos==0) && (pad_n>0 || res_bridge>0) ? (
+  pad_l[pad_w]=spl0;pad_r[pad_w]=spl1;
+  res_bridge>0 ? (
+    res_bridge-=1;
+    pad_i=(dsp_position-res_total+RING_SIZE)&RING_MASK;
+    pad_a=det_l[pad_i];pad_b=det_r[pad_i];
+    slider153>=.5 ? (spl0=spl1=0;) : (spl0=pad_a*dsp_out_gain;spl1=pad_b*dsp_out_gain;);
+    bypass_mix>0 ? (spl0+=(pad_a-spl0)*bypass_mix;spl1+=(pad_b-spl1)*bypass_mix;);
+  ) : (
+    pad_i=(pad_w-pad_n)&16383;spl0=pad_l[pad_i];spl1=pad_r[pad_i];
+  );
+  pad_w=(pad_w+1)&16383;
 );
 jump_left>0 ? (
   jump_k=jump_len+jump_fill-jump_left+1;

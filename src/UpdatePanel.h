@@ -51,25 +51,10 @@ class UpdatePanel final : public juce::Component {
     std::function<bool()> latencyChanged;
     std::function<void()> onFeedback;
     sfs::SfsLookAndFeel& lf;
-    juce::Label title, status, engineLine, howLine, channelLabel, privacy, script, trademark;
+    juce::Label title, status, engineLine, howLine, privacy, script, trademark;
     juce::TextButton checkNow{"Check for updates"}, update{"Update"}, feedback{"Feedback..."}, page{"Open download page"}, close{"x"};
     juce::ToggleButton onOpen{"Check when the plugin opens"};
-    juce::ComboBox channel;
-    sfs::Channel shownChannel{};
 
-    static int channelToId(sfs::Channel c) {
-        switch (c) {
-            case sfs::Channel::stable: return 1;
-            case sfs::Channel::beta:   return 2;
-            case sfs::Channel::latest: return 3;
-        }
-        return 2;
-    }
-    static sfs::Channel idToChannel(int id) {
-        if (id == 1) return sfs::Channel::stable;
-        if (id == 3) return sfs::Channel::latest;
-        return sfs::Channel::beta;
-    }
     static juce::String formatName() {
         const auto b = sfs::runningBundle(juce::File::getSpecialLocation(juce::File::currentExecutableFile));
         return b ? (b->first == sfs::Format::vst3 ? "VST3" : "CLAP") : "";
@@ -94,8 +79,6 @@ public:
         styleLabel(status, 13.0f, false, sfs::SfsLookAndFeel::kText);
         styleLabel(engineLine, 12.0f, false, sfs::SfsLookAndFeel::kDim);
         styleLabel(howLine, 11.5f, false, sfs::SfsLookAndFeel::kDim);
-        styleLabel(channelLabel, 12.0f, false, sfs::SfsLookAndFeel::kDim);
-        channelLabel.setText("Channel:", juce::dontSendNotification);
         styleLabel(privacy, 11.5f, false, sfs::SfsLookAndFeel::kDim);
         privacy.setText("Checks only when you ask. Sends GitHub the request alone: no audio, settings or IDs.",
                         juce::dontSendNotification);
@@ -108,12 +91,6 @@ public:
                           juce::dontSendNotification);
         onOpen.setToggleState(updater().checkOnOpen(), juce::dontSendNotification);
         onOpen.onClick = [this] { updater().setCheckOnOpen(onOpen.getToggleState()); };
-        channel.addItem(sfs::channelLabel(sfs::Channel::stable), 1);
-        channel.addItem(sfs::channelLabel(sfs::Channel::beta), 2);
-        channel.addItem(sfs::channelLabel(sfs::Channel::latest), 3);
-        shownChannel = updater().channel();
-        channel.setSelectedId(channelToId(shownChannel), juce::dontSendNotification);
-        channel.onChange = [this] { updater().setChannel(idToChannel(channel.getSelectedId())); };
         checkNow.onClick = [this] { updater().check(); };
         update.onClick = [this] { updater().install(); };
         feedback.onClick = [this] {
@@ -125,7 +102,7 @@ public:
         update.setColour(juce::TextButton::buttonColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
         update.setColour(juce::TextButton::textColourOffId, juce::Colour(sfs::SfsLookAndFeel::kGround));
         update.setColour(juce::TextButton::textColourOnId, juce::Colour(sfs::SfsLookAndFeel::kGround));
-        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &script, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
+        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &privacy, &script, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen})
             addAndMakeVisible(c);
         refresh();
     }
@@ -140,15 +117,8 @@ public:
         const auto s = updater().snapshot();
         const bool busy = s.state == S::checking || s.state == S::installing;
         const juce::String host = runningInReaper() ? "REAPER" : "your DAW";
-        const auto activeCh = updater().channel();
-        // Follow a choice made in another window. The menu reports a choice a moment after it shows it, so
-        // comparing with the menu itself put the old channel back and the click was lost.
-        if (activeCh != shownChannel) {
-            shownChannel = activeCh;
-            channel.setSelectedId(channelToId(activeCh), juce::dontSendNotification);
-        }
         title.setText(sfs::product + " " + version() + "  " + formatName(), juce::dontSendNotification);
-        status.setText(s.text.isEmpty() ? "Click to check " + sfs::channelLabel(activeCh) + " for a newer version." : s.text,
+        status.setText(s.text.isEmpty() ? juce::String("Click to check for a newer version.") : s.text,
                        juce::dontSendNotification);
         engineLine.setText(engine(), juce::dontSendNotification);
         const bool latChanged = latencyChanged && latencyChanged();
@@ -162,19 +132,13 @@ public:
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
             howLine.setText("Staged on disk. This update changed the host shim, so restart " + host + " to finish.",
                             juce::dontSendNotification);
-        } else if (s.hint.isNotEmpty()) {
-            howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kText));
-            howLine.setText(s.hint, juce::dontSendNotification);
         } else {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kDim));
             howLine.setText("Updates swap the sound engine and UI live without restarting " + host + ". If latency changes, VST3 hosts apply it at next play start.",
                             juce::dontSendNotification);
         }
-        if (s.state == S::available && s.release) {
-            const auto& vt = s.release->version.text;
-            const auto shortVer = vt.containsChar('-') ? vt.fromFirstOccurrenceOf("-", false, false) : vt;
-            update.setButtonText(shortVer + " available - Update");
-        }
+        if (s.state == S::available && s.release)
+            update.setButtonText(s.release->version.text + " available - Update");
         update.setVisible(s.state == S::available);
         page.setVisible(s.state == S::failed || s.state == S::available);
         checkNow.setEnabled(!busy && !(s.state == S::installed && s.restart));
@@ -207,12 +171,7 @@ public:
         row.removeFromLeft(8);
         update.setBounds(row);
         r.removeFromTop(8);
-        row = r.removeFromTop(28);
-        channelLabel.setBounds(row.removeFromLeft(56));
-        row.removeFromLeft(4);
-        channel.setBounds(row.removeFromLeft(186));
-        row.removeFromLeft(10);
-        onOpen.setBounds(row);
+        onOpen.setBounds(r.removeFromTop(28));
         r.removeFromTop(8);
         auto actions = r.removeFromTop(28);
         feedback.setBounds(actions.removeFromLeft(116));

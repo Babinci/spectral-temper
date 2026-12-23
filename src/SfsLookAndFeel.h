@@ -44,11 +44,6 @@ public:
         setColour(juce::ToggleButton::tickColourId, juce::Colour(kGold));
         setColour(juce::ToggleButton::tickDisabledColourId, juce::Colour(kDim));
 
-        setColour(juce::ComboBox::backgroundColourId, juce::Colour(kRaised));
-        setColour(juce::ComboBox::textColourId, juce::Colour(kText));
-        setColour(juce::ComboBox::outlineColourId, juce::Colour(0x00000000));
-        setColour(juce::ComboBox::arrowColourId, juce::Colour(kDim));
-
         setColour(juce::Label::textColourId, juce::Colour(kText));
 
         setColour(juce::TextEditor::backgroundColourId, juce::Colour(kWell));
@@ -75,7 +70,6 @@ public:
 
     juce::Font getPopupMenuFont() override { return font(13.0f, false); }
     juce::Font getTextButtonFont(juce::TextButton&, int) override { return font(13.0f, false); }
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return font(13.0f, false); }
 
     juce::Component* getParentComponentForMenuOptions(const juce::PopupMenu::Options& options) override {
         if (auto* parent = options.getParentComponent()) return parent;
@@ -113,18 +107,6 @@ public:
         if (!b.isEnabled()) c = c.withMultipliedAlpha(0.45f);
         g.setColour(c);
         g.fillRoundedRectangle(b.getLocalBounds().toFloat(), 6.0f);
-    }
-
-    void drawComboBox(juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override {
-        g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
-        g.fillRoundedRectangle(0.0f, 0.0f, (float)w, (float)h, 6.0f);
-        juce::Path p;
-        const float cx = (float)w - 14.0f, cy = (float)h * 0.5f;
-        p.startNewSubPath(cx - 4.0f, cy - 2.0f);
-        p.lineTo(cx, cy + 2.5f);
-        p.lineTo(cx + 4.0f, cy - 2.0f);
-        g.setColour(box.findColour(juce::ComboBox::arrowColourId));
-        g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
     }
 
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool) override {

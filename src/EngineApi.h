@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define SFS_SHIM_ABI 7u
+#define SFS_SHIM_ABI 8u
 #define SFS_PARAM_COUNT 347u
 #define SFS_ENGINE_ENTRY_SYMBOL "sfs_engine_v2_entry"
 

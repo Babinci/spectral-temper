@@ -40,7 +40,7 @@ target_link_libraries(sfs_redraw PRIVATE ysfx::ysfx)
 add_test(NAME redraw COMMAND sfs_redraw)
 
 # Test engine shared libraries for real dlopen/dlclose in-place swap and update tests.
-set(SFS_TEST_NEW_VER "${SFS_VERSION}+main.999")
+set(SFS_TEST_NEW_VER "99.0.0")
 foreach(spec IN ITEMS
     "SfsEngineTestNew;${SFS_TEST_NEW_VER};0;SFS_SHIM_ABI"
     "SfsEngineTestSlow;${SFS_TEST_NEW_VER};64;SFS_SHIM_ABI"

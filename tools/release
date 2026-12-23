@@ -12,7 +12,7 @@
 A test version (1.6.1-beta.1) never touches main, because the download links in README.md and the ReaPack
 list on main must stay on the public version. It goes out as branch test/<version> with tag v<version>.
 The tag starts release.yml, which verifies the attestation, builds and publishes a pre-release.
-Only people who chose "Beta releases" or "Latest" in the Updates window are offered it.
+The Updates window never offers it. Versions up to 1.6.1 do when "Beta releases" or "Latest" was chosen there.
 
 A public version (1.6.1) goes to main:
 

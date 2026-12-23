@@ -36,16 +36,17 @@ ENG_ASSET = "Spectral-Temper-engine-Linux-x86_64.so"
 PKG_ASSET = "Spectral-Temper-Linux-x86_64.tar.gz"
 JSFX_ASSET = "Spectral-Temper.jsfx"
 ASSETS = ("SHA256SUMS", ENG_ASSET, PKG_ASSET, JSFX_ASSET)
-CHIP, CHECK, UPDATE, CHANNEL = (1067, 20), (718, 187), (950, 187), (793, 224)
+CHIP, CHECK, UPDATE = (1067, 20), (718, 187), (950, 187)
 W, H = 1120, 680
 
 START_LIST = Path(__file__).resolve().parents[1] / "update_from.txt"
 FAR = "99.0.0"   # a public version above everything, only listed, never downloaded
-ROWS = {"stable": 253, "beta": 278}   # the lines of the open Channel menu
-CHANNELS = (
-    ("Stable releases", "stable"),
-    ("Beta releases", "beta"),
-)
+TEST = "99.0.0-beta.1"   # a test version above everything: no version may offer it from here on
+# Up to 1.6.1 the window had a Channel list. The places of the list and of its lines when it is open:
+CHANNEL, ROWS = (793, 224), {"stable": 253, "beta": 278}
+CHANNELS = (("Stable releases", "stable"), ("Beta releases", "beta"))
+# What such a version can have left in the settings file, and nothing at all.
+SAVED = ("no settings", None), ("saved Stable", "stable"), ("saved Beta", "beta"), ("saved Latest", "latest")
 
 
 def sha(path):
@@ -92,15 +93,6 @@ def next_package(pkg, dest, to):
     (dest / "SHA256SUMS").write_text("".join(f"{sha(dest / n)}  {n}\n" for n in ASSETS[1:]))
 
 
-def next_public(version):
-    """A public version after a test version, with as many characters and at most five digits a part: 1.6.1-beta.1 gives 1.60000.2000."""
-    major, minor, patch = version.split("-")[0].split(".")
-    patch = str(int(patch) + 1)
-    more = len(version) - len(f"{major}.{minor}.{patch}")
-    first = min(more, 5 - len(minor))
-    return f"{major}.{minor}{'0' * first}.{patch}{'0' * (more - first)}"
-
-
 def read_starts():
     """The starts of tests/e2e/update_from.txt and the versions that are on the release page."""
     rows = [[x.strip() for x in line.split("|")] for line in START_LIST.read_text().splitlines() if line and line[0] != "#"]
@@ -114,10 +106,8 @@ def build_cases(to_version):
     target = parse_version(to_version)
     after = next_version(to_version)
     # The version under test must find the one after it, or its users are stuck.
-    ways = [("the next", after)] + [("the next public one", next_public(to_version))] * ("-" in to_version)
-    cases = [{"label": "this version", "version": to_version, "base": to_version, "click_k": 1, "through": False,
-              "to_version": to, "channel_label": label, "channel": key, "name": f"this version to {way}, {label}",
-              "want_found": "-" not in to or key == "beta"} for way, to in ways for label, key in CHANNELS]
+    cases = [{"label": "this version", "version": to_version, "base": to_version, "click_k": 1 + i % 2, "through": False,
+              "to_version": after, "channel": key, "name": f"this version to the next, {label}"} for i, (label, key) in enumerate(SAVED)]
     for start in read_starts()[0]:
         if parse_version(start["version"]) >= target:
             continue
@@ -128,7 +118,6 @@ def build_cases(to_version):
                 "channel_label": ch_label,
                 "channel": ch_key,
                 "name": f"{start['label']} to {to_version}, {ch_label}",
-                "want_found": ("-" not in to_version) or (ch_key == "beta"),
             })
     return cases
 
@@ -471,7 +460,7 @@ def run_case(args, case):
                 return ok
 
             def select(idx, key, tries=30):
-                """Choose a channel with the mouse. Up to 1.6.0 the window could put the old one back before the choice was stored."""
+                """Choose a channel with the mouse in an older version. Up to 1.6.0 the window could put the old one back before the choice was stored."""
                 for i in range(1, tries + 1):
                     time.sleep(0.007 * (i % 5))
                     click(idx, *CHANNEL, 0.25)
@@ -515,44 +504,32 @@ def run_case(args, case):
                     return
 
             own = case["label"] == "this version"
-            starts_on_beta = "-" in case["version"]   # a test version starts on Beta releases
-            panel_ready = own or starts_on_beta or case["channel"] == "beta"
-            if panel_ready:
+            if own:
+                # The settings file is read at every check, so what an older version left there counts from now on.
+                if case["channel"]:
+                    settings.parent.mkdir(parents=True, exist_ok=True)
+                    settings.write_text(json.dumps({"checkOnOpen": False, "channel": case["channel"], "channelSchema": 3}))
                 reopen_panel(k)
-                if own or starts_on_beta:
-                    select(k, "stable" if case["channel"] == "beta" else "beta")
-                tries = select(k, case["channel"])
+                snap("before-check", (k,))
+                was_files, was_engines, was_settings = plugin_files(vst, clap), tree_hashes(engines), read_settings(settings)
+                quiet, lines, detail = nothing_offered(k, [TEST, *page])
+                dl = [p for p in get_seen() if p.startswith("/dl/")]
+                snap("test-version-not-offered", (k,))
+                same = plugin_files(vst, clap) == was_files and tree_hashes(engines) == was_engines
+                emit("a test version is not offered", quiet and not dl and same, f"{detail} dl={dl} files_same={same}")
+                without = answer(k, page)
+                emit("says the same as without the test version", without[0] and not np.abs(without[2] - lines).max(), "the lines of the answer, pixel by pixel")
+                click(k, *CHANNEL, 0.25)
+                click(k, CHANNEL[0], ROWS["beta"], 0.25)
+                emit("no Channel list where it was", read_settings(settings) == was_settings, f"settings {read_settings(settings)}")
+            elif case["channel"] == "beta":
+                reopen_panel(k)
+                tries = select(k, "beta")
                 if not emit(f"{case['channel_label']} chosen", tries, f"stored after {tries} tries"):
                     return
-                if own or args.count_lost:
-                    both = [key for _, key in CHANNELS]
-                    lost = [select(k, key) - 1 for _ in range(8) for key in (both if case["channel"] == "beta" else both[::-1])]
-                    (emit if own else lambda _, __, d: info(d))("a chosen channel is stored at once", not any(lost), f"{sum(lost)} choices lost, {len(lost)} stored")
 
             state["offer"] = [to_ver, *page]
             state["bad"] = False
-
-            if not case["want_found"]:
-                was_files = plugin_files(vst, clap)
-                was_engines = tree_hashes(engines)
-                if not panel_ready:
-                    reopen_panel(k)
-                quiet, lines, detail = nothing_offered(k, [to_ver, *page])
-                got = get_seen()
-                dl = [p for p in got if p.startswith("/dl/")]
-                snap("not-found", (k,))
-                files_same = plugin_files(vst, clap) == was_files
-                eng_same = tree_hashes(engines) == was_engines
-                no_pending = "pending" not in read_settings(settings)
-                ok = quiet and not dl and files_same and eng_same and no_pending
-                emit("not offered", ok, f"{detail} asked={got} dl={dl} files_same={files_same} eng_same={eng_same} no_pending={no_pending}")
-                without = answer(k, page)
-                emit("says the same as without the test version", without[0] and not np.abs(without[2] - lines).max(), "the lines of the answer, pixel by pixel")
-                if own:
-                    bright = int((lines[46:].min(2) > 170).sum())
-                    emit("says where test versions are", bright > 150, f"{bright} bright pixels in the line under the answer")
-                emit("the same check finds a public version", answer(k, [FAR, to_ver, *page])[1], f"offered {FAR}")
-                return
 
             # Found case step 1: save project and keep baseline values and render.
             g.put(BUSY)
@@ -757,10 +734,11 @@ def run_case(args, case):
             dl = [p for p in got if p.startswith("/dl/")]
             emit("nothing newer offered at end", quiet and not dl, f"{detail} asked={got}")
             snap("final-check", (k,))
-            if not own and "-" not in to_ver:
-                # Whatever the old version had chosen, the new one looks at Stable releases: a test version is not offered.
-                quiet, _, detail = nothing_offered(k, ["99.0.0-beta.1", to_ver, *page])
-                emit("on Stable releases after the update", quiet, detail)
+            # Whatever the old version had chosen, a test version is not offered, and the next public one is.
+            left = read_settings(settings).get("channel")
+            quiet, _, detail = nothing_offered(k, [TEST, to_ver, *page])
+            emit("a test version is not offered after the update", quiet, f"channel left in the settings: {left}, {detail}")
+            emit("the next public version is offered after the update", answer(k, [FAR, TEST, to_ver, *page])[1], f"offered {FAR}")
     finally:
         server.shutdown()
         server.server_close()
@@ -814,7 +792,6 @@ def main():
     p = argparse.ArgumentParser()
     for name in ("work", "reaper", "xvfb", "releases", "to", "to-version", "pictures"):
         p.add_argument("--" + name, required=True)
-    p.add_argument("--count-lost", action="store_true", help="also count lost Channel choices in the old versions")
     p.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--case", action="append", help="a case, * stands for anything")
@@ -844,8 +821,8 @@ def main():
         if c["through"]:
             return 4
         if c["label"] == "this version":
-            return 1 if c["want_found"] else 0
-        return 3 if c["want_found"] else 2
+            return 1
+        return 3
 
     cases = sorted(cases, key=case_weight, reverse=True)
     script = str(Path(__file__).resolve())
@@ -864,7 +841,6 @@ def main():
                 "--to-version", args.to_version,
                 "--pictures", args.pictures,
                 "--case", c["name"], "--child",
-                *(["--count-lost"] if args.count_lost else []),
             ]
             futures.append((c["name"], pool.submit(run_child, cmd, c["name"])))
         for _, fut in futures:

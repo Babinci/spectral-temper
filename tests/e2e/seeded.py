@@ -13,14 +13,10 @@ PLUGINS = ["Shaper_VST3", "Shaper_CLAP"]
 UPDATE = {"stage": "update", "needed": PLUGINS}
 
 BUGS = [
-    {"name": "Beta releases finds no test version", **UPDATE, "parts": ("this version*",), "expect": r"to the next.*: found",
-     "edits": [("src/Updater.h", "if (channel == Channel::stable && isBeta) return std::nullopt;", "if (isBeta) return std::nullopt;")]},
-    {"name": "Stable releases offers a test version", **UPDATE, "parts": ("this version*",), "expect": r"Stable releases: not offered",
-     "edits": [("src/Updater.h", "if (channel == Channel::stable && isBeta) return std::nullopt;", "")]},
-    {"name": "Every check on Stable releases fails", **UPDATE, "parts": ("this version to the next, Stable*",), "expect": r"not offered|finds a public version",
-     "edits": [("src/Updater.h", "if (!list.isArray())", "if (ch == Channel::stable)")]},
-    {"name": "The Channel list jumps back before a choice is saved (1.6.0)", **UPDATE, "parts": ("this version*",), "expect": r"a chosen channel is stored at once",
-     "edits": [("src/UpdatePanel.h", "if (activeCh != shownChannel) {", "if (channel.getSelectedId() != channelToId(activeCh)) {")]},
+    {"name": "A test version is offered", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r": a test version is not offered \|",
+     "edits": [("src/Updater.h", "v->parts[3] != INT_MAX || ", "")]},
+    {"name": "A public version is never offered", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r"to the next.*: found",
+     "edits": [("src/Updater.h", "if (found && *current < found->version) {", "if (false) {")]},
     {"name": "The package leaves out the CLAP", **UPDATE, "parts": ("1.5.0 to *Beta*",), "expect": r"the package holds both plug-ins",
      "edits": [("packaging/stage.py", 'for ext in ("vst3", "clap"):', 'for ext in ("vst3",):')]},
     {"name": "Old frames pile up after play (beta.5)", "stage": "twin", "edits": DRAW, "expect": r"without its font|picture"},

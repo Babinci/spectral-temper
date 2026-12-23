@@ -73,49 +73,16 @@ struct Release {
 };
 
 // The highest non-draft release that carries this system's engine or package and SHA256SUMS.
-// Stable sees stable tags (vX.Y.Z); Beta also sees beta pre-releases (vX.Y.Z-beta.N);
-// Latest also sees rolling builds from main (main-YYYYMMDD-<sha>).
-enum class Channel { stable, beta, latest };
-
-inline Channel defaultChannel(const juce::String& current) {
-    return current.containsIgnoreCase("-beta.") ? Channel::beta : Channel::stable;
-}
-
-inline juce::String channelKey(Channel c) {
-    switch (c) {
-        case Channel::stable: return "stable";
-        case Channel::beta:   return "beta";
-        case Channel::latest: return "latest";
-    }
-    return "stable";
-}
-
-inline juce::String channelLabel(Channel c) {
-    switch (c) {
-        case Channel::stable: return "Stable releases";
-        case Channel::beta:   return "Beta releases";
-        case Channel::latest: return "Latest (builds from main)";
-    }
-    return "Stable releases";
-}
-
-inline std::optional<Version> releaseVersion(const juce::var& r, Channel channel) {
+// Only normal releases (vX.Y.Z) count. Test versions and builds from main are never offered.
+inline std::optional<Version> releaseVersion(const juce::var& r) {
     const auto tag = r["tag_name"].toString();
-    if (tag.startsWith("v")) {
-        auto v = Version::parse(tag);
-        if (!v) return std::nullopt;
-        const bool isBeta = v->parts[3] != INT_MAX;
-        if (channel == Channel::stable && isBeta) return std::nullopt;
-        return v;
-    }
-    if (channel == Channel::latest && tag.startsWith("main-") && (bool)r["prerelease"]) {
-        auto v = Version::parse(r["name"].toString().fromLastOccurrenceOf(" ", false, false));
-        if (v && v->parts[4] > 0) return v;
-    }
-    return std::nullopt;
+    if (!tag.startsWith("v")) return std::nullopt;
+    auto v = Version::parse(tag);
+    if (!v || v->parts[3] != INT_MAX || v->parts[4] != 0) return std::nullopt;
+    return v;
 }
 
-inline std::optional<Release> newestRelease(const juce::var& list, Os os, Channel channel = Channel::beta) {
+inline std::optional<Release> newestRelease(const juce::var& list, Os os) {
     std::optional<Release> best;
     const auto engAsset = engineAssetFor(os);
     const auto wantAsset = assetFor(os);
@@ -123,7 +90,7 @@ inline std::optional<Release> newestRelease(const juce::var& list, Os os, Channe
     if (auto* releases = list.getArray()) {
         for (auto& r : *releases) {
             if ((bool)r["draft"]) continue;
-            auto version = releaseVersion(r, channel);
+            auto version = releaseVersion(r);
             if (!version || (best && !(best->version < *version))) continue;
             Release candidate{*version, r["html_url"].toString(), {}, {}, {}, {}};
             if (auto* assets = r["assets"].getArray())
@@ -374,7 +341,7 @@ public:
         juce::File engines = EngineStore::defaultFolder();
         std::function<void()> engineInstalled;  // called on the worker thread
     };
-    struct Snapshot { State state; juce::String text; std::optional<Release> release; bool restart = false; juce::String hint{}; };
+    struct Snapshot { State state; juce::String text; std::optional<Release> release; bool restart = false; };
 
     explicit Updater(Options o) : Thread("Shaper updates"), opt(std::move(o)) {
         fetch.timeoutMs = opt.timeoutMs;
@@ -395,38 +362,12 @@ public:
 
     bool checkOnOpen() const { return (bool)readSettings()["checkOnOpen"]; }
     void setCheckOnOpen(bool on) { auto s = readSettings(); setProperty(s, "checkOnOpen", on); writeSettings(s); }
-    Channel channel() const {
-        const auto s = readSettings();
-        const auto saved = s["channel"].toString();
-        if (saved == "latest") return Channel::latest;
-        if (saved == "beta") {
-            // There are no public beta versions. A choice stored before 1.6.1 goes back to Stable releases.
-            if ((int)s["channelSchema"] < 3 && defaultChannel(opt.current) == Channel::stable)
-                return Channel::stable;
-            return Channel::beta;
-        }
-        if (saved == "stable") {
-            // Earlier beta builds had no "beta" channel option; migrate their default cleanly.
-            if ((int)s["channelSchema"] < 2 && defaultChannel(opt.current) == Channel::beta)
-                return Channel::beta;
-            return Channel::stable;
-        }
-        return defaultChannel(opt.current);
-    }
-    void setChannel(Channel c) {
-        auto s = readSettings();
-        setProperty(s, "channel", channelKey(c));
-        setProperty(s, "channelSchema", 3);
-        writeSettings(s);
-        if (!isThreadRunning()) set(State::idle, {});
-    }
-
     void check() { start(Job::check); }
     void install() { start(Job::install); }
 
     Snapshot snapshot() const {
         const juce::ScopedLock guard(lock);
-        return {state, text, release, restart, hint};
+        return {state, text, release, restart};
     }
 
     // The newer of this binary and the engine library installed for it.
@@ -444,30 +385,23 @@ public:
         juce::MemoryBlock body;
         if (auto r = fetch.get(juce::URL(opt.api), body, 4 << 20, "application/vnd.github+json"); r.failed())
             return fail("Check failed: " + r.getErrorMessage());
-        const auto ch = channel();
         const auto list = juce::JSON::parse(body.toString());
         if (!list.isArray()) return fail("Check failed: the answer is not a list of releases");
         if (list.size() == 0) return fail("Check failed: the server sent an empty list. Try again later");
-        const auto found = newestRelease(list, opt.os, ch);
-        const auto newestPublic = newestRelease(list, opt.os, Channel::stable);
+        const auto found = newestRelease(list, opt.os);
         const auto current = Version::parse(this->current());
         if (!current) return fail("Check failed: invalid version");
-        if (!found && ch != Channel::stable) return fail("Check failed: no release for this system");
         const juce::ScopedLock guard(lock);
         release = found;
         if (found && *current < found->version) {
             state = State::available;
             text = found->version.text + " available";
-            hint = {};
             return;
         }
         state = State::current;
         text = current->text + " is installed. "
-             + (newestPublic ? "The newest public version is " + newestPublic->version.text + "."
+             + (found ? "The newest public version is " + found->version.text + "."
                              : juce::String("There is no public version yet."));
-        hint = ch == Channel::stable
-            ? "Test versions are under Beta releases. To get one, choose it in the Channel list below and check again."
-            : "Test versions are included in this check. There is none newer than yours.";
     }
 
     void runInstall() {
@@ -595,7 +529,7 @@ private:
     Fetch fetch;
     mutable juce::CriticalSection lock;
     State state = State::idle;
-    juce::String text, hint;
+    juce::String text;
     bool restart = false;
     std::optional<Release> release;
     Job job = Job::check;
@@ -613,7 +547,6 @@ private:
         const juce::ScopedLock guard(lock);
         state = s;
         text = std::move(t);
-        hint = {};
         restart = false;
     }
     void fail(const juce::String& why) { set(State::failed, why); }

@@ -13,6 +13,7 @@ from pathlib import Path
 
 updater, hostexe, built, new_eng_path, bad_abi_path = map(Path, sys.argv[1:6])
 NEW_VER = sys.argv[6]
+OLD = "1.0.0"
 VST3, CLAP = "Spectral Temper.vst3", "Spectral Temper.clap"
 LINUX, WIN = "Spectral-Temper-Linux-x86_64.tar.gz", "Spectral-Temper-Windows-x64.exe"
 ENG_LIN = "Spectral-Temper-engine-Linux-x86_64.so"
@@ -45,7 +46,7 @@ files = {
     "evil": {LINUX: evil, WIN: exe},
     "badsum": {LINUX: good, WIN: exe},
     "stall": {LINUX: good, WIN: exe},
-    # Releases carrying versioned engine shared libraries (beta.13 on).
+    # Releases with a versioned engine library. The matching engine calls itself NEW_VER, so that is their number.
     "engine": {LINUX: good, WIN: exe, ENG_LIN: new_eng, ENG_WIN: win_eng},
     "newabi": {LINUX: good, WIN: exe, ENG_LIN: bad_abi_eng, ENG_WIN: win_eng},
     "badengine": {LINUX: good, WIN: exe, ENG_LIN: new_eng, ENG_WIN: win_eng},
@@ -73,12 +74,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if part[0] == "api":
             kind = part[1]
             dl_prefix = "old-redirect" if kind == "engine" else "redirect"
-            assets = [{"name": n, "browser_download_url": f"{base}/{dl_prefix}/{kind}/{n}"} for n in [*files["good" if kind == "betaonly" else kind], "SHA256SUMS"]]
+            assets = [{"name": n, "browser_download_url": f"{base}/{dl_prefix}/{kind}/{n}"} for n in [*files["good" if kind == "testonly" else kind], "SHA256SUMS"]]
+            public = NEW_VER if kind in ("engine", "badengine") else V
             body = [{"tag_name": "main-20261217-abc1234", "draft": False, "prerelease": True, "html_url": f"{base}/page",
-                     "name": f"Spectral Temper {NEW_VER}", "assets": assets},
-                    {"tag_name": "v1.0.0-beta.99", "draft": True, "html_url": "x", "assets": assets},
-                    *([{"tag_name": f"v{V}", "draft": False, "html_url": f"{base}/page", "assets": assets}] if kind != "betaonly" else []),
-                    {"tag_name": "v1.0.0-beta.4", "draft": False, "html_url": "x", "assets": assets}]
+                     "name": f"Spectral Temper {NEW_VER}+main.999", "assets": assets},
+                    {"tag_name": "v100.0.0", "draft": True, "html_url": "x", "assets": assets},
+                    {"tag_name": "v100.0.0-beta.1", "draft": False, "prerelease": True, "html_url": "x", "assets": assets},
+                    *([{"tag_name": f"v{public}", "draft": False, "html_url": f"{base}/page", "assets": assets}] if kind != "testonly" else [])]
             return self.send(json.dumps(body).encode(), kind="application/json")
         if part[0] == "old-redirect":
             self.send_response(301); self.send_header("location", f"{base}/redirect/{part[1]}/{part[2]}")
@@ -88,7 +90,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0"); self.end_headers(); return
         if part[0] == "dl":
             kind, name = part[1], part[2].replace("%20", " ")
-            body = sums("good" if kind == "betaonly" else kind) if name == "SHA256SUMS" else files["good" if kind == "betaonly" else kind][name]
+            body = sums(kind) if name == "SHA256SUMS" else files[kind][name]
             if kind == "stall" and name != "SHA256SUMS":
                 self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
                 self.wfile.write(body[: len(body) // 2]); self.wfile.flush(); time.sleep(30); return
@@ -120,46 +122,55 @@ def tree(home):
     return sorted((str(p.relative_to(home)), p.is_file() and sha(p.read_bytes())) for p in home.rglob("*")
                   if ".config" not in p.parts)
 
-def run(api, current, home, timeout=4000, os_name="linux", channel="beta"):
+def run(api, current, home, timeout=4000, os_name="linux"):
     env = {**os.environ, "HOME": str(home)}; env.pop("XDG_CONFIG_HOME", None)
     t = time.time()
-    out = subprocess.run([updater, "run", api, current, str(home), str(timeout), os_name, channel],
+    out = subprocess.run([updater, "run", api, current, str(home), str(timeout), os_name],
                          capture_output=True, text=True, env=env, timeout=120)
     return out.stdout + out.stderr, time.time() - t
 
 api = lambda k: f"http://127.0.0.1:{port}/api/{k}"
 
 home = fresh_home("offline")
-out, took = run(f"http://127.0.0.1:{dead}/api", "1.0.0-beta.4", home)
+out, took = run(f"http://127.0.0.1:{dead}/api", OLD, home)
 check("Check failed: No connection" in out and took < 5, f"offline: refused connection reported in {took:.1f} s")
 
-out, took = run(api("hang"), "1.0.0-beta.4", home, 2000)
+out, took = run(api("hang"), OLD, home, 2000)
 check("Check failed" in out and took < 15, f"server that never answers: gave up after {took:.1f} s")
 
-out, _ = run(api("empty"), "1.0.0-beta.4", home)
+out, _ = run(api("empty"), OLD, home)
 check("Check failed: the server sent an empty list" in out, "empty answer: says so, and does not blame the system")
 
-out, _ = run(api("good"), f"{V}", home, 4000, "linux", "beta")
-check(f"{V} is installed. " in out and "Test versions are included" in out, "Beta, same version: nothing newer (draft beta.99 and main build ignored)")
-out, _ = run(api("betaonly"), "1.0.0-beta.21", home, 4000, "linux", "stable")
-check("1.0.0-beta.21 is installed. There is no public version yet." in out and "Test versions are under Beta releases" in out, "Stable ignores beta releases, names the installed version and says where test versions are")
-out, _ = run(api("good"), f"{V}", home, 4000, "linux", "latest")
-check(f"check: {NEW_VER} available" in out and f"install: {NEW_VER} installed" in out,
-      f"Latest, on {V} (no engine asset): offers and stages the main build {NEW_VER}")
-out, _ = run(api("good"), f"{NEW_VER}", fresh_home("latest-current"), 4000, "linux", "latest")
-check(f"{NEW_VER} is installed. " in out, "Latest, on the newest main build: nothing newer")
+# A settings file from a version that still had a Channel list, with each choice it could hold.
+for saved in (None, "stable", "beta", "latest"):
+    home = fresh_home(f"saved-{saved}")
+    settings = home / ".config/Spectral Temper/updates.json"
+    if saved:
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"checkOnOpen": True, "channel": saved, "channelSchema": 3}))
+    before = tree(home)
+    out, _ = run(api("good"), V, home)
+    check(f"{V} is installed. The newest public version is {V}." in out and tree(home) == before,
+          f"saved channel {saved}, same version: nothing newer (draft, test version and main build ignored)")
+    out, _ = run(api("testonly"), V, home)
+    check(f"{V} is installed. There is no public version yet." in out and tree(home) == before,
+          f"saved channel {saved}, only test versions on the page: none offered")
+    out, _ = run(api("good"), OLD, home)
+    kept = json.loads(settings.read_text())
+    check(f"check: {V} available" in out and f"install: {V} installed" in out and (not saved or kept["checkOnOpen"] is True),
+          f"saved channel {saved}, on {OLD}: offers and installs {V}, the other settings stay")
 
 for kind, expect in [("badsum", "Checksum mismatch, nothing was installed"),
                      ("evil", "Install failed: Unsafe archive path"),
                      ("stall", "Download failed")]:
     home = fresh_home(kind)
     before = tree(home)
-    out, took = run(api(kind), "1.0.0-beta.4", home, 2000)
+    out, took = run(api(kind), OLD, home, 2000)
     check(expect in out and tree(home) == before and not (work / "escaped").exists(),
           f"{kind}: '{expect}', installed copies unchanged ({took:.1f} s)")
 
 home = fresh_home("windows")
-out, _ = run(api("good"), "1.0.0-beta.4", home, 4000, "windows")
+out, _ = run(api("good"), OLD, home, 4000, "windows")
 saved = home / f"Spectral-Temper-{V}-setup.exe"
 check("Installer opened" in out and saved.exists() and saved.read_bytes() == exe,
       "Windows fallback without engine asset: installer downloaded, verified and saved")
@@ -167,7 +178,7 @@ check("Installer opened" in out and saved.exists() and saved.read_bytes() == exe
 home = fresh_home("e2e")
 live, prev = home / ".vst3" / VST3, home / ".vst3" / (VST3 + ".previous")
 so = live / "Contents/x86_64-linux/Spectral Temper.so"
-out, _ = run(api("good"), "1.0.0-beta.4", home)
+out, _ = run(api("good"), OLD, home)
 print("     " + out.strip().replace("\n", "\n     "))
 settings = json.loads((home / ".config/Spectral Temper/updates.json").read_text())
 check(f"{V} installed. Restart your DAW to finish" in out, f"update without engine library: staged with restart")
@@ -192,7 +203,7 @@ engines = lambda home: home / ".config/Spectral Temper/engines"
 
 home = fresh_home("engine-live")
 before = tree(home)
-out, _ = run(f"http://127.0.0.1:{port}/old-api/engine", "1.0.0-beta.4", home, 4000, "linux", "latest")
+out, _ = run(f"http://127.0.0.1:{port}/old-api/engine", OLD, home)
 manifest = engines(home) / "current.json"
 m = json.loads(manifest.read_text()) if manifest.exists() else {}
 saved_eng = engines(home) / m.get("file", "") if m else Path()
@@ -202,7 +213,7 @@ check(f"Updated to {NEW_VER} live in every open instance" in out
       and tree(home) == before,
       "engine-live: installed shared library live without touching plug-in binary or asking to restart")
 
-out2, _ = run(api("engine"), "1.0.0-beta.4", home, 4000, "linux", "latest")
+out2, _ = run(api("engine"), OLD, home)
 check(f"{NEW_VER} is installed. " in out2, "after live engine update, check counts the installed engine library")
 
 # Next start loads the installed engine shared library; tampering falls back to bundled.
@@ -217,7 +228,7 @@ check(host.returncode == 0 and "loaded (installed update)" not in host.stderr,
 
 # Shim ABI mismatch falls back cleanly to staging the full plug-in binary + restart.
 home = fresh_home("newabi")
-out, _ = run(api("newabi"), "1.0.0-beta.4", home, 4000, "linux", "beta")
+out, _ = run(api("newabi"), OLD, home)
 check(f"{V} installed. Restart your DAW to finish" in out
       and not (engines(home) / "current.json").exists()
       and not (home / ".vst3" / VST3 / "OLD").exists(),
@@ -226,13 +237,13 @@ check(f"{V} installed. Restart your DAW to finish" in out
 # Bad engine checksum: nothing installed.
 home = fresh_home("badengine")
 before = tree(home)
-out, _ = run(api("badengine"), "1.0.0-beta.4", home, 4000, "linux", "latest")
+out, _ = run(api("badengine"), OLD, home)
 check("Checksum mismatch, nothing was installed" in out and tree(home) == before and not engines(home).exists(),
       "badengine: engine checksum mismatch, nothing installed")
 
 # Windows live engine library update: installs DLL without downloading or opening setup.exe.
 home = fresh_home("engine-windows")
-out, _ = run(api("engine"), "1.0.0-beta.4", home, 4000, "windows", "latest")
+out, _ = run(api("engine"), OLD, home, 4000, "windows")
 check(f"Updated to {NEW_VER} live in every open instance" in out
       and (engines(home) / "current.json").exists()
       and not (home / f"Spectral-Temper-{NEW_VER}-setup.exe").exists(),

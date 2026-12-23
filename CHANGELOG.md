@@ -1,5 +1,13 @@
 # Spectral Temper
 
+## Unreleased
+
+**The Updates window offers normal releases only.** The Channel list is gone. A choice made there in an older version no longer matters.
+
+**The help for Sharpness and Sharp fits the filter you use.** With Heron and Swallow, Q alone sets the width of a bell.
+
+The sound is the same as in 1.6.1.
+
 ## 1.6.1
 
 **Shelves react on their own.** Add a low or high shelf, pull it down and it cuts when the sound on its side gets loud. **Q** sets how far the flat side reaches past the dot, **Steepness** how fast the line comes back. **Sharp** goes from the whole side at 0% to mostly the peaks at 100%. **Edge** adds cut at the very end and stays inside Max cut.

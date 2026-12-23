@@ -44,37 +44,27 @@ static int unit() {
         EXPECT(!Version::parse(bad));
 
     const juce::StringArray all{"SHA256SUMS", assetFor(Os::Linux), assetFor(Os::Mac), assetFor(Os::Windows)};
-    juce::Array<juce::var> list{release("v1.0.0-beta.3", false, all), release("v1.0.0-beta.9", true, all),
-                                release("v1.0.0-beta.6", false, {"SHA256SUMS", assetFor(Os::Windows)}),
-                                release("v1.0.0-beta.5", false, all), release("nightly", false, all)};
-    auto pick = [&](Os os, Channel ch = Channel::beta) { return newestRelease(juce::var(list), os, ch); };
-    EXPECT(pick(Os::Linux) && pick(Os::Linux)->version.text == "1.0.0-beta.5");  // draft beta.9 skipped
-    EXPECT(pick(Os::Windows) && pick(Os::Windows)->version.text == "1.0.0-beta.6");
-    EXPECT(pick(Os::Mac)->asset.endsWith("/v1.0.0-beta.5/Spectral-Temper-macOS-universal.zip"));
-    EXPECT(!pick(Os::Linux, Channel::stable));  // stable ignores betas when no stable release exists
-    EXPECT(!newestRelease(juce::var(juce::Array<juce::var>{release("v1.0.0-beta.7", false, {assetFor(Os::Linux)})}), Os::Linux));
+    juce::Array<juce::var> list{release("v1.0.0", false, all), release("v1.0.9", true, all),
+                                release("v1.0.3", false, {"SHA256SUMS", assetFor(Os::Windows)}),
+                                release("v1.0.2", false, all), release("nightly", false, all)};
+    auto pick = [&](Os os) { return newestRelease(juce::var(list), os); };
+    EXPECT(pick(Os::Linux) && pick(Os::Linux)->version.text == "1.0.2");  // draft 1.0.9 skipped
+    EXPECT(pick(Os::Windows) && pick(Os::Windows)->version.text == "1.0.3");
+    EXPECT(pick(Os::Mac)->asset.endsWith("/v1.0.2/Spectral-Temper-macOS-universal.zip"));
+    EXPECT(!newestRelease(juce::var(juce::Array<juce::var>{release("v1.0.7", false, {assetFor(Os::Linux)})}), Os::Linux));
     EXPECT(!newestRelease(juce::JSON::parse("{\"message\":\"API rate limit exceeded\"}"), Os::Linux));
 
-    // Channels: Stable sees stable tags only, Beta sees beta+stable tags, Latest also sees main pre-releases.
-    auto main = [&](const char* tag, const char* name, bool pre) {
-        auto r = release(tag, false, all);
-        r.getDynamicObject()->setProperty("name", name);
-        r.getDynamicObject()->setProperty("prerelease", pre);
-        return r;
-    };
-    list.add(main("main-20261217-abc1234", "Spectral Temper 1.0.0-beta.5+main.120", true));
-    list.add(main("main-20261216-0001111", "Spectral Temper 1.0.0-beta.5+main.119", true));
-    list.add(main("main-20261215-2223333", "Spectral Temper 1.0.0-beta.4", true));     // no build number: ignored
-    list.add(main("main-20261214-4445555", "Spectral Temper 1.0.0-beta.7+main.9", false)); // not a pre-release: ignored
-    EXPECT(pick(Os::Linux, Channel::beta)->version.text == "1.0.0-beta.5");
-    EXPECT(newestRelease(juce::var(list), Os::Linux, Channel::latest)->version.text == "1.0.0-beta.5+main.120");
-    list.add(release("v1.0.0-beta.6", false, all));
-    EXPECT(newestRelease(juce::var(list), Os::Linux, Channel::latest)->version.text == "1.0.0-beta.6");
-    list.add(release("v1.0.0", false, all));
-    EXPECT(pick(Os::Linux, Channel::stable)->version.text == "1.0.0");
-    EXPECT(pick(Os::Linux, Channel::beta)->version.text == "1.0.0");
-    EXPECT(defaultChannel("1.0.0-beta.13") == Channel::beta);
-    EXPECT(defaultChannel("1.0.0") == Channel::stable);
+    // Test versions and builds from main are never offered, whatever they are called and however they are marked.
+    for (bool pre : {true, false})
+        for (auto [tag, name] : {std::pair{"v2.0.0-beta.1", "Spectral Temper v2.0.0-beta.1"}, {"v2.0.0+main.3", "Spectral Temper 2.0.0+main.3"},
+                                 {"main-20261217-abc1234", "Spectral Temper 2.0.0+main.120"}, {"main-20261218-abc1234", "Spectral Temper 2.0.0"}}) {
+            auto r = release(tag, false, all);
+            r.getDynamicObject()->setProperty("name", name);
+            r.getDynamicObject()->setProperty("prerelease", pre);
+            list.add(r);
+            EXPECT(!newestRelease(juce::var(juce::Array<juce::var>{r}), Os::Linux));
+        }
+    EXPECT(pick(Os::Linux)->version.text == "1.0.2");
     EXPECT(engineAssetFor(Os::Linux) == "Spectral-Temper-engine-Linux-x86_64.so");
     EXPECT(engineAssetFor(Os::Mac) == "Spectral-Temper-engine-macOS-universal.dylib");
     EXPECT(engineAssetFor(Os::Windows) == "Spectral-Temper-engine-Windows-x64.dll");
@@ -101,27 +91,26 @@ static int unit() {
     EXPECT(userFolder(Os::Windows, Format::vst3, win).getFullPathName().endsWith("AppData/Local/Programs/Common/VST3"));
     EXPECT(assetFor(Os::Windows) == "Spectral-Temper-Windows-x64.exe");
     EXPECT(assetFor(Os::Mac) == "Spectral-Temper-macOS-universal.zip");
-    // Pre-rename beta.1..beta.20 assets (Spectral-Flex-Shaper-* and Spectral-Flex-*) are still recognized so checking history reports Up to date cleanly.
+    // Files under the two names before Spectral Temper are still recognized.
     const auto legacyList = juce::JSON::parse(R"([
-        {"tag_name":"v1.0.0-beta.12","draft":false,"prerelease":true,"html_url":"https://example/b12",
+        {"tag_name":"v0.9.1","draft":false,"prerelease":true,"html_url":"https://example/b12",
          "assets":[
            {"name":"Spectral-Flex-Shaper-Linux-x86_64.tar.gz","browser_download_url":"https://example/old12.tgz"},
            {"name":"SHA256SUMS","browser_download_url":"https://example/sums12"}
          ]}
     ])");
-    const auto legacyPick = newestRelease(legacyList, Os::Linux, Channel::beta);
-    EXPECT(legacyPick && legacyPick->version.text == "1.0.0-beta.12"
+    const auto legacyPick = newestRelease(legacyList, Os::Linux);
+    EXPECT(legacyPick && legacyPick->version.text == "0.9.1"
            && legacyPick->assetName == "Spectral-Flex-Shaper-Linux-x86_64.tar.gz");
-    EXPECT(!newestRelease(legacyList, Os::Linux, Channel::stable));
     const auto legacyFlexList = juce::JSON::parse(R"([
-        {"tag_name":"v1.0.0-beta.20","draft":false,"prerelease":true,"html_url":"https://example/b20",
+        {"tag_name":"v0.9.2","draft":false,"prerelease":true,"html_url":"https://example/b20",
          "assets":[
            {"name":"Spectral-Flex-Linux-x86_64.tar.gz","browser_download_url":"https://example/old20.tgz"},
            {"name":"SHA256SUMS","browser_download_url":"https://example/sums20"}
          ]}
     ])");
-    const auto legacyFlexPick = newestRelease(legacyFlexList, Os::Linux, Channel::beta);
-    EXPECT(legacyFlexPick && legacyFlexPick->version.text == "1.0.0-beta.20"
+    const auto legacyFlexPick = newestRelease(legacyFlexList, Os::Linux);
+    EXPECT(legacyFlexPick && legacyFlexPick->version.text == "0.9.2"
            && legacyFlexPick->assetName == "Spectral-Flex-Linux-x86_64.tar.gz");
     auto running = [](const char* p) { return runningBundle(juce::File(p)); };
     EXPECT(running("/home/u/.vst3/Spectral Temper.vst3/Contents/x86_64-linux/Spectral Temper.so")->first == Format::vst3);
@@ -162,33 +151,17 @@ static int unit() {
     EXPECT(binaryIn(Os::Mac, slots[0], slots[0].incoming()).loadFileAsString() == "vst3 binary");
     EXPECT(binaryIn(Os::Mac, slots[1], slots[1].incoming()).loadFileAsString() == "clap binary");
     EXPECT(!tmp.getChildFile("Documentation").exists() && !tmp.getChildFile("__MACOSX").exists());
-    // The opt-in is off by default; beta builds default to Beta releases, stable builds to Stable releases.
+    // The opt-in is off by default. The settings file of a version that still had a Channel list opens and keeps its other values.
     Updater::Options o;
-    o.current = "1.0.0-beta.13";
+    o.current = "1.6.1";
     o.settings = tmp.getChildFile("settings/updates.json");
     EXPECT(!Updater(o).checkOnOpen());
     Updater(o).setCheckOnOpen(true);
     EXPECT(Updater(o).checkOnOpen());
-    EXPECT(Updater(o).channel() == Channel::beta);  // beta default
-    // Legacy beta.12 settings with "channel":"stable" (no channelSchema) migrate to beta on beta builds.
-    o.settings.replaceWithText("{\"channel\":\"stable\"}");
-    EXPECT(Updater(o).channel() == Channel::beta);
-    // Explicit user choice of Stable releases is persisted with channelSchema >= 2.
-    Updater(o).setChannel(Channel::stable);
-    EXPECT(Updater(o).channel() == Channel::stable);
-    Updater(o).setChannel(Channel::latest);
-    EXPECT(Updater(o).channel() == Channel::latest);
     EXPECT(Updater(o).snapshot().state == Updater::State::idle);  // no network on construction
-    // Stable build defaults to Stable releases.
-    Updater::Options oStable;
-    oStable.current = "1.0.0";
-    oStable.settings = tmp.getChildFile("settings/stable-updates.json");
-    EXPECT(Updater(oStable).channel() == Channel::stable);
-    // Beta releases chosen before 1.6.1 (channelSchema 2) goes back to Stable releases. A choice made since then stays.
-    oStable.settings.replaceWithText("{\"channel\":\"beta\",\"channelSchema\":2}");
-    EXPECT(Updater(oStable).channel() == Channel::stable);
-    Updater(oStable).setChannel(Channel::beta);
-    EXPECT(Updater(oStable).channel() == Channel::beta);
+    o.settings.replaceWithText("{\"checkOnOpen\":true,\"channel\":\"beta\",\"channelSchema\":3}");
+    EXPECT(Updater(o).checkOnOpen());
+    EXPECT(Updater(o).snapshot().state == Updater::State::idle && Updater(o).snapshot().text.isEmpty());
     tmp.deleteRecursively();
 
     // Feedback form formatting & prefilled GitHub issue URL (zero secrets, URL-limit safe, no network).
@@ -238,11 +211,11 @@ static int unit() {
         EXPECT(hugeUrl.contains("Copy%20to%20clipboard"));
     }
 
-    std::cout << (failures ? "unit checks FAILED\n" : "unit checks passed: version compare, release pick, channels (stable/beta/latest), SHA256SUMS, URL policy, Windows/macOS paths, archive paths, macOS zip, opt-in and channel migration, main-build ordering, feedback URL builder\n");
+    std::cout << (failures ? "unit checks FAILED\n" : "unit checks passed: version compare, release pick, normal releases only, SHA256SUMS, URL policy, Windows/macOS paths, archive paths, macOS zip, opt-in, settings of older versions, feedback URL builder\n");
     return failures ? 1 : 0;
 }
 
-// sfs_update run <api> <current> <home> [timeout ms] [linux|windows] [stable|beta|latest]: check, then install if newer.
+// sfs_update run <api> <current> <home> [timeout ms] [linux|windows]: check, then install if newer.
 // Prints one line per step so update.py can assert on it.
 static int run(const juce::StringArray& a) {
     Updater::Options o;
@@ -258,13 +231,10 @@ static int run(const juce::StringArray& a) {
     o.engines = o.home.getChildFile(".config/Spectral Temper/engines");
     if (a[6] == "windows") o.os = Os::Windows;  // installer path: saved and verified, not opened
     Updater u(o);
-    if (a[7] == "latest") u.setChannel(Channel::latest);
-    else if (a[7] == "stable") u.setChannel(Channel::stable);
-    else u.setChannel(Channel::beta);
     const auto started = juce::Time::getMillisecondCounter();
     u.runCheck();
     auto s = u.snapshot();
-    std::cout << "check: " << s.text << " (" << juce::Time::getMillisecondCounter() - started << " ms)\n" << s.hint << (s.hint.isEmpty() ? "" : "\n");
+    std::cout << "check: " << s.text << " (" << juce::Time::getMillisecondCounter() - started << " ms)\n";
     if (s.state != Updater::State::available) return 0;
     u.runInstall();
     s = u.snapshot();
@@ -276,6 +246,6 @@ int main(int argc, char** argv) {
     juce::StringArray a(argv, argc);
     if (a[1] == "unit") return unit();
     if (a[1] == "run" && a.size() >= 5) return run(a);
-    std::cerr << "usage: sfs_update unit | run <api> <current> <home> [timeout ms] [linux|windows] [stable|beta|latest]\n";
+    std::cerr << "usage: sfs_update unit | run <api> <current> <home> [timeout ms] [linux|windows]\n";
     return 2;
 }

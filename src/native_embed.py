@@ -52,7 +52,7 @@ def transform(s):
     dsp_samples_seen,long_fft_size,dsp_hop,srate,dsp_power_db,dsp_fast_power,dsp_slow_power,depth_negative,meter_monitor,
     power_init_l,power_init_r,dsp_transient_hold,dsp_cached_r0,dsp_cached_r1,dsp_cached_blend,dsp_last_sharpness,dsp_floor_gate,dsp_cal,meter_ex,
     power_alpha,mirror,harmonic_offsets,dsp_freq_grid,harmonic_width,harmonic_taper,dsp_point_offset,meter_cal_audio,dsp_ear_mult,dsp_limit_grid,
-    depth_count,depth_offsets,depth_amounts,meter_margin,dsp_attack_grid,dsp_release_grid,det_n,det_w,cut_w,sh_cur,sh_on,sharp_curve,dsp_last_sharp_curve,speed_curve,zatt_cur,zbst_cur,zmsk_cur,poff_cur,zcap_cur,depth_curve);
+    depth_count,depth_offsets,depth_amounts,meter_margin,dsp_attack_grid,dsp_release_grid,det_n,det_w,cut_w,sh_cur,sh_on,sharp_curve,dsp_last_sharp_curve,speed_curve,zatt_cur,zbst_cur,zmsk_cur,poff_cur,zcap_cur,depth_curve,sf_own_on,sf_own);
 );
 """)
     s = _replace_function(s, "dsp_spectrum_to_bands", """function dsp_spectrum_to_bands(dsp_input_a,dsp_input_b,dsp_channel,dsp_is_ms,dsp_dst,dsp_low_cache,dsp_refresh_low)

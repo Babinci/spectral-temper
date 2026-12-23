@@ -1232,12 +1232,12 @@ sf_weight=ft_res(32*240); sf_reference=ft_res(240);
 // Two things to try by ear. Both are off and have no control. Edge reach in 1/24 octaves:
 // 48 and 32 start it near 80 Hz and 8 kHz. bells_deepest=1: where bells overlap the deepest counts, not the sum.
 edge_low=24; edge_high=24; bells_deepest=0;
-sf_lift=ft_res(240); sf_up=ft_res(240); sf_bell=ft_res(240); sf_side=ft_res(240);
+sf_own=ft_res(240); sf_lift=ft_res(240); sf_up=ft_res(240); sf_bell=ft_res(240); sf_side=ft_res(240);
 memset(sf_edge,0,32); memset(sf_flag,0,32);
 // Same 320-word section layout as the native sample loop. Only the
 // eight peak sections at +176 are used. Fixed centres keep state across
 // edits and note changes. No tracking, section reassignment or lookahead.
-sp_running=0; sp_clock=0; sp_n=0; sf_chan=0;
+sp_running=0; sp_clock=0; sp_n=0; sf_own_on=0;
 sp_bank=ft_res(16*320); sp_list=ft_res(16); memset(sp_bank,0,16*320);
 sf_claim=ft_res(960); sf_target=ft_res(960); sf_g=ft_res(64); sf_d=ft_res(64);
 sf_shown=ft_res(480); sf_fit=ft_res(64); sf_kernel=ft_res(64*64); sf_sr=0;
@@ -2548,18 +2548,20 @@ function sf_share(i,w,off) local(x) (
   ft_smoothstep(min(x/3,1+(x+off)/6));
 );
 // Where a shelf sets the line, Heron compares each band's own score with it, so
-// a single peak above the shelf stays a single peak. Bells keep the average.
-function sf_scores() local(j,i,k,r) (
-  k=0;loop(BANDS,
+// a single peak above the shelf stays a single peak. Bells keep the average below.
+// sf_own is the shelf's share of each band for the detector that runs next.
+function shelf_owners(chan) local(j,i,k,r) (
+  sf_own_on=sf_count>0 && !ft_target;
+  sf_own_on ? (k=0; loop(BANDS,
     r=j=0;loop(sf_count,
       i=sf_list[j];
-      (!point_channel[i] || point_channel[i]==sf_chan) && dsp_point_gain[i]<-.00001 && depth_current[i]>0 ?
+      (!point_channel[i] || point_channel[i]==chan) && dsp_point_gain[i]<-.00001 && depth_current[i]>0 ?
         r=max(r,sf_share(i,sf_weight[240*i+k],dsp_point_offset[k]));
       j+=1;
     );
-    dsp_point_score_z[k]+=r*(harmonic_scores[k]-dsp_point_score_z[k]);
+    sf_own[k]=r;
     k+=1;
-  );
+  ););
 );
 
 // Three reflected 9-band box averages: a stable local score for the
@@ -2580,7 +2582,7 @@ local(dsp_pass,dsp_i,dsp_j,dsp_sum)
     );
     memcpy(dsp_point_score_z,dsp_point_score_tmp,BANDS);dsp_pass+=1;
   );
-  sf_count && !ft_target ? sf_scores();
+  sf_own_on ? (dsp_i=0;loop(BANDS,dsp_point_score_z[dsp_i]+=sf_own[dsp_i]*(harmonic_scores[dsp_i]-dsp_point_score_z[dsp_i]);dsp_i+=1;););
 );
 
 function dsp_apply_detect()
@@ -3247,7 +3249,8 @@ local(i,hold,init_r,o,c,ofs,am,dn,zn,zw,zc,zs,zo)
   det_w=det_w0+(ch==0 ? 0 : 240*ms_zn_m);cut_w=cut_w0+(ch==0 ? 0 : 240*ms_zn_m);
   zs=sh_cur;zo=sh_on;sh_cur=ch==0 ? sh_fm : sh_fs;sh_on=ch==0 ? sh_onm : sh_ons;
   zatt_cur=ch==0 ? zatt_m : zatt_s;zbst_cur=ch==0 ? zbst_m : zbst_s;zmsk_cur=ch==0 ? zmsk_m : zmsk_s;poff_cur=ch==0 ? poff_m : poff_s;zcap_cur=ch==0 ? zcap_m : zcap_s;
-  sf_chan=ch+1; dsp_detector(energy,ema,prev,smooth,cut,1,1,activity_ok,pstate); sf_chan=0;
+  shelf_owners(ch+1);
+  dsp_detector(energy,ema,prev,smooth,cut,1,1,activity_ok,pstate);
   sp_running ? (
     // The unlinked second stage must not render the shelf a second time.
     i=240*ch+(ms_merge ? 0 : 480);
@@ -3543,6 +3546,7 @@ local(
   det_n=ms_zn_0;det_w=det_w0+240*ms_zn_m;cut_w=cut_w0+240*ms_zn_m;
   sh_cur=sh_f0;sh_on=sh_on0;
   zatt_cur=zatt0;zbst_cur=zbst0;zmsk_cur=zmsk0;poff_cur=poff0;zcap_cur=zcap0;
+  shelf_owners(0);
   dsp_detector(dsp_energy_l,power_ema_l,dsp_prev_db_l,dsp_smooth_l,dsp_cut_l,dsp_weight_l,0,dsp_activity_ok,dsp_point_state_l);
   sp_running ? shelf_link(dsp_cut_l,0,dsp_weight_l,sf_target,power_ema_l);
   dsp_linked_now ? (

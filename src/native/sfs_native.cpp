@@ -367,6 +367,7 @@ struct Det {
   int det_n=0; double det_s[32]; const double *det_w=nullptr,*cut_w=nullptr;
   const double* shf=nullptr; bool sh_on=false;   // point Sharpness field of this detector
   const double *zatt=nullptr,*zbst=nullptr,*zmsk=nullptr,*poff=nullptr,*zcap=nullptr;
+  const double* own=nullptr;   // a shelf's share of each band, see shelf_owners
   double *alpha,*mirror,*hoff,*grid,*hwidth,*htaper,*point_offset,*cal_audio,*ear,*limit,*depth_count,*depth_offsets,*depth_amounts,*margin,*attack,*release;
   // per-thread cached derived sharpness state (recomputed whenever instance slider8/sharp_curve changes)
   double local_s8=-999, local_sc=-1;
@@ -429,6 +430,7 @@ struct Det {
       for(int i=0;i<240;i++){ tmp[i]=sum/9; sum+=z[(int)mirror[i+5]]-z[(int)mirror[i-4]]; }
       std::memcpy(z,tmp,sizeof z);
     }
+    if(own) for(int i=0;i<240;i++) z[i]+=own[i]*(scores[i]-z[i]);
   }
   void compute_sharp_derived(double sv,double sc,bool write_eel){
     if(std::fabs(sc-1.0)<0.00001){
@@ -759,7 +761,7 @@ void destroy_det(Det* p) { delete p; }
 
 EEL_F NSEEL_CGEN_CALL sfs_detector(void* opaque,INT_PTR np,EEL_F** a){
   EEL_F** blocks=(EEL_F**)opaque; auto& st = ns(); if(!st.det) st.det = new Det(); Det& d=*st.det; int k=0;
-  if(np!=66) return 0;
+  if(np!=68) return 0;
   auto arr=[&](int n,bool load=true){ return View(blocks,*a[k++],n,load); };
   View input=arr(240),ema=arr(240),previous=arr(240),smooth=arr(240),dst=arr(240,false),pstate=arr(240);
   d.input=input.p;d.ema=ema.p;d.previous=previous.p;d.smooth=smooth.p;d.dst=dst.p;d.point_state=pstate.p;
@@ -779,6 +781,7 @@ EEL_F NSEEL_CGEN_CALL sfs_detector(void* opaque,INT_PTR np,EEL_F** a){
   View zatt=arr(240),zbst=arr(240),zmsk=arr(240),poff=arr(240),zcap=arr(240);
   d.zatt=zatt.p; d.zbst=zbst.p; d.zmsk=zmsk.p; d.poff=poff.p; d.zcap=zcap.p;
   d.depth_curve=*a[k++];
+  const bool own_on=*a[k++]>.5; View own=arr(240); d.own=own_on ? own.p : nullptr;
   d.run();
   ema.store();previous.store();smooth.store();dst.store();pstate.store();margin.store();
   return 0;

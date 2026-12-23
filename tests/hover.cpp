@@ -1313,13 +1313,13 @@ int main() {
 
     // v1 checks: 3-type menu (Heron/Canopy/Swallow) and Knee range 0..24 dB
     {
-        if (int(var("ft_cur_ui"))!=6) { std::cerr<<"Failure line "<<__LINE__<<" default ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        if (int(var("ft_cur_ui"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" default ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
         ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,1); ysfx_gfx_run(p);
         if (int(var("ft_cur_ui"))!=4) { std::cerr<<"Failure line "<<__LINE__<<" Canopy ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
         ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,2); ysfx_gfx_run(p);
         if (int(var("ft_cur_ui"))!=7) { std::cerr<<"Failure line "<<__LINE__<<" Swallow ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
         ysfx_slider_set_value(p,ysfx_slider_exists(p,282)?282:250,0); ysfx_gfx_run(p);
-        if (int(var("ft_cur_ui"))!=6) { std::cerr<<"Failure line "<<__LINE__<<" Heron restore ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
+        if (int(var("ft_cur_ui"))!=0) { std::cerr<<"Failure line "<<__LINE__<<" Heron restore ft_cur_ui="<<var("ft_cur_ui")<<"\n"; return 1; }
         ysfx_slider_range_t kr{}; ysfx_slider_get_range(p,12,&kr);
         if (kr.min!=0 || kr.max!=24 || std::abs(kr.def-6.0)>1e-6) {
             std::cerr<<"Failure line "<<__LINE__<<" Knee range "<<kr.min<<".."<<kr.max<<" def="<<kr.def<<"\n"; return 1;

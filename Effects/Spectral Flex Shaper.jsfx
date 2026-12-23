@@ -1765,6 +1765,7 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
   pad_n=ft_cur_p==0 ? res_total-dsp_delay-look_n : 0;
   rel_run=ft_active==0 || ft_target==0;
   live ? (
+    live_fresh=1;
     flat_bank(dsp_h_prev_l);flat_bank(dsp_h_cur_l);
     flat_bank(dsp_h_prev_r);flat_bank(dsp_h_cur_r);
     !res_keep ? memset(stream_mid,0,32768);
@@ -3077,6 +3078,8 @@ function publish_spectrum(capture_gr) local(i,level,g,m,s,d,cl,cr) (
  cl=ft_target==7 ? sw_cut[i] : dsp_cut_l[i]; cr=ft_target==7 ? sw_cut[240+i] : dsp_cut_r[i];
  g=capture_gr ? min(0,min(cl,cr)) : 0;
  capture_gr && sp_running ? g=min(cl-sf_shown[i],cr-sf_shown[240+i]);
+ // Heron's second Mid/Side stage cuts on top of the first one.
+ capture_gr && ms_run && !ft_target ? g+=min(0,min(ms_cut_m[i],ms_cut_s[i]));
  capture_gr && ds_running ? (
    m=s=0;
    d=ds_cut(ds_low,ds_grid[i]); m+=d*ds_low[31]; s+=d*ds_low[32];
@@ -3118,8 +3121,9 @@ function shelf_link(dst,chan,weight,out,power) local(j,i,w,k,peak,s,g,x,cap,a,e,
       // Mean power left after each requested cut. It can never
       // exceed the strongest bell request, however wide the shelf.
       total>0 ? peak=min(peak,-10/log(10)*log(max(.000000001,sum/total)));
-      // Heron: 50% follows the main Sharpness, like a bell. Below it the side moves together.
-      ft_target ? (s=1-sf_sharp[i]; s*=1-1.6*s*sqr(1-s);) : s=max(0,1-2*sf_sharp[i]);
+      s=1-sf_sharp[i]; s*=1-1.6*s*sqr(1-s);
+      // With Heron the main Sharpness, on its way from 33% to 100%, brings the narrow end of Sharp down to 50%.
+      !ft_target ? s+=(max(0,1-2*sf_sharp[i])-s)*max(0,min(1,(slider8-50)/100));
       peak>0 ? (
         k=0; loop(BANDS,
           x=w[k];
@@ -4210,6 +4214,7 @@ function sync_timing() local(ft_req,old_pos) (
       dsp_position=old_pos;
       dsp_out_position=dsp_position&(dsp_hop-1);
       dsp_rebuild_tick=floor(dsp_position/dsp_hop)&1;
+      dsp_low_tick=dsp_rebuild_tick;
     );
   );
   ft_req!=ft_target ? (
@@ -4405,7 +4410,8 @@ rel_run && (live || ms_merge) ? (
   stream_side[dsp_position]=.5*(dsp_in_l-dsp_in_r);
 );
 !rel_run ? (dsp_wet_l=dsp_in_l;dsp_wet_r=dsp_in_r;) : live ? (
-  dsp_out_position==0 ? (
+  // A change of Efficient to Live may start inside a hop.
+  dsp_out_position==0 || live_fresh ? (
     live_ms=abs(slider16)>.001 || ms_merge;
     lp=streaming_bank(dsp_h_prev_l);lc=streaming_bank(dsp_h_cur_l);
     live_share=(dsp_linked_share || (slider15>=99.9 && !live_ms)) && !ms_merge;
@@ -4439,7 +4445,8 @@ rel_run && (live || ms_merge) ? (
     ms_ring_a[dsp_position]=.5*(dsp_wet_l+dsp_wet_r);
     ms_ring_b[dsp_position]=.5*(dsp_wet_l-dsp_wet_r);
   );
-  dsp_out_position==0 ? (
+  dsp_out_position==0 || live_fresh ? (
+    live_fresh=0;
     ms_live=ms_run;ms_live_m=ms_run_m;ms_live_s=ms_run_s;
     ms_mp=streaming_bank(ms_h_prev_m);ms_mc=streaming_bank(ms_h_cur_m);
     ms_sp=streaming_bank(ms_h_prev_s);ms_sc=streaming_bank(ms_h_cur_s);
@@ -5214,7 +5221,7 @@ function describe(n) local(kind) (
   n==11 ? (#title="Lows slower"; reset=60;) :
   n==12 ? (#title="Protect attacks"; reset=60;) :
   n==13 || n==14 ? (
-    #title=n==13 ? "Knee" : "Max cut"; high=24; reset=n==13 && ft_val()==6 ? 6 : 3; step=.5; #unit=" dB";
+    #title=n==13 ? "Knee" : "Max cut"; high=24; reset=n==13 && ft_val()==0 ? 6 : 3; step=.5; #unit=" dB";
   ) :
   n==15 ? (#title="Link left/right"; reset=100;) :
   n==16 ? (#title="Mid or side"; low=-100; reset=0;) :
@@ -5325,7 +5332,7 @@ function check_preset_idx() local(i) (
   abs(slider1-50)<.05 && ((abs(slider2-20)<.05 && abs(slider14-3)<.05) || (abs(slider2-22)<.05 && abs(slider14-18)<.05)) && abs(slider3-50)<.05 && abs(slider4-50)<.05 &&
   abs(slider5-100)<.05 && abs(slider6)<.05 && abs(slider7-85)<.05 && abs(slider8-50)<.05 &&
   abs(slider9-(speed_curve==1?15:12))<.05 && abs(slider10-70)<.05 && abs(slider11-60)<.05 && abs(slider12-60)<.05 &&
-  abs(slider13-(ft_val()==6?6:3))<.05 && abs(slider15-100)<.05 && abs(slider16)<.05 &&
+  abs(slider13-(ft_val()==0?6:3))<.05 && abs(slider15-100)<.05 && abs(slider16)<.05 &&
   slider17==0 && abs(slider19-800)<.5 && abs(slider20-250)<.5 && abs(slider21-20)<.5 && abs(slider22-20000)<.5 &&
   preset_pt_is(0,200,slider2<21?-4:-8,.8) && preset_pt_is(1,3000,slider2<21?-5:-10,1) && preset_pt_is(2,5000,slider2<21?-5:-10,1.2) && preset_pts_empty_from(3) ? 0 :
   abs(slider1-35)<.05 && abs(slider2-16)<.05 && abs(slider3-45)<.05 && abs(slider4)<.05 &&
@@ -5348,10 +5355,10 @@ function check_preset_idx() local(i) (
   abs(slider5-100)<.05 && abs(slider6)<.05 && abs(slider7-85)<.05 && abs(slider8)<.05 &&
   abs(slider14-6)<.05 && abs(slider21-30)<.5 && abs(slider22-20000)<.5 &&
   preset_pt_is(0,160,-8,.7) && preset_pt_is(1,1200,-7,.7) && preset_pt_is(2,6000,-8,.8) && preset_pts_empty_from(3) ? 5 :
-  ft_val()==6 && abs(slider1-40)<.05 && abs(slider2-4)<.05 && abs(slider3-55)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-35)<.05 && abs(slider8-25)<.05 && abs(slider9-12)<.05 && abs(slider10-110)<.05 && abs(slider11-60)<.05 && abs(slider12-70)<.05 && abs(slider13-6)<.05 && abs(slider14-4.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-90)<.5 && abs(slider22-18000)<.5 && preset_pt_is(0,250,-3,0.8) && preset_pt_is(1,2800,-4,0.75) && preset_pt_is(2,6500,-3.5,0.8) && preset_pts_empty_from(3) ? 6 :
-  ft_val()==6 && abs(slider1-80)<.05 && abs(slider2-1)<.05 && abs(slider3-35)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-85)<.05 && abs(slider8-75)<.05 && abs(slider9-6)<.05 && abs(slider10-75)<.05 && abs(slider11-50)<.05 && abs(slider12-50)<.05 && abs(slider13-6)<.05 && abs(slider14-12)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-100)<.5 && abs(slider22-16000)<.5 && preset_pt_is(0,320,-4,3.5) && preset_pt_is(1,1800,-5,4.5) && preset_pt_is(2,3400,-6,5) && preset_pt_is(3,6200,-5,4) && preset_pts_empty_from(4) ? 7 :
-  ft_val()==6 && abs(slider1-75)<.05 && abs(slider2-1)<.05 && abs(slider3-28)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-85)<.05 && abs(slider8-65)<.05 && abs(slider9-3.5)<.05 && abs(slider10-55)<.05 && abs(slider11-40)<.05 && abs(slider12-45)<.05 && abs(slider13-6)<.05 && abs(slider14-10)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-110)<.5 && abs(slider22-14000)<.5 && preset_pt_is(0,2800,-5,2.2) && preset_pt_is(1,4800,-6,3) && preset_pt_is(2,7500,-5.5,2.5) && preset_pts_empty_from(3) ? 8 :
-  ft_val()==6 && abs(slider1-65)<.05 && abs(slider2-0)<.05 && abs(slider3-35)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-70)<.05 && abs(slider8-35)<.05 && abs(slider9-8)<.05 && abs(slider10-65)<.05 && abs(slider11-70)<.05 && abs(slider12-85)<.05 && abs(slider13-6)<.05 && abs(slider14-6.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-40)<.5 && abs(slider22-19000)<.5 && preset_pt_is(0,220,-4,1.2) && preset_pt_is(1,3500,-5,1.4) && preset_pt_is(2,8500,-4.5,1) && preset_pts_empty_from(3) ? 9 :
+  ft_val()==0 && abs(slider1-40)<.05 && abs(slider2-4)<.05 && abs(slider3-55)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-35)<.05 && abs(slider8-25)<.05 && abs(slider9-12)<.05 && abs(slider10-110)<.05 && abs(slider11-60)<.05 && abs(slider12-70)<.05 && abs(slider13-6)<.05 && abs(slider14-4.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-90)<.5 && abs(slider22-18000)<.5 && preset_pt_is(0,250,-3,0.8) && preset_pt_is(1,2800,-4,0.75) && preset_pt_is(2,6500,-3.5,0.8) && preset_pts_empty_from(3) ? 6 :
+  ft_val()==0 && abs(slider1-80)<.05 && abs(slider2-1)<.05 && abs(slider3-35)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-85)<.05 && abs(slider8-75)<.05 && abs(slider9-6)<.05 && abs(slider10-75)<.05 && abs(slider11-50)<.05 && abs(slider12-50)<.05 && abs(slider13-6)<.05 && abs(slider14-12)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-100)<.5 && abs(slider22-16000)<.5 && preset_pt_is(0,320,-4,3.5) && preset_pt_is(1,1800,-5,4.5) && preset_pt_is(2,3400,-6,5) && preset_pt_is(3,6200,-5,4) && preset_pts_empty_from(4) ? 7 :
+  ft_val()==0 && abs(slider1-75)<.05 && abs(slider2-1)<.05 && abs(slider3-28)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-85)<.05 && abs(slider8-65)<.05 && abs(slider9-3.5)<.05 && abs(slider10-55)<.05 && abs(slider11-40)<.05 && abs(slider12-45)<.05 && abs(slider13-6)<.05 && abs(slider14-10)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-110)<.5 && abs(slider22-14000)<.5 && preset_pt_is(0,2800,-5,2.2) && preset_pt_is(1,4800,-6,3) && preset_pt_is(2,7500,-5.5,2.5) && preset_pts_empty_from(3) ? 8 :
+  ft_val()==0 && abs(slider1-65)<.05 && abs(slider2-0)<.05 && abs(slider3-35)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-70)<.05 && abs(slider8-35)<.05 && abs(slider9-8)<.05 && abs(slider10-65)<.05 && abs(slider11-70)<.05 && abs(slider12-85)<.05 && abs(slider13-6)<.05 && abs(slider14-6.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-40)<.5 && abs(slider22-19000)<.5 && preset_pt_is(0,220,-4,1.2) && preset_pt_is(1,3500,-5,1.4) && preset_pt_is(2,8500,-4.5,1) && preset_pts_empty_from(3) ? 9 :
   ft_val()==4 && abs(slider1-65)<.05 && abs(slider2-2)<.05 && abs(slider3-45)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-50)<.05 && abs(slider8-25)<.05 && abs(slider9-10)<.05 && abs(slider10-80)<.05 && abs(slider11-70)<.05 && abs(slider12-80)<.05 && abs(slider13-3)<.05 && abs(slider14-6.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-40)<.5 && abs(slider22-19000)<.5 && preset_pt_is(0,220,-4,1) && preset_pt_is(1,3500,-5,1.1) && preset_pt_is(2,8500,-4.5,0.9) && preset_pts_empty_from(3) ? 10 :
   ft_val()==4 && abs(slider1-35)<.05 && abs(slider2-10)<.05 && abs(slider3-70)<.05 && abs(slider4-50)<.05 && abs(slider5-100)<.05 && abs(slider6-0)<.05 && abs(slider7-30)<.05 && abs(slider8-20)<.05 && abs(slider9-20)<.05 && abs(slider10-180)<.05 && abs(slider11-70)<.05 && abs(slider12-75)<.05 && abs(slider13-3)<.05 && abs(slider14-2.5)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-30)<.5 && abs(slider22-20000)<.5 && preset_pt_is(0,180,-3,0.7) && preset_pt_is(1,1200,-3,0.7) && preset_pt_is(2,3800,-3.5,0.8) && preset_pt_is(3,9000,-3,0.75) && preset_pts_empty_from(4) ? 11 :
   ft_val()==4 && abs(slider1-100)<.05 && abs(slider2--8)<.05 && abs(slider3-30)<.05 && abs(slider4-50)<.05 && abs(slider5-40)<.05 && abs(slider6-0)<.05 && abs(slider7-15)<.05 && abs(slider8-10)<.05 && abs(slider9-5)<.05 && abs(slider10-95)<.05 && abs(slider11-50)<.05 && abs(slider12-40)<.05 && abs(slider13-3)<.05 && abs(slider14-20)<.05 && abs(slider15-100)<.05 && abs(slider16-0)<.05 && abs(slider21-25)<.5 && abs(slider22-20000)<.5 && preset_pt_is(0,140,-10,0.55) && preset_pt_is(1,800,-10,0.55) && preset_pt_is(2,3200,-10,0.55) && preset_pt_is(3,10000,-10,0.55) && preset_pts_empty_from(4) ? 12 :
@@ -5725,6 +5732,7 @@ function guide_text(n) (
   n==5 ? guide_lines("Mix","Hear","Blends the untouched sound back in.","Down","Keeps the taming but returns some air and texture.","Up","100% is only the shaped sound.","Start","100%. Pushed Depth hard? Try 50-80%.");
   n==6 ? guide_lines("Output","Hear","Plain volume after everything else.","Use","Match loudness with Bypass so you judge tone, not level.","Note","Delta ignores Output.","Start","0.0 dB.");
   n==7 ? guide_lines("Peaks vs broad","Hear","What triggers a cut: narrow spikes, or broad tonal energy.","Up","Focuses on narrow peaks: resonances, whistles, harsh cymbals.","Down","Reacts to wide regions: mix balance, boomy lows, broad smoothing.","Start","85% on one track, 20-55% on a bus or full mix.");
+  n==8 && ft_val()==7 ? guide_lines("Sharpness","Swallow","Q alone sets the width. Sharpness decides which sounds make it cut.","Up","Cuts when one peak stands out right at the point.","Down","Also reacts to a broad buildup around the point.","Start","33% default.") :
   n==8 ? guide_lines("Sharpness","Hear","How wide or surgical each cut shapes the sound around a spot.","Up","50-100% surgical grip on sharp peaks. Use Balanced/High for tight lows.","Down","0-20% ultra-wide tilt for full-mix rebalance; 20-50% general control.","Start","33% default, 0-15% on a full mix or bus, 60-100% on sharp peaks.");
   n==9 ? guide_lines("Attack","Hear","How soon a cut starts after energy crosses the gold line (at 1 kHz).","Up","Lets the front of the note through, keeps punch.","Down","Grabs esses, pick noise and harsh hits at once.","Start","12 ms default (5-30 ms typical). Sets Attack directly and moves Speed.");
   n==10 ? guide_lines("Release","Hear","How long a cut holds on after the sound drops back down (at 1 kHz).","Up","Steadier, no flutter. Too long and the next phrase sounds dull.","Down","Recovers at once. Too short can sound grainy.","Start","50-150 ms (up to 5 s). Sets Release directly and moves Speed.");
@@ -5773,15 +5781,16 @@ function guide_text(n) (
   n==51 ? guide_lines("Shape","Bell","Around one spot: a resonance, nasal note, or harsh cymbal.","Low shelf","Everything below the point: rumble, boom, mic bumps.","High shelf","Everything above the point: hiss, sibilance, sharp hats.","Shelves","They cut only while that side is too loud. Drag the point to set where and when.");
   n==52 ? guide_lines("Listens to","Hear","How wide an area decides when this point cuts (always in octaves).","Up","Listens wide, still cuts only at Q.","Set","Right-click the point, or Alt+wheel on it. Own width: listens only where it cuts.","Try","2.0 oct: catch broad harshness, dip one narrow spot.");
   n==53 ? guide_lines("Channel (St / M / S)","Stereo","St: left and right together (full stereo image).","Mid","M: only the centre (lead vocal, snare, kick, bass).","Side","S: only the stereo edges (wide hats, reverb, doubles).","Note","The untouched part passes straight through. Sets all selected points.");
+  n==54 && selected>=0 && pshape(selected) && !ft_val() ? guide_lines("Sharp on a shelf","Hear","0%: everything past the point goes down and up together.","Up","Goes from the whole side to its single peaks.","100%","Only the peaks come down. The sound between them stays.","Start","50% follows main Sharpness.") :
   n==54 && selected>=0 && pshape(selected) ? guide_lines("Sharp on a shelf","Hear","0%: everything past the point goes down and up together.","Up","The peaks go down further. The sound between them usually comes back.","100%","The peaks come down most.","Start","50%. With a very low Threshold, more Sharp can also darken the sound between the peaks.") :
-  n==54 && ft_val()!=4 ? guide_lines("Point sharpness","Hear","How picky this point is. With Heron and Swallow, Q alone sets the width.","Up","Above 50%: cuts only a peak that sits on the point. Noise and peaks beside it stay.","Down","Below 50%: no change, unless main Sharpness is above 50%. Then it undoes that here.","Start","50% follows main Sharpness.") :
+  n==54 && ft_val()==7 ? guide_lines("Point sharpness","Hear","How picky this point is. With Swallow, Q alone sets the width.","Up","Above 50%: cuts only a peak that sits on the point. Noise and peaks beside it stay.","Down","Below 50%: no change, unless main Sharpness is above 50%. Then it undoes that here.","Start","50% follows main Sharpness.") :
   n==54 ? guide_lines("Point sharpness","Hear","How narrowly or widely this point shapes inside its band (0-100%).","Up","50-100%: tighter and more surgical on narrow resonances and whistles.","Down","0-50%: wider, softer contour for cymbals, hiss and broad balance.","Start","50% follows main Sharpness. 65-85% tightens narrow vocal peaks.");
   n==55 ? guide_lines("Updates","Open","Click the download icon beside ? to view version and check.","Privacy","No network request runs until you click Check or turn on auto-check.","Live","Updates swap the sound engine and UI live with no DAW restart.","JSFX","ReaPack: Synchronize, then Recompile/Reset (no restart). Copied by hand: replace the file.");
   n==56 ? guide_lines("Point max cut","Hear","This point never cuts more than this, whatever comes in.","Right","Slide right from Off (0.5 to 24 dB) to set how much cut is allowed.","Left","Far left is Off: the main Max cut is the limit.","Note","Click to type (e.g. 3.5 dB, 0, off). Multi-select edits all selected points.");
   n==59 && selected>=0 && pshape(selected) ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. Right-click for a list.","Hear","Q sets how far the flat side reaches past the dot. Steepness sets how fast it turns back.","Up","Leaves more of the sound on the other side untouched.","Reset","Double-click for 12 dB/oct.") :
   n==59 ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. Right-click for a list.","Q","Sets the width. Steepness sets how fast the point fades at that width.","Sound","Affects threshold and cut. Listens to keeps its own width.","Reset","Double-click for 12 dB/oct. With Q is the curve of older points: it follows Q.");
   n==58 ? guide_lines("Edge","Hear","Extra cut at the very end of a shelf: the lowest rumble or the top air.","Up","More at that end, up to 12 dB extra at 100%.","Limit","Max cut stays the limit for everything the shelf does.","Reset","Double-click for 50%. Type 0 or off to switch it off.");
-  n==57 ? guide_lines("Filter type","Heron","Steady harsh tone or peak. Live instant, Efficient most precise.","Canopy","Broad shaping from lows to highs. More nearby sound comes down.","Swallow","Moving or sliding whistle. Set Q above 5 to let the cut move.","Compare","Use Delta to check what leaves the track.");
+  n==57 ? guide_lines("Filter type","Heron","Steady harsh tone or peak. Sharpness takes it from wide to narrow, with or without points.","Canopy","Broad shaping from lows to highs. More nearby sound comes down.","Swallow","Moving whistle. Cuts only at a point. Set Q above 5 to let the cut move.","Compare","Use Delta to check what leaves the track.");
 );
 
 // Draw a single help body line, cleanly wrapping at a word boundary if narrower than window
@@ -5937,8 +5946,7 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
     strcpy(#tip_str,"Edge: extra cut at the very end, toward 20 Hz or 20 kHz. It stays inside Max cut. Double-click for 50%.");
   ) : n==57 ? (
     ft_cur_t=timing_filter();
-    #ft_desc=ft_cur_t==6?"Heron: steady tone or peak. Live instant, Efficient most precise.":ft_cur_t==4?"Canopy: broad shaping from lows to highs.":"Swallow: tracks a moving whistle (Q above 5).";
-    strcpy(#tip_str,#ft_desc);
+    strcpy(#tip_str,ft_cur_t==0?"Heron":ft_cur_t==4?"Canopy":"Swallow");
   ) : (
     sprintf(#tip_str,"%s: %s",#guide_title,#gt1);
   );
@@ -6038,7 +6046,7 @@ function apply_preset_idx(pidx) local(i) (
   pidx==0 ? (
     slider1=50;slider2=20;slider3=50;slider4=50;slider5=100;slider6=0;
     slider7=85;slider8=50;slider9=speed_curve==1?15:12;slider10=70;slider11=60;slider12=60;
-    slider13=ft_val()==6 ? 6 : 3;slider14=3;slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
+    slider13=ft_val()==0 ? 6 : 3;slider14=3;slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
     slider21=20;slider22=20000;slider186=0;
     preset_set_pt(0,200,-4,.8); preset_set_pt(1,3000,-5,1); preset_set_pt(2,5000,-5,1.2);
     #status="Init";
@@ -6145,7 +6153,7 @@ function apply_preset_idx(pidx) local(i) (
     ) : (
       slider9=speed_curve==1?15:12;slider10=70;
     );
-    slider11=60;slider12=60;slider13=ft_val()==6 ? 6 : 3;
+    slider11=60;slider12=60;slider13=ft_val()==0 ? 6 : 3;
     slider14=pidx==1?9:pidx==2?6:pidx==3?3:pidx==4?1.5:6;
     slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
     slider21=pidx==2?3500:pidx==1?110:pidx==5?30:40;slider22=pidx==2?11000:20000;
@@ -6949,7 +6957,7 @@ just_down ? (
   // Filter type, joined to Efficient | Live
   hit(ft_x,ty,ft_w,thh) ? (
     sprintf(#ft_menu,"%sHeron|%sCanopy|%sSwallow",
-      ft_cur_ui==6?"!":"",ft_cur_ui==4?"!":"",ft_cur_ui==7?"!":"");
+      ft_cur_ui==0?"!":"",ft_cur_ui==4?"!":"",ft_cur_ui==7?"!":"");
     ft_pick=popup_at(#ft_menu,6,ft_id(),ft_x,ty+thh+2);
     ft_pick>=1 && ft_pick<=3 ? option_pick(ft_pick,ft_id());
   ) :
@@ -7700,7 +7708,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     center(engine_x+seg_in,ty,eng_split,thh,narrow?4:(slider152>=.5?6:1),slider152>=.5?c_text:c_dim,"Efficient");
     center(engine_x+seg_in+eng_split,ty,eng_split,thh,narrow?4:(slider152<.5?6:1),slider152<.5?c_text:c_dim,"Live");
     ft_cur_ui=ft_val();
-    #ft_lbl=ft_cur_ui==4?"Canopy":ft_cur_ui==6?"Heron":"Swallow";
+    #ft_lbl=ft_cur_ui==4?"Canopy":ft_cur_ui==0?"Heron":"Swallow";
     ft_fnt=narrow?7:6; gfx_setfont(ft_fnt); gfx_measurestr(#ft_lbl,tw,th);
     lx=ft_x+floor((ft_w-ft_lbl_w-tw-chv_w)*.5+.5);
     ft_lbl_w ? label(lx,ty+floor((thh-h_small)*.5+.5),4,c_dim,"FILTER");

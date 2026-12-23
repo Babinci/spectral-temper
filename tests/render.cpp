@@ -151,7 +151,7 @@ Audio render(Audio x,int mode,bool efficient,int rate,int scenario=0) {
 #ifdef BASELINE
     int expected=efficient ? (mode==1?1024:256)*(rate>=88200?2:1) : 0;
 #else
-    int expected=efficient ? int(std::floor(0.003*rate+0.5)) : 0;
+    int expected=efficient ? (rate>=88200 ? 2048 : 1024) : 0;
 #endif
     require(e.delay()==expected,"reported latency");
     return x;
@@ -192,7 +192,7 @@ void preview() {
         }
     }
     for (bool efficient:{false,true}) for(int ms:{0,5,10,20,30,40}) {
-        int delay=efficient?(144+48*ms):0;
+        int delay=efficient?(1024+48*ms):0;
         auto process=[&](bool delta,bool off) {
             Engine e;
             e.set(152,efficient); e.set(186,ms); e.set(153,delta);
@@ -1113,13 +1113,13 @@ int main(int argc,char**) try {
             double z[256]{}; double* z2[2]={z,z};
             const int fti=ysfx_slider_exists(fp,282)?282:250;
             auto step=[&](int ft,int eng){ ysfx_slider_set_value(fp,fti,ft); ysfx_slider_set_value(fp,151,eng); ysfx_process_double(fp,z2,z2,2,2,256); return ysfx_get_pdc_delay(fp); };
-            require(step(0,1)==144,"Eff Heron PDC 144 at 48k");
+            require(step(0,1)==1024,"Eff Heron PDC 1024 at 48k");
             require(step(0,0)==0,"Live Heron PDC 0");
             require(step(1,0)==0,"Live Canopy PDC 0");
             require(step(2,0)==0,"Live Swallow PDC 0");
             require(step(1,1)==0,"Eff Canopy PDC 0");
             require(step(2,1)==0,"Eff Swallow PDC 0");
-            require(step(0,1)==144,"Eff Heron PDC returns to 144");
+            require(step(0,1)==1024,"Eff Heron PDC returns to 1024");
         }
 #endif
 #ifndef NATIVE
@@ -1148,7 +1148,7 @@ int main(int argc,char**) try {
 #else
             require(y.size()==size_t(2*frames),"render size");
             if(!variant) {
-                int d=efficient ? int(std::floor(0.003*rate+0.5)) : 0;
+                int d=efficient ? (rate>=88200 ? 2048 : 1024) : 0;
                 require(y[d]==1 && y[frames+d]==-1,"impulse latency");
                 auto delta=render(x,mode,efficient,rate,2);
                 auto automated=render(x,mode,efficient,rate,3);

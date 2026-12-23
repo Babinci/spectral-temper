@@ -937,7 +937,7 @@ struct Engine {
   X(audio_ran) X(srate) X(ft_active) X(ft_target) X(ft_xf_pos) X(ft_native_mode) \
   X(dsp_cut_l) X(dsp_cut_r) X(dsp_point_filter) X(dsp_point_log_freq) X(dsp_point_q) X(point_channel) \
   X(ft_is_ms_hop) X(ds_running) X(ft_bins) X(ft_peaks) X(ft_room_l) X(ft_room_r) X(ds_low) X(ds_high) X(ds_clock) X(ds_shift) X(ds_key) X(sp_running) X(sp_n) X(sp_list) X(sp_bank) X(sp_clock) X(ms_merge) X(ms_cut0) \
-  X(stream_mid) X(stream_side) X(stream_fade) X(live_ms) X(live_share) X(live_mono) X(live_zs) X(slider15) X(slider16) \
+  X(stream_mid) X(stream_side) X(stream_fade) X(live_ms) X(live_share) X(live_mono) X(live_zs) X(live_fresh) X(slider15) X(slider16) \
   X(lp) X(lc) X(rp) X(rc) X(dsp_linked_share) X(dsp_h_prev_l) X(dsp_h_cur_l) X(dsp_h_prev_r) X(dsp_h_cur_r) \
   X(filter_fft_size) X(dsp_response_changed_l) X(dsp_response_changed_r) X(dsp_out_l) X(dsp_out_r) X(rel_run) \
   X(ms_ring_a) X(ms_ring_b) X(ms_rings) X(ms_run) X(ms_run_m) X(ms_run_s) X(ms_live) X(ms_live_m) X(ms_live_s) \
@@ -1128,7 +1128,8 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
     double wet_l,wet_r;
     if(!rel){ wet_l=in_l; wet_r=in_r; }
     else if(live){
-      if(eq_(*e.dsp_out_position,0)){
+      const bool start=eq_(*e.dsp_out_position,0) || t_(*e.live_fresh);
+      if(start){
         *e.live_ms=std::fabs(*e.slider16)>.001 || t_(*e.ms_merge);
         *e.lp=bank_(*e.dsp_h_prev_l); *e.lc=bank_(*e.dsp_h_cur_l);
         *e.live_share=(t_(*e.dsp_linked_share) || (*e.slider15>=99.9 && !t_(*e.live_ms))) && !t_(*e.ms_merge);
@@ -1178,7 +1179,8 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
           wet_l=ms?a+b:a; wet_r=ms?a-b:b;
         }
       if(t_(*e.ms_rings)){ ms_a[pos]=.5*(wet_l+wet_r); ms_b[pos]=.5*(wet_l-wet_r); }
-      if(eq_(*e.dsp_out_position,0)){
+      if(start){
+        *e.live_fresh=0;
         *e.ms_live=*e.ms_run; *e.ms_live_m=*e.ms_run_m; *e.ms_live_s=*e.ms_run_s;
         *e.ms_mp=bank_(*e.ms_h_prev_m); *e.ms_mc=bank_(*e.ms_h_cur_m); *e.ms_sp=bank_(*e.ms_h_prev_s); *e.ms_sc=bank_(*e.ms_h_cur_s);
         ms_banks();

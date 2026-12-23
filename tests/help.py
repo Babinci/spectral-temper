@@ -17,7 +17,7 @@ cards = re.findall(
 )
 # 39 was the old delay readout. The engine switch, Lookahead, and Point max cut have distinct help.
 assert {int(n) for n, *_ in cards} == set(range(1, 60)) - {39}, f"Got {len(cards)} cards"
-assert len(cards) == 61   # Sharp and Steepness have a second card for a shelf, Sharp a third for Heron and Swallow
+assert len(cards) == 63   # Sharp has cards for a shelf, a shelf with Heron and a bell with Swallow. Steepness has two, Sharpness one more for Swallow
 assert any(c[:2] == ("58", "Edge") and "12 dB" in " ".join(c) and "Max cut stays the limit" in " ".join(c) for c in cards)
 assert not re.search(r'"[^"\n]*\b(Dyn|Dynamic shelf)\b[^"\n]*"', src, re.I), "Every shelf is dynamic: no switch and no second name for it"
 for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
@@ -42,9 +42,12 @@ ft_slider = re.search(r"^slider251:.*$", src, re.M).group(0)
 assert "adds 3 ms" not in src.lower() and "release" not in ft_slider.lower() and "legacy" not in ft_slider.lower(), f"Stale Release/Legacy or latency text: {ft_slider}"
 ft_card = [c for c in cards if c[0] == "57" or "Filter type" in c[1]]
 assert ft_card, "Missing Filter type help card"
+# The FILTER button's tooltip is the name alone.
+tip = re.search(r'n==57 \? \(\s*ft_cur_t=timing_filter\(\);\s*strcpy\(#tip_str,([^\n]*)\);', src)
+assert tip and re.findall(r'"([^"]*)"', tip.group(1)) == ["Heron", "Canopy", "Swallow"], "Filter tooltip must be the names only"
 ft_text = " ".join(ft_card[0])
 for name in ("Heron", "Canopy", "Swallow"):
     assert name in ft_text, f"Filter type help missing {name}: {ft_text!r}"
 knee_card = [c for c in cards if "Knee" in c[1]]
 assert knee_card and "6 dB for Heron, 3 dB for Canopy and Swallow" in " ".join(knee_card[0]), f"Knee help mismatch: {knee_card}"
-print("60 complete help cards, 251 JSFX sliders (+32 Max cut, 32 Edge and 32 Threshold below -36 dB in the plug-ins = 347), v1 Heron/Canopy/Swallow/Knee copy verified")
+print("63 complete help cards, 251 JSFX sliders (+32 Max cut, 32 Edge and 32 Threshold below -36 dB in the plug-ins = 347), v1 Heron/Canopy/Swallow/Knee copy verified")

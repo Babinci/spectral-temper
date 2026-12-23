@@ -27,6 +27,19 @@ def transform(s):
         s, count = re.subn(r"(?<![\w.])" + name + r"\(", "sfs_" + name + "(", s)
         if not count:
             raise ValueError("expected " + name)
+    s = _replace_function(s, "dsp_build_response", """function dsp_build_response(dsp_dst,dsp_gains)
+(
+  sfs_build(dsp_dst,dsp_gains,filter_fft_size,dsp_filter_len,cep_base_raw,cep_frac_raw,cep_valid_raw,cepstrum_taper,dsp_log_gain,dsp_inv_fft,live,shelf_lo,shelf_hi);
+  live ? partition(streaming_bank(dsp_dst),dsp_dst,dsp_hop,filter_fft_size);
+);
+""")
+    s = _replace_function(s, "dsp_filter_channel", """function dsp_filter_channel(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache)
+(
+  sfs_filter(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache,
+    dsp_ring_l,dsp_ring_r,dsp_position,filter_fft_size,dsp_hop,dsp_inv_fft,dsp_xfade_prev,dsp_xfade_cur,live,
+    dsp_hann_lo,dsp_freq_grid,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights);
+);
+""")
     s = _replace_function(s, "stream_sample", """function stream_sample(ring,idx,pos,h,n,prev,cur,morph,dst)
 (
   sfs_stream(ring,idx,pos,h,n,prev,cur,morph,dst,stream_fade);
@@ -50,6 +63,11 @@ def transform(s):
 );
 """)
     # Mid/Side glue loops.
+    s = _replace_function(s, "ms_to_lr", """function ms_to_lr(a,b,n)
+(
+  sfs_ms_to_lr(a,b,n);
+);
+""")
     s = _replace_function(s, "ms_sum_bands", """function ms_sum_bands()
 (
   sfs_ms_sum(dsp_main_l,dsp_main_r,ms_main_m,ms_main_s,BANDS);

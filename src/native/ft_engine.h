@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Filter stages share a detector and the same 32 threshold points.
 // Internal DSP IDs are independent of menu positions.
+//   0 = Heron (minimum-phase convolution, in the JSFX hop code and sfs_native.cpp. Its wet sound comes in as rel_wet)
 //   4 = Canopy (fixed-pole parallel bank, 72 fixed poles, min-phase LS weights, 0 ms)
-//   6 = Heron (dual-window harmonic-free residual canceller, Live 0 ms / Efficient 3 ms)
 //   7 = Swallow (adaptive tracking observer, 0 ms)
 #pragma once
 
@@ -639,14 +639,6 @@ struct BankState {
 
 
 // =========================================================================
-// Type 6: Heron (dual-window canceller, Live 0 ms / Efficient 3 ms latency)
-// Dual-window harmonic-free residual canceller (Heron)
-// Keeps exact per-sample work; stable slot indexing; no whole-arena reset on retune.
-// =========================================================================
-// Lanes are carrier, lower side, upper side and window. Keep reduction order fixed.
-#include "focus_v2.h"
-
-// =========================================================================
 // Type 7: Swallow (adaptive tracking observer, 0 ms latency)
 // Adaptive tracking observer (Swallow)
 // =========================================================================
@@ -1018,33 +1010,30 @@ struct FollowState {
 
 struct FilterEngine {
     double sr = 48000.0;
-    int active_ft = 6;
-    int target_ft = 6;
+    int active_ft = 0;
+    int target_ft = 0;
     int xfade_pos = 0;
     int xfade_len = 480;  // 10 ms
-    int xfade_from = 6;
+    int xfade_from = 0;
     BankState bank;
-    FocusState focus;
     FollowState follow;
 
     void prepare(double sample_rate) {
         sr = std::max(8000.0, sample_rate);
         xfade_len = std::max(32, (int)(0.010 * sr + 0.5));
         bank.prepare(sr);
-        focus.prepare(sr);
         follow.prepare(sr);
         xfade_pos = 0;
     }
 
     void reset_all() {
         bank.reset();
-        focus.reset();
         follow.reset();
         xfade_pos = 0;
     }
 
     void set_mode(int new_ft, bool immediate) {
-        if (new_ft != 4 && new_ft != 6 && new_ft != 7) return;
+        if (new_ft != 0 && new_ft != 4 && new_ft != 7) return;
         if (immediate) {
             if (new_ft != active_ft || xfade_pos != 0) {
                 reset_all();
@@ -1059,21 +1048,17 @@ struct FilterEngine {
             target_ft = new_ft;
             xfade_pos = 1;
             if (new_ft == 4) bank.reset();
-            if (new_ft == 6) focus.reset();
             if (new_ft == 7) follow.reset();
         }
     }
 
     void on_hop(const double* cut_l, const double* cut_r, bool is_ms,
                 const double* pt_on, const double* pt_freq, const double* pt_q,
-                const double* pt_chan, int hop_len, const double* linked_cut = nullptr, bool shelves = false,
-                const double* weights = nullptr) {
+                const double* pt_chan, int hop_len, const double* linked_cut = nullptr, bool shelves = false) {
         int ft = (xfade_pos > 0) ? target_ft : active_ft;
         if (ft == 4) {
             bank.use_ms = is_ms;
             bank.solve_pair(cut_l,cut_r,hop_len);
-        } else if (ft == 6) {
-            focus.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, linked_cut, weights);
         } else if (ft == 7) {
             follow.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, shelves ? linked_cut : nullptr);
         }
@@ -1085,8 +1070,6 @@ struct FilterEngine {
         dry_r = in_r;
         if (ft == 4) {
             bank.step(in_l, in_r, wet_l, wet_r);
-        } else if (ft == 6) {
-            focus.step(in_l, in_r, dry_l, dry_r, wet_l, wet_r);
         } else if (ft == 7) {
             follow.step(in_l, in_r, wet_l, wet_r);
         } else {
@@ -1096,15 +1079,15 @@ struct FilterEngine {
     }
 
     // Always returns wet aligned to dry so Delta = dry - wet is exact.
-    inline void process_sample(double in_l, double in_r,
+    inline void process_sample(double in_l, double in_r, double rel_wet_l, double rel_wet_r,
                                double& dry_l, double& dry_r, double& wet_l, double& wet_r) {
         if (xfade_pos > 0) {
             double t = (double)xfade_pos / (double)std::max(1, xfade_len);
             double w = 0.5 - 0.5 * std::cos(kPi * t);
-            double dl_a = in_l, dr_a = in_r, wl_a = in_l, wr_a = in_r;
-            double dl_b = in_l, dr_b = in_r, wl_b = in_l, wr_b = in_r;
-            step_ft(xfade_from, in_l, in_r, dl_a, dr_a, wl_a, wr_a);
-            step_ft(target_ft, in_l, in_r, dl_b, dr_b, wl_b, wr_b);
+            double dl_a = in_l, dr_a = in_r, wl_a = rel_wet_l, wr_a = rel_wet_r;
+            double dl_b = in_l, dr_b = in_r, wl_b = rel_wet_l, wr_b = rel_wet_r;
+            if (xfade_from) step_ft(xfade_from, in_l, in_r, dl_a, dr_a, wl_a, wr_a);
+            if (target_ft) step_ft(target_ft, in_l, in_r, dl_b, dr_b, wl_b, wr_b);
             dry_l = dl_a * (1.0 - w) + dl_b * w;
             dry_r = dr_a * (1.0 - w) + dr_b * w;
             wet_l = wl_a * (1.0 - w) + wl_b * w;

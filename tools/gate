@@ -195,6 +195,19 @@ class Gate:
         jobs += [(14, "lives", cmd, senv) for cmd in self.life_jobs(tool, count, size, "lives")]
         return jobs
 
+    def contract_jobs(self):
+        """What every filter must do in the sound, measured. Both engines, in the script and in the plug-ins."""
+        tool, lines = self.tool("contract"), self.source / "tests/e2e/contract.txt"
+        fxs = {"js": self.lab / "working.jsfx", "native": self.lab / "working.native.jsfx"}
+        if self.tier in ("quick", "prove"):   # the sweep "null" ties the native engine to the script
+            del fxs["native"]
+        n = max(16, WORKERS)
+        jobs = [(6, (kind, i), (tool, "run", lines, fx, f"{i}/{n}"), self.env) for kind, fx in fxs.items() for i in range(n)]
+        jobs += [(1, (kind, "lists"), (tool, "lists", lines, fx), self.env) for kind, fx in fxs.items()]
+        if self.source == ROOT:   # a copy has no history to compare with
+            jobs.append((1, "rules", (sys.executable, E2E / "contract_rules.py", ROOT), self.env))
+        return jobs
+
     def sound_setup(self):
         tool, js, native = self.tool("sweep"), self.lab / "working.jsfx", self.lab / "working.native.jsfx"
         rules = [tuple(x.strip() for x in line.split("|")) for line in (E2E / "baseline.txt").read_text().splitlines() if line and line[0] != "#"]
@@ -233,6 +246,7 @@ class Gate:
             "other": ([(30, ("other", "js"), (tool, "other", js, s), self.env) for s in other_js] if self.tier != "quick" else [])
                      + [(18, ("other", "native"), (tool, "other", native, s), self.env) for s in other_nat],
             "identity": [(30, ("identity", s), (tool, "identity", self.lab / f"{reference}.jsfx", js, s), self.env) for s in heavy],
+            "fresh": [(4, ("fresh", s), (tool, "fresh", self.lab / f"{reference}.jsfx", js, s), self.env) for s in shard],
             "shelf": [(25, ("shelf", s), (tool, "shelf", js, native, s), self.env) for s in heavy],
             "null": [(22, ("null", s), (tool, "null", js, native, s), self.env) for s in heavy],
             "switch": [(45 if s in ("g4/6", "g5/6") else 35 if s in ("g2/6", "g3/6") else 30, ("switch", s), (tool, "switch", js, native, s), self.env) for s in switch_sh],
@@ -243,6 +257,7 @@ class Gate:
             "edge": [(4, ("edge", s), (tool, "edge", js, native, s), self.env) for s in shard],
             "clicks": [(3, ("clicks", s), (tool, "clicks", native, s), self.env) for s in wide],
             "steepness": [(2, ("steepness", s), (tool, "steepness", js, native, s), self.env) for s in shard],
+            "hand": [(6, ("hand", s), (tool, "hand", js, native, s), self.env) for s in shard],
             "bells": [(2, ("bells", s), (tool, "bells", js, native, s), self.env) for s in wide],
         }
         jobs = []
@@ -346,7 +361,7 @@ class Gate:
 
     # ---------------------------------------------------------------- the verdict
     STAGES = {"build": "It compiles", "release": "Versions and public text", "portability": "Windows and macOS compile", "ctest": "Unit tests and the updater",
-              "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP", "update": "Update button, from older versions"}
+              "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "contract": "Every filter keeps its promises", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP", "update": "Update button, from older versions"}
 
     def record_stage(self, stage, elapsed):
         checks = [(k, d) for k, d in self.stage_lines if k in ("PASS", "FAIL")]
@@ -369,7 +384,7 @@ class Gate:
     def go(self, stages, source=ROOT, needed=None, sweeps=(), parts=()):
         self.source, self.sweeps, self.parts = Path(source), sweeps, parts
         self.started = time.monotonic()
-        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
+        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_contract"] * ("contract" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
         self.env["SFS_KNOWN"] = str(E2E / "known.txt")
         # Phase 1: build alone; abort immediately if it fails.
         self.run_stage("build", self.do_build)
@@ -401,7 +416,7 @@ class Gate:
                     stage_spans[s] = dt
 
         # Phase 2: one shared worker pool (longest first, nice 10) for twin, shell, sound, and non-timing CTests.
-        cpu_stages = [s for s in ("twin", "shell", "sound") if s in stages]
+        cpu_stages = [s for s in ("twin", "shell", "contract", "sound") if s in stages]
         ctest_on = "ctest" in stages
         pool_jobs = []
         sound_rules, sound_early = [], ""
@@ -413,6 +428,9 @@ class Gate:
                         pool_jobs.append((w, s, tag, cmd, env))
                 elif s == "shell":
                     for w, tag, cmd, env in self.shell_jobs():
+                        pool_jobs.append((w, s, tag, cmd, env))
+                elif s == "contract":
+                    for w, tag, cmd, env in self.contract_jobs():
                         pool_jobs.append((w, s, tag, cmd, env))
                 elif s == "sound":
                     sound_rules, sound_early, sjobs = self.sound_setup()
@@ -480,6 +498,16 @@ class Gate:
                     self.take(text)
             self.record_stage("shell", t_last["shell"] - t_first["shell"] if "shell" in t_first else 0.0)
 
+        if "contract" in stages:
+            self.stage_lines = []
+            if "contract" in stage_errors:
+                self.take(stage_errors["contract"])
+            else:
+                for tag, text in sorted(results["contract"], key=lambda r: str(r[0])):
+                    kind = tag[0] if isinstance(tag, tuple) else ""
+                    self.take(re.sub(r"^(PASS|FAIL|KNOWN) (.*?) \| ", rf"\1 \2 ({kind}) | ", text, flags=re.M) if kind else text)
+            self.record_stage("contract", t_last["contract"] - t_first["contract"] if "contract" in t_first else 0.0)
+
         if "sound" in stages:
             self.stage_lines = []
             if "sound" in stage_errors:
@@ -490,7 +518,7 @@ class Gate:
                 by_sweep = {}
                 for (name, tag), text in results["sound"]:
                     by_sweep.setdefault(name, []).append((tag, text))
-                for name in ("identity", "null", "steepness", "edge", "shelf", "several", "bells", "isolation", "other", "clicks", "switch", "upgrade"):
+                for name in ("identity", "fresh", "null", "steepness", "edge", "shelf", "several", "bells", "isolation", "other", "clicks", "switch", "upgrade"):
                     if name not in by_sweep:
                         continue
                     before = len(self.stage_lines)
@@ -501,7 +529,7 @@ class Gate:
                             if projects != ["1", "2", "3", "4", "5", "6"]:
                                 self.take(f"FAIL upgrade {source.name} to {dest.name} | expected six project results, got {projects}\n")
                     text = "".join(t for _, t in items)
-                    if name == "identity":
+                    if name in ("identity", "fresh"):
                         text = self.allow(text, sound_rules)
                     self.take(text)
                     new = self.stage_lines[before:]

@@ -2,6 +2,7 @@
 // Audio sweeps on synthetic signals. Every command prints one line per case, "PASS name | numbers" or
 // "FAIL name | numbers", and takes a shard so tools/gate can spread the work over the processor cores.
 //   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   audio and cut bit-identical to the baseline
+//   sfs_sweep fresh     <baseline.jsfx> <candidate.jsfx> <shard/shards>   the same for a new copy with its own start values
 //   sfs_sweep steepness <script.jsfx> <native.jsfx> <shard/shards>      point falloff and channel encoding
 //   sfs_sweep edge      <script.jsfx> <native.jsfx> <shard/shards>        shelf movement and channel encoding
 //   sfs_sweep shelf     <script.jsfx> <native.jsfx> <shard/shards>        a shelf point: level, Max cut, Sharp, Edge, drawn = heard
@@ -47,6 +48,13 @@ void identity(const std::string& a,const std::string& b,Shard s){
     const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t k=0;k<x.gr.size();k++) gr=std::max(gr,std::abs(x.gr[k]-y.gr[k]));
     const bool ok=finite(y.out) && x.out==y.out && same && x.gr==y.gr;
     report(ok,c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:-1.,x.pdc,y.pdc); } }
+// What a new copy sounds like, against a new copy of the reference. "identity" gives the new build the old project's
+// behaviour and start values, so it cannot see a change that only new copies get.
+void fresh(const std::string& a,const std::string& b,Shard s){
+  long k=0; for(const auto& c:all_cases()) if(k++%9==0 && s.mine()){
+    const auto x=render(a,c),y=render(b,c); double gr=0; const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t i=0;i<x.gr.size();i++) gr=std::max(gr,std::abs(x.gr[i]-y.gr[i]));
+    const double peak=peakdiff(x.out,y.out,c.sig->n,0);
+    report(finite(y.out) && peak==0 && same && gr==0,"new copy, "+c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:999.,x.pdc,y.pdc); } }
 void null(const std::string& a,const std::string& b,Shard s){
   for(auto& c:all_cases()) if(s.mine()){
     const auto x=render(a,c),y=render(b,c); double gr=0; const bool timing=x.gr.size()==y.gr.size() && x.pdc==y.pdc;
@@ -817,7 +825,7 @@ void glides(const std::string& before,const std::string& now){
 
 int main(int argc,char** argv) try {
   const std::string cmd=argc>2 ? argv[1] : "";
-  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
+  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="fresh" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
   require(argc>(two?3:2),"usage: see the top of sweep.cpp");
   const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1";
   const bool grouped=!last.empty() && last[0]=='g';
@@ -825,6 +833,7 @@ int main(int argc,char** argv) try {
   const auto slash=frac.find('/');
   const Shard s{std::stoi(frac),std::stoi(frac.substr(slash+1))};
   if(cmd=="identity") identity(argv[2],argv[3],s);
+  else if(cmd=="fresh") fresh(argv[2],argv[3],s);
   else if(cmd=="steepness") steepness(argv[2],argv[3],s);
   else if(cmd=="edge"){ edge(argv[2],argv[3],s); lower(argv[2],argv[3],s); }
   else if(cmd=="hand") hand(argv[2],argv[3],s);

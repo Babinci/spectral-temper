@@ -12,6 +12,9 @@ PLUGINS = ["Shaper_VST3", "Shaper_CLAP"]
 # What the gate builds must be found and installed by the versions people have, and must find the next one itself.
 UPDATE = {"stage": "update", "needed": PLUGINS}
 
+# What a filter owes the ear, whatever the last release did. See docs/FILTER-CONTRACT.md.
+CONTRACT = {"stage": "contract"}
+
 BUGS = [
     {"name": "A test version is offered", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r": a test version is not offered \|",
      "edits": [("src/Updater.h", "v->parts[3] != INT_MAX || ", "")]},
@@ -62,7 +65,7 @@ BUGS = [
      "edits": [("src/Plugin.cpp", "                        if (!t.containsAnyOf(\"0123456789\")) return params[(size_t)i]->get();  // not a number: no change\n                        return juce::jlimit(0.0f, 100.0f,", "                        return juce::jlimit(0.0f, 100.0f,")]},
     {"name": "A copy added after Update and before the restart crashes the host (1.5.0)", "stage": "ctest", "expect": r"CTest engine_swap_host",
      "edits": [("src/Plugin.cpp", "        o.bundledLib = sfs::loadEngineLib(o.bundledFile, \"bundled\", o.shimAbi, &why);\n", "")]},
-    {"name": "A Stereo bell repeats the cut of a shelf beside a Mid point (1.6.0 test)", "stage": "sound", "sweeps": ("several",), "expect": r"^a far (Mid|Side) point .*Heron",
+    {"name": "A Stereo bell repeats the cut of a shelf beside a Mid point (1.6.0 test)", "stage": "sound", "sweeps": ("several",), "expect": r"^a far (Mid|Side) point .*Canopy",
      "edits": [(JSFX, "      ms_merge ? ms_cut0[i]=min(0,ms_cut0[i]+sf_claim[480+i]);\n", "")]},
     {"name": "A Mid shelf pulls on a Stereo bell", "stage": "sound", "sweeps": ("other",), "expect": r"shelf (Mid|Side) filter2 .*with a bell",
      "edits": [(JSFX, "      chi==0 && ms_merge && sp_running ? dbl=dbr=ft_interp_cut(ms_cut0,fci);\n", ""), ("src/native/ft_engine.h", "hop_len, shelves ? linked_cut : nullptr", "hop_len, nullptr")]},
@@ -73,11 +76,13 @@ BUGS = [
     {"name": "A group loses its proportions at a limit (1.6.0 test)", "stage": "ctest", "expect": r"CTest hover",
      "edits": [(JSFX, "  max(a,min(b,d));\n);\n// Freq", "  d;\n);\n// Freq")]},
     {"name": "Two close bells cut far more than Max cut (1.6.0 test)", "stage": "sound", "sweeps": ("bells",), "expect": r"^bells place .*deepest",
-     "edits": [(JSFX, "  heron_new ? hr_update();\n", "  heron_new ? (hr_update(); dsp_i=0; loop(32, hr_d[dsp_i]=1; dsp_i+=1;););\n")]},
+     "edits": [(JSFX, "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n", "      band_s14=1.4*(zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14);\n")]},
     {"name": "The curve adds overlapping bells up on paper only (1.6.0 test)", "stage": "sound", "sweeps": ("bells",), "expect": r"^bells place .*the curve is off",
-     "edits": [(JSFX, "heron_new ? (cl=hr_g[i]; cr=hr_g[240+i];) : (", "0 ? 0 : (")]},
+     "edits": [(JSFX, " g=capture_gr ? min(0,min(cl,cr)) : 0;\n", " g=capture_gr ? min(0,min(cl,cr))*(ft_target ? 1 : 1.3) : 0;\n")]},
     {"name": "A dragged bell clicks (1.6.0 test)", "stage": "sound", "sweeps": ("bells",), "expect": r"^moving bell .*high burst",
-     "edits": [(JSFX, "memcpy(x,u,96); fx_on[pi]=1;", "memcpy(x,u,96); fx_on[pi]=0;"), (JSFX, "memcpy(x,lv,26); x[26]=u[102]; fx_on[pi]=1;", "memcpy(x,lv,26); x[26]=u[102]; fx_on[pi]=0;")]},
+     "edits": [(JSFX, "    new=old+stream_fade[(n==16384?2048:0)+pos]*(new-old);\n", "    0;\n")]},
+    {"name": "A change of Efficient to Live clicks inside a hop", "stage": "sound", "sweeps": ("switch",), "expect": r"^tone Efficient->Live",
+     "edits": [(JSFX, "  dsp_out_position==0 || live_fresh ? (\n    live_ms", "  dsp_out_position==0 ? (\n    live_ms")]},
     {"name": "A drag with a rest in it makes several undo steps (1.6.0 test)", "stage": "reaper", "needed": PLUGINS, "parts": ("one_undo",), "expect": r"^JS undo drag with rests playing",
      "edits": [(JSFX, "slider_automate(slider(m),-1); m+=1;););\n  ) : memset(held", "0; m+=1;););\n  ) : memset(held")]},
     {"name": "A shape lane of 1.5.0 turns into new shelves while it glides (a build before 1.6.1)", "stage": "sound", "sweeps": ("upgrade",), "expect": r"^(drawn|clicked) shape lanes",
@@ -88,4 +93,19 @@ BUGS = [
      "edits": [(JSFX, "drag_tw = strip_cell>=3 && ", "drag_tw = strip_cell>=4 && ")]},
     {"name": "A value in Advanced jumps when the drag passes the next slider (a build before 1.6.1)", "stage": "ctest", "expect": r"CTest hover",
      "edits": [(JSFX, "!drag ? (drag_tw=more_w[j];);", "drag_tw=more_w[j];")]},
+    {"name": "Heron reads one value per point and Sharpness does not narrow it (1.0 to 1.6.1)", **CONTRACT, "expect": r"^narrows Heron .*octaves wide",
+     "edits": [(JSFX, "      dsp_build_response(dsp_h_cur_l,dsp_cut_l);",
+                "      seed_i=0;loop(BANDS,dsp_last_cut_l[seed_i]=0;seed_j=0;loop(32,floor(slider(24+4*seed_j)+.5)==1 ? (seed_c=max(0,min(239,floor(24*log(slider(25+4*seed_j)/20)/log(2)+.5)));"
+                "dsp_last_cut_l[seed_i]=min(dsp_last_cut_l[seed_i],dsp_cut_l[seed_c]*exp(-sqr((seed_i-seed_c)*slider(27+4*seed_j)/12)));); seed_j+=1;);seed_i+=1;);dsp_build_response(dsp_h_cur_l,dsp_last_cut_l);")]},
+    {"name": "Heron does nothing without a point (1.0 to 1.6.1)", **CONTRACT, "expect": r"^least Heron .*no point",
+     "edits": [(JSFX, "  dsp_max_l=0;dsp_max_r=0;dsp_i=0;\n", "  seed_n=seed_i=0;loop(32,floor(slider(24+4*seed_i)+.5)==1 ? seed_n+=1;seed_i+=1;);!seed_n && !ft_target ? (memset(dsp_cut_l,0,BANDS);memset(dsp_cut_r,0,BANDS););\n  dsp_max_l=0;dsp_max_r=0;dsp_i=0;\n")]},
+    {"name": "The curve draws a cut that is not in the sound (1.0 to 1.5.0)", **CONTRACT, "expect": r"^drawn Heron .*the curve is off",
+     "edits": [(JSFX, " g=capture_gr ? min(0,min(cl,cr)) : 0;\n", " g=capture_gr ? min(0,min(min(cl,cr),dsp_cut_l[max(0,i-8)])) : 0;\n")]},
+    {"name": "Sharpness has no wire in one filter", **CONTRACT, "expect": r"^moves Canopy .*Sharpness",
+     "edits": [(JSFX, "dsp_wanted=slider2<28 && ", "ft_val()==4 ? slider8=50;\ndsp_wanted=slider2<28 && ")]},
+    {"name": "Max cut does not hold at full Sharpness", **CONTRACT, "expect": r"^limit Heron .*Sharpness 100%",
+     "edits": [(JSFX, "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n", "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n      slider8>149 ? band_s14*=1.5;\n")]},
+    {"name": "A new filter arrives without a promise (20 December)", **CONTRACT, "expect": r"^the filter Crane .*no numbers",
+     "edits": [(JSFX, "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type", "slider251:0<0,3,1{Heron,Canopy,Swallow,Crane}>-Filter type"),
+               ("src/native_embed.py", 'mc_anchor = "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\\n"', 'mc_anchor = "slider251:0<0,3,1{Heron,Canopy,Swallow,Crane}>-Filter type\\n"')]},
 ]

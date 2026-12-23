@@ -1,0 +1,7 @@
+# Checks that ran in the last release and are gone. tools/gate is red until each one has a row here.
+# After a release, delete the rows: the next comparison starts from that release.
+# the check, * for any text | what checks it now | why it left
+seeded Beta releases finds no test version | the seeded bugs "A test version is offered" and "A public version is never offered" | the choice between release channels is gone
+seeded Stable releases offers a test version | the seeded bugs "A test version is offered" and "A public version is never offered" | the choice between release channels is gone
+seeded Every check on Stable releases fails | the seeded bugs "A test version is offered" and "A public version is never offered" | the choice between release channels is gone
+seeded The Channel list jumps back before a choice is saved (1.6.0) | nothing, the list is gone | the choice between release channels is gone

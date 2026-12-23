@@ -41,6 +41,7 @@ struct Fx {
   Fx(const Fx&)=delete; Fx& operator=(const Fx&)=delete;
   // Keys 2001-2032 set a point's Edge in percent: a parameter in the plug-in, saved state in the JSFX.
   // Keys 3001-3032 lower a point's Threshold by up to 24 dB more, the same way.
+  // Keys 4001-4032 set a point's own Max cut in dB, 25 for none, the same way.
   // Keys 1001-1032 set a point channel (0 Stereo, 1 Mid, 2 Side), packed into its Shape slider.
   std::map<int,double> later_points;
   void point_state(int id,int slider,const char* name,double scale,double v){
@@ -50,6 +51,8 @@ struct Fx {
     else later_points[id]=v;   // before @init
   }
   void set(int id,double v){
+    if(id>4000){ const int j=id-4001; // the script has other controls where the plug-in has these 32
+      if(ysfx_slider_exists(p,281)) ysfx_slider_set_value(p,250+j,v); else if(auto* a=var("pt_max_cut"); a && *a>0) write("pt_max_cut",j,v); else later_points[id]=v; return; }
     if(id>3000){ point_state(id,315,"pt_thr_ext",1,v); return; }
     if(id>2000){ point_state(id,283,"pt_edge",.01,v); return; }
     if(id>1000){ int j=id-1001; double sh=std::fmod(std::floor(ysfx_slider_get_value(p,186+j)+.5),3.0); ysfx_slider_set_value(p,186+j,sh+3*v); return; }

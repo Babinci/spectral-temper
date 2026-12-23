@@ -1,0 +1,4 @@
+# Decisions about contract.txt. Every exception needs a row, and so does every promise that changes or leaves.
+# date | the line it is about, * for any text, as contract_rules.py names it | what changes | why
+# "Known limit" and "by design" are not reasons. Say who loses what in the sound, and why that is right.
+2026-12-23 | except / Heron / limit*a note at 100 Hz* | Heron may pass Max cut by up to 0.9 dB near 100 Hz | the original filter does it (0.8 dB), and Heron keeps the sound of the original filter exactly

@@ -1,0 +1,311 @@
+# The filter contract: what every filter must do in the sound. docs/FILTER-CONTRACT.md explains each line in words.
+# A number, a tolerance or a line changes only together with a row in contract-decisions.txt: tools/gate checks that.
+# Fields are separated by |  Filter and engine take * for all.
+# base      settings under every scene: slider=value, or a share of the slider's range with %
+# filters   the filters of the menu
+# scene     name | the sound | settings       tone and extra in Hz, level and noise 0 to 1, gate = ms on of every 500,
+#           hit = the noise stops too, where = both, left, side, sides (the noise too), wide (noise differs left and right) or key (loud on 3-4)
+# cut       filter | engine | scene | name | settings | dB heard 1/3 octave below, at and above the peak | tolerance
+# least     filter | engine | scene | name | settings | dB the peak must lose at least
+# narrows   filter | engine | scene | name | settings, step, by, step | widest at the end | narrowest at the start (octaves)
+# drawn     filter | engine | scene | name | settings, step, by, step | dB the curve may be off at and beside the peak
+# limit     filter | engine | scene | name | settings | Max cut | tolerance
+# same      filter | engine | scene | name | settings | settings that must sound the same | dB they may differ
+# moves     filter | engine | scene | control, one end to the other | settings | settings | dB the sound must change by
+# silent    control | why no line of its own is needed
+# A line that ends in new is about something the original filter did not have yet.
+# except    filter | line | how much it may miss by | why. It shows as KNOWN and needs a row in contract-decisions.txt.
+
+base | 1=100 2=18 3=50 4=0 5=100 6=0 7=85 8=50 9=12 10=70 11=60 12=60 13=6 14=18 15=100 16=0 17=0 18=1 19=800 20=250 21=20 22=20000 23=0 153=0 186=0
+filters | Heron, Canopy, Swallow
+
+scene | on the point | tone=2000 | 24=1 25=2000 26=-24 27=0.8
+scene | beside the point | tone=2000 | 24=1 25=2520 26=-24 27=0.8
+scene | no point | tone=2000 | 2=-6
+scene | three points | tone=3200 level=0.02 noise=0.012 extra=160,460,1000,6200 | 1=50 2=3 14=24 24=1 25=200 26=-4 27=0.8 28=1 29=3000 30=-5 31=1 32=1 33=7420 34=-7.8 35=1.2
+scene | no point, light | tone=3200 level=0.02 noise=0.012 extra=160,460,1000,6200 | 1=19 2=-6.7 14=5.8
+scene | two shelves | tone=160 level=0.05 noise=0.012 extra=420,1000,2000,3200,8000 | 1=50 2=25.6 14=24 24=1 25=2200 26=-24.4 27=0.8 187=1.481112 2001=50 28=1 29=6300 30=-23.9 31=0.8 188=2.481112 2002=50
+scene | a new copy | tone=3200 level=0.2 noise=0.004 | as it opens
+scene | on the point, 44.1 kHz | tone=2000 rate=44100 | 24=1 25=2000 26=-24 27=0.8
+scene | on the point, 96 kHz | tone=2000 rate=96000 | 24=1 25=2000 26=-24 27=0.8
+scene | a note comes and goes | tone=2000 gate=250 | 24=1 25=2000 26=-24 27=0.8
+scene | a hit with a note | tone=2000 gate=60 hit=1 noise=0.15 level=0.05 | 24=1 25=2000 26=-36 27=0.8 9=5 10=200
+scene | a note on the left | tone=2000 where=left | 24=1 25=2000 26=-24 27=0.8
+scene | wide noise | tone=2000 where=wide | 24=1 25=2000 26=-24 27=0.8
+scene | a note on the sides | tone=2000 where=side | 24=1 25=2000 26=-24 27=0.8
+scene | a loud key | tone=2000 where=key | 24=1 25=2000 26=-6 27=0.8
+scene | highs cut | tone=6000 noise=0.06 | 2=6 24=1 25=5000 26=-30 27=0.5 28=1 29=10000 30=-30 31=0.5 8=0
+scene | highs come and go | tone=6000 noise=0.06 gate=250 | 2=6 24=1 25=5000 26=-30 27=0.5 28=1 29=10000 30=-30 31=0.5 8=0 9=1 10=20
+scene | two low notes | tone=80 extra=100 | 24=1 25=90 26=-24 27=0.8 8=75
+scene | a Mid point | tone=2000 | 24=1 25=2000 26=-24 27=0.8 1001=1
+scene | a Side point | tone=2000 where=sides | 24=1 25=2000 26=-24 27=0.8 1001=2
+scene | a note at 100 Hz | tone=100 | 24=1 25=100 26=-24 27=0.8
+scene | a note at 315 Hz | tone=315 | 24=1 25=315 26=-24 27=0.8
+scene | a note at 1000 Hz | tone=1000 | 24=1 25=1000 26=-24 27=0.8
+scene | a note at 3000 Hz | tone=3000 | 24=1 25=3000 26=-24 27=0.8
+scene | a note at 8000 Hz | tone=8000 | 24=1 25=8000 26=-24 27=0.8
+scene | a note at 12000 Hz | tone=12000 | 24=1 25=12000 26=-24 27=0.8
+scene | a high note comes and goes | tone=8000 gate=250 | 24=1 25=8000 26=-24 27=0.8 9=30 10=100
+
+# F1 cuts without a point, and F3 beside one as well as on it: at least 90% of what is asked for.
+least | * | * | on the point | at Sharpness 33% | 8=33% | -16.2
+least | * | * | on the point | at Sharpness 67% | 8=67% | -16.2
+least | * | * | on the point | at Sharpness 100% | 8=100% | -16.2
+least | * | * | beside the point | at Sharpness 33% | 8=33% | -16.2
+least | * | * | beside the point | at Sharpness 67% | 8=67% | -16.2
+least | * | * | beside the point | at Sharpness 100% | 8=100% | -16.2
+least | * | * | no point | at Sharpness 33% | 8=33% | -16.2
+least | * | * | no point | at Sharpness 67% | 8=67% | -16.2
+least | * | * | no point | at Sharpness 100% | 8=100% | -16.2
+
+# F2 Sharpness narrows the cut, over the whole slider.
+narrows | * | * | on the point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+narrows | * | * | beside the point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+narrows | * | * | no point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+narrows | * | * | on the point, 44.1 kHz | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+narrows | * | * | on the point, 96 kHz | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+narrows | * | * | three points | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5
+
+# F4 the curve in the window is what you hear.
+drawn | * | * | on the point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | beside the point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | no point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | three points | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | no point, light | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | two shelves | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+drawn | * | * | a new copy | as it opens | 5=100 | 1.5
+
+# F5 nothing passes Max cut.
+limit | * | * | a note at 100 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 100 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 100 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+limit | * | * | a note at 315 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 315 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 315 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+limit | * | * | a note at 1000 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 1000 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 1000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+limit | * | * | a note at 3000 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 3000 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 3000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+limit | * | * | a note at 8000 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 8000 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 8000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+limit | * | * | a note at 12000 Hz | Sharpness 33% | 8=33% | 18 | 0.3
+limit | * | * | a note at 12000 Hz | Sharpness 100% | 8=100% | 18 | 0.3
+limit | * | * | a note at 12000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+
+# The same for a point that works on the middle or the sides only.
+least | * | * | a Mid point | at Sharpness 100% | 8=100% | -16.2
+narrows | * | * | a Mid point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1
+drawn | * | * | a Mid point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+least | * | * | a Side point | at Sharpness 100% | 8=100% | -16.2
+narrows | * | * | a Side point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1
+drawn | * | * | a Side point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5
+
+# A Heron shelf is the Threshold line, drawn over one side of the range: a line at +1.3 cuts like Threshold +1.3.
+same | Heron | * | two shelves | shelf line and Threshold, Sharpness 0% | 8=0% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=0% 2=1.3 24=0 28=0 | 1 | new
+same | Heron | * | two shelves | shelf line and Threshold, Sharpness 50% | 8=50% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=50% 2=1.3 24=0 28=0 | 1 | new
+same | Heron | * | two shelves | shelf line and Threshold, Sharpness 100% | 8=100% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=100% 2=1.3 24=0 28=0 | 1 | new
+
+# F6 every control moves the sound.
+moves | * | * | on the point | Depth, 30 to 100% | 1=30 | 1=100 | 3
+moves | * | * | no point | Threshold dB, 20 to -6 | 2=20 | 2=-6 | 3
+moves | * | * | a note comes and goes | Speed, 0 to 100% | 3=0 | 3=100 | 2
+moves | * | * | highs cut | Tilt, 0 to 100% | 4=0 | 4=100 | 1
+moves | * | * | on the point | Mix, 0 to 100% | 5=0 | 5=100 | 3
+moves | * | * | on the point | Output dB, 0 to 6 | 6=0 | 6=6 | 3
+moves | * | * | no point | Peaks vs broad, 0 to 100% | 7=0 | 7=100 | 1
+moves | * | * | on the point | Peaks vs broad, 0 to 100% on a point | 7=0 | 7=100 | 1
+moves | * | * | on the point | Sharpness, 0 to 33% | 8=0 | 8=50 | 3
+moves | * | * | on the point | Sharpness, 33 to 67% | 8=50 | 8=100 | 1
+moves | * | * | on the point | Sharpness, 67 to 100% | 8=100 | 8=150 | 1
+moves | * | * | a note comes and goes | Attack ms, 1 to 200 | 9=1 | 9=200 | 2
+moves | * | * | a note comes and goes | Release ms, 5 to 1000 | 10=5 | 10=1000 | 2
+moves | * | * | a high note comes and goes | Lows slower, 0 to 100% | 11=0 | 11=100 | 1
+moves | * | * | a hit with a note | Protect attacks, 0 to 100% | 12=0 | 12=100 | 1
+moves | * | * | on the point | Knee dB, 0 to 24 | 13=0 26=-6 | 13=24 26=-6 | 1
+moves | * | * | on the point | Maximum Cut dB, 3 to 18 | 14=3 | 14=18 | 3
+moves | * | * | a note on the left | Link left/right, 0 to 100% | 15=0 | 15=100 | 1
+moves | * | * | a note on the sides | Mid or side, -100 to 100 | 16=-100 | 16=100 | 1
+moves | * | * | a loud key | Key input, This track to Make room | 17=0 | 17=1 | 1
+moves | * | * | a loud key | Key input, Make room to Match | 17=1 | 17=2 | 1
+moves | * | * | two low notes | Resolution, Low to High | 18=0 | 18=2 | 1
+moves | * | * | a note comes and goes | Resolution, Low to Balanced | 18=0 9=0.5 10=5 | 18=1 9=0.5 10=5 | 1
+moves | * | * | highs cut | Tilt centre Hz, 200 to 5000 | 4=100 19=200 | 4=100 19=5000 | 1
+moves | * | * | highs come and go | Tilt speed ms, 20 to 4000 | 4=100 20=20 | 4=100 20=4000 | 1
+moves | * | * | on the point | Low edge Hz, 20 to 4000 | 21=20 | 21=4000 | 3
+moves | * | * | on the point | High edge Hz, 20000 to 1000 | 22=20000 | 22=1000 | 3
+moves | * | * | on the point | Points, on to bypassed | 23=0 | 23=1 | 3
+moves | * | * | on the point | Delta, off to on | 153=0 | 153=1 | 3
+moves | * | * | a note comes and goes | Lookahead ms, 0 to 20 | 186=0 | 186=20 | 1
+moves | * | * | on the point | Point On, on to off | 24=1 | 24=2 | 3
+moves | * | * | on the point | Point Freq, 2 kHz to 6 kHz | 25=2000 | 25=6000 | 3
+moves | * | * | on the point | Point Threshold, -2 to -30 | 26=-2 | 26=-30 | 3
+moves | * | * | beside the point | Point Q, 0.4 to 8 | 27=0.4 | 27=8 | 3
+moves | * | * | on the point | Point Depth %, 0 to 100 | 154=0 | 154=100 | 3
+moves | * | * | on the point | Point Shape & channel, bell to low shelf | 187=0 | 187=1.481112 2001=50 | 1
+moves | * | * | on the point | Point Shape & channel, Sharp 0 to 50% of a bell | 187=0.02 | 187=0 | 1
+moves | * | * | on the point | Point Shape & channel, Sharp 50 to 100% of a bell | 187=0 | 187=0.22 | 1
+moves | * | * | wide noise | Point Shape & channel, Stereo to Mid | 1001=0 | 1001=1 | 1
+moves | * | * | on the point | Point Max cut dB, none to 3 | 4001=25 | 4001=3 | 3
+moves | * | * | beside the point | Point Edge %, 0 to 100 on a high shelf | 26=-6 187=2.481112 2001=0 | 26=-6 187=2.481112 2001=100 | 1 | new
+moves | * | * | on the point | Point Threshold below -36 dB, 0 to 24 | 26=-2 3001=0 | 26=-2 3001=24 | 3 | new
+moves | * | * | beside the point | Point Listens to oct, 0 to 3 | 219=0 27=8 | 219=3 27=8 | 1
+silent | Engine | every line above runs in Live and in Efficient
+silent | Filter type | every line above runs in every filter
+# Exceptions. Each one is measured in the original filter and named in contract-decisions.txt.
+except | Heron | limit*a note at 100 Hz* | 0.9 | the original filter passes Max cut by up to 0.8 dB in the lows
+
+
+# F7 the numbers of each filter. Heron: the original filter. Canopy and Swallow: version 1.6.1.
+cut | Heron | Efficient | on the point | Sharpness 0% | 8=0% | -6.14 -6.76 -6.21 | 0.1
+cut | Heron | Efficient | on the point | Sharpness 33% | 8=33% | -5.89 -18.00 -6.16 | 0.1
+cut | Heron | Efficient | on the point | Sharpness 67% | 8=67% | -4.14 -18.01 -4.36 | 0.1
+cut | Heron | Efficient | on the point | Sharpness 100% | 8=100% | -0.46 -18.02 -0.51 | 0.1
+cut | Heron | Efficient | beside the point | Sharpness 0% | 8=0% | -5.05 -6.38 -6.66 | 0.1
+cut | Heron | Efficient | beside the point | Sharpness 33% | 8=33% | -0.14 -17.57 -13.67 | 0.1
+cut | Heron | Efficient | beside the point | Sharpness 67% | 8=67% | -0.01 -18.01 -10.27 | 0.1
+cut | Heron | Efficient | beside the point | Sharpness 100% | 8=100% | -0.00 -18.02 -1.19 | 0.1
+cut | Heron | Efficient | no point | Sharpness 0% | 8=0% | -7.75 -8.07 -8.01 | 0.1
+cut | Heron | Efficient | no point | Sharpness 33% | 8=33% | -5.54 -17.23 -5.63 | 0.1
+cut | Heron | Efficient | no point | Sharpness 67% | 8=67% | -4.22 -18.01 -4.31 | 0.1
+cut | Heron | Efficient | no point | Sharpness 100% | 8=100% | -0.53 -17.81 -0.55 | 0.1
+cut | Heron | Efficient | three points | Sharpness 0% | 8=0% | -1.24 -1.85 -2.42 | 0.1
+cut | Heron | Efficient | three points | Sharpness 33% | 8=33% | -0.67 -12.25 -1.17 | 0.1
+cut | Heron | Efficient | three points | Sharpness 67% | 8=67% | -0.53 -17.26 -0.95 | 0.1
+cut | Heron | Efficient | three points | Sharpness 100% | 8=100% | -0.15 -16.49 -0.27 | 0.1
+cut | Heron | Efficient | no point, light | Sharpness 0% | 8=0% | -2.85 -3.03 -3.11 | 0.1
+cut | Heron | Efficient | no point, light | Sharpness 33% | 8=33% | -2.66 -5.33 -2.52 | 0.1
+cut | Heron | Efficient | no point, light | Sharpness 67% | 8=67% | -2.30 -5.76 -2.08 | 0.1
+cut | Heron | Efficient | no point, light | Sharpness 100% | 8=100% | -0.71 -5.46 -0.63 | 0.1
+cut | Heron | Efficient | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 33% | 8=33% | -0.77 -2.85 -0.78 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 67% | 8=67% | -0.77 -2.98 -0.80 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 100% | 8=100% | -0.65 -2.87 -0.69 | 0.1 | new
+cut | Heron | Efficient | a new copy | as it opens | 5=100 | 0.00 -2.62 0.01 | 0.1
+cut | Heron | Live | on the point | Sharpness 0% | 8=0% | -6.14 -6.76 -6.21 | 0.1
+cut | Heron | Live | on the point | Sharpness 33% | 8=33% | -5.89 -18.00 -6.16 | 0.1
+cut | Heron | Live | on the point | Sharpness 67% | 8=67% | -4.14 -18.01 -4.36 | 0.1
+cut | Heron | Live | on the point | Sharpness 100% | 8=100% | -0.46 -18.02 -0.51 | 0.1
+cut | Heron | Live | beside the point | Sharpness 0% | 8=0% | -5.05 -6.38 -6.66 | 0.1
+cut | Heron | Live | beside the point | Sharpness 33% | 8=33% | -0.14 -17.57 -13.67 | 0.1
+cut | Heron | Live | beside the point | Sharpness 67% | 8=67% | -0.01 -18.01 -10.27 | 0.1
+cut | Heron | Live | beside the point | Sharpness 100% | 8=100% | -0.00 -18.02 -1.19 | 0.1
+cut | Heron | Live | no point | Sharpness 0% | 8=0% | -7.75 -8.07 -8.01 | 0.1
+cut | Heron | Live | no point | Sharpness 33% | 8=33% | -5.54 -17.23 -5.63 | 0.1
+cut | Heron | Live | no point | Sharpness 67% | 8=67% | -4.22 -18.01 -4.31 | 0.1
+cut | Heron | Live | no point | Sharpness 100% | 8=100% | -0.53 -17.81 -0.55 | 0.1
+cut | Heron | Live | three points | Sharpness 0% | 8=0% | -1.24 -1.85 -2.42 | 0.1
+cut | Heron | Live | three points | Sharpness 33% | 8=33% | -0.67 -12.25 -1.17 | 0.1
+cut | Heron | Live | three points | Sharpness 67% | 8=67% | -0.53 -17.26 -0.95 | 0.1
+cut | Heron | Live | three points | Sharpness 100% | 8=100% | -0.15 -16.49 -0.27 | 0.1
+cut | Heron | Live | no point, light | Sharpness 0% | 8=0% | -2.85 -3.03 -3.11 | 0.1
+cut | Heron | Live | no point, light | Sharpness 33% | 8=33% | -2.66 -5.33 -2.52 | 0.1
+cut | Heron | Live | no point, light | Sharpness 67% | 8=67% | -2.30 -5.76 -2.08 | 0.1
+cut | Heron | Live | no point, light | Sharpness 100% | 8=100% | -0.71 -5.46 -0.63 | 0.1
+cut | Heron | Live | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Heron | Live | a new copy | as it opens | 5=100 | 0.00 -2.62 0.01 | 0.1
+cut | Canopy | Efficient | on the point | Sharpness 0% | 8=0% | -6.09 -6.58 -6.20 | 0.1
+cut | Canopy | Efficient | on the point | Sharpness 33% | 8=33% | -5.78 -17.04 -6.01 | 0.1
+cut | Canopy | Efficient | on the point | Sharpness 67% | 8=67% | -4.05 -17.15 -4.25 | 0.1
+cut | Canopy | Efficient | on the point | Sharpness 100% | 8=100% | -0.48 -19.54 -0.55 | 0.1
+cut | Canopy | Efficient | beside the point | Sharpness 0% | 8=0% | -5.00 -6.26 -6.68 | 0.1
+cut | Canopy | Efficient | beside the point | Sharpness 33% | 8=33% | -0.08 -17.26 -13.46 | 0.1
+cut | Canopy | Efficient | beside the point | Sharpness 67% | 8=67% | 0.04 -17.49 -10.18 | 0.1
+cut | Canopy | Efficient | beside the point | Sharpness 100% | 8=100% | -0.02 -20.05 -1.23 | 0.1
+cut | Canopy | Efficient | no point | Sharpness 0% | 8=0% | -7.87 -8.05 -8.17 | 0.1
+cut | Canopy | Efficient | no point | Sharpness 33% | 8=33% | -5.62 -16.70 -5.73 | 0.1
+cut | Canopy | Efficient | no point | Sharpness 67% | 8=67% | -4.33 -16.23 -4.42 | 0.1
+cut | Canopy | Efficient | no point | Sharpness 100% | 8=100% | -0.58 -19.96 -0.63 | 0.1
+cut | Canopy | Efficient | three points | Sharpness 0% | 8=0% | -1.26 -1.85 -2.39 | 0.1
+cut | Canopy | Efficient | three points | Sharpness 33% | 8=33% | -0.71 -12.83 -1.18 | 0.1
+cut | Canopy | Efficient | three points | Sharpness 67% | 8=67% | -0.60 -22.14 -0.97 | 0.1
+cut | Canopy | Efficient | three points | Sharpness 100% | 8=100% | -0.20 -22.29 -0.30 | 0.1
+cut | Canopy | Efficient | no point, light | Sharpness 0% | 8=0% | -2.87 -3.08 -3.12 | 0.1
+cut | Canopy | Efficient | no point, light | Sharpness 33% | 8=33% | -2.70 -5.46 -2.55 | 0.1
+cut | Canopy | Efficient | no point, light | Sharpness 67% | 8=67% | -2.36 -6.20 -2.12 | 0.1
+cut | Canopy | Efficient | no point, light | Sharpness 100% | 8=100% | -0.75 -5.85 -0.63 | 0.1
+cut | Canopy | Efficient | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Canopy | Efficient | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
+cut | Canopy | Efficient | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
+cut | Canopy | Efficient | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Canopy | Efficient | a new copy | as it opens | 5=100 | -0.00 -2.69 -0.00 | 0.1
+cut | Canopy | Live | on the point | Sharpness 0% | 8=0% | -6.09 -6.58 -6.20 | 0.1
+cut | Canopy | Live | on the point | Sharpness 33% | 8=33% | -5.78 -17.04 -6.01 | 0.1
+cut | Canopy | Live | on the point | Sharpness 67% | 8=67% | -4.05 -17.15 -4.25 | 0.1
+cut | Canopy | Live | on the point | Sharpness 100% | 8=100% | -0.48 -19.54 -0.55 | 0.1
+cut | Canopy | Live | beside the point | Sharpness 0% | 8=0% | -5.00 -6.26 -6.68 | 0.1
+cut | Canopy | Live | beside the point | Sharpness 33% | 8=33% | -0.08 -17.26 -13.46 | 0.1
+cut | Canopy | Live | beside the point | Sharpness 67% | 8=67% | 0.04 -17.49 -10.18 | 0.1
+cut | Canopy | Live | beside the point | Sharpness 100% | 8=100% | -0.02 -20.05 -1.23 | 0.1
+cut | Canopy | Live | no point | Sharpness 0% | 8=0% | -7.87 -8.05 -8.17 | 0.1
+cut | Canopy | Live | no point | Sharpness 33% | 8=33% | -5.62 -16.70 -5.73 | 0.1
+cut | Canopy | Live | no point | Sharpness 67% | 8=67% | -4.33 -16.23 -4.42 | 0.1
+cut | Canopy | Live | no point | Sharpness 100% | 8=100% | -0.58 -19.96 -0.63 | 0.1
+cut | Canopy | Live | three points | Sharpness 0% | 8=0% | -1.26 -1.85 -2.39 | 0.1
+cut | Canopy | Live | three points | Sharpness 33% | 8=33% | -0.71 -12.83 -1.18 | 0.1
+cut | Canopy | Live | three points | Sharpness 67% | 8=67% | -0.60 -22.14 -0.97 | 0.1
+cut | Canopy | Live | three points | Sharpness 100% | 8=100% | -0.20 -22.29 -0.30 | 0.1
+cut | Canopy | Live | no point, light | Sharpness 0% | 8=0% | -2.87 -3.08 -3.12 | 0.1
+cut | Canopy | Live | no point, light | Sharpness 33% | 8=33% | -2.70 -5.46 -2.55 | 0.1
+cut | Canopy | Live | no point, light | Sharpness 67% | 8=67% | -2.36 -6.20 -2.12 | 0.1
+cut | Canopy | Live | no point, light | Sharpness 100% | 8=100% | -0.75 -5.85 -0.63 | 0.1
+cut | Canopy | Live | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Canopy | Live | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
+cut | Canopy | Live | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
+cut | Canopy | Live | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Canopy | Live | a new copy | as it opens | 5=100 | -0.00 -2.69 -0.00 | 0.1
+cut | Swallow | Efficient | on the point | Sharpness 0% | 8=0% | -5.02 -6.74 -4.97 | 0.1
+cut | Swallow | Efficient | on the point | Sharpness 33% | 8=33% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Efficient | on the point | Sharpness 67% | 8=67% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Efficient | on the point | Sharpness 100% | 8=100% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Efficient | beside the point | Sharpness 0% | 8=0% | -2.83 -4.95 -6.64 | 0.1
+cut | Swallow | Efficient | beside the point | Sharpness 33% | 8=33% | -3.81 -7.74 -13.78 | 0.1
+cut | Swallow | Efficient | beside the point | Sharpness 67% | 8=67% | -3.50 -6.74 -10.28 | 0.1
+cut | Swallow | Efficient | beside the point | Sharpness 100% | 8=100% | -0.67 -0.98 -1.11 | 0.1
+cut | Swallow | Efficient | no point | Sharpness 0% | 8=0% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point | Sharpness 33% | 8=33% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point | Sharpness 67% | 8=67% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point | Sharpness 100% | 8=100% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | three points | Sharpness 0% | 8=0% | -1.74 -2.04 -1.93 | 0.1
+cut | Swallow | Efficient | three points | Sharpness 33% | 8=33% | -4.73 -5.61 -4.41 | 0.1
+cut | Swallow | Efficient | three points | Sharpness 67% | 8=67% | -2.56 -3.03 -2.78 | 0.1
+cut | Swallow | Efficient | three points | Sharpness 100% | 8=100% | -0.72 -0.84 -0.81 | 0.1
+cut | Swallow | Efficient | no point, light | Sharpness 0% | 8=0% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point, light | Sharpness 33% | 8=33% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point, light | Sharpness 67% | 8=67% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | no point, light | Sharpness 100% | 8=100% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Efficient | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Swallow | Efficient | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
+cut | Swallow | Efficient | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
+cut | Swallow | Efficient | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Swallow | Efficient | a new copy | as it opens | 5=100 | -0.85 -0.92 -0.69 | 0.1
+cut | Swallow | Live | on the point | Sharpness 0% | 8=0% | -5.02 -6.74 -4.97 | 0.1
+cut | Swallow | Live | on the point | Sharpness 33% | 8=33% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Live | on the point | Sharpness 67% | 8=67% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Live | on the point | Sharpness 100% | 8=100% | -8.39 -17.99 -8.29 | 0.1
+cut | Swallow | Live | beside the point | Sharpness 0% | 8=0% | -2.83 -4.95 -6.64 | 0.1
+cut | Swallow | Live | beside the point | Sharpness 33% | 8=33% | -3.81 -7.74 -13.78 | 0.1
+cut | Swallow | Live | beside the point | Sharpness 67% | 8=67% | -3.50 -6.74 -10.28 | 0.1
+cut | Swallow | Live | beside the point | Sharpness 100% | 8=100% | -0.67 -0.98 -1.11 | 0.1
+cut | Swallow | Live | no point | Sharpness 0% | 8=0% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point | Sharpness 33% | 8=33% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point | Sharpness 67% | 8=67% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point | Sharpness 100% | 8=100% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | three points | Sharpness 0% | 8=0% | -1.74 -2.04 -1.93 | 0.1
+cut | Swallow | Live | three points | Sharpness 33% | 8=33% | -4.73 -5.61 -4.41 | 0.1
+cut | Swallow | Live | three points | Sharpness 67% | 8=67% | -2.56 -3.03 -2.78 | 0.1
+cut | Swallow | Live | three points | Sharpness 100% | 8=100% | -0.72 -0.84 -0.81 | 0.1
+cut | Swallow | Live | no point, light | Sharpness 0% | 8=0% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point, light | Sharpness 33% | 8=33% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point, light | Sharpness 67% | 8=67% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | no point, light | Sharpness 100% | 8=100% | 0.00 0.00 0.00 | 0.1
+cut | Swallow | Live | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
+cut | Swallow | Live | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
+cut | Swallow | Live | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
+cut | Swallow | Live | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Swallow | Live | a new copy | as it opens | 5=100 | -0.85 -0.92 -0.69 | 0.1

@@ -9,7 +9,7 @@ tools/gate quick     # before a commit: about a minute, plus the build
 tools/gate full      # before every push to main: adds a real REAPER (about 19 min on 20 threads)
 ```
 
-`tools/gate full` leaves 3 threads free (or takes the worker count from `PC_SHARE_WORKERS`; `--mode fast|normal|gentle` sets it through `pc-share`), runs the CPU-heavy stages (`twin`, `shell`, `sound`, and the unit tests that do not check wall-clock timing) together from one queue at `nice 10`, runs `reaper` and `update` across up to four private REAPER instances (waiting until at least 8 GB of memory is available before each launch), and runs `engine_swap`, `engine_swap_host`, and `update_e2e` alone at the end.
+`tools/gate full` leaves 3 threads free (or takes the worker count from `PC_SHARE_WORKERS`; `--mode fast|normal|gentle` sets it through `pc-share`), runs the CPU-heavy stages (`twin`, `shell`, `contract`, `sound`, and the unit tests that do not check wall-clock timing) together from one queue at `nice 10`, runs `reaper` and `update` across up to four private REAPER instances (waiting until at least 8 GB of memory is available before each launch), and runs `engine_swap`, `engine_swap_host`, and `update_e2e` alone at the end.
 
 It ends with one table and one word. **GREEN** means every check passed. **RED** lists what failed and where the pictures are. **PARTIAL** means you left stages out, so it does not count.
 
@@ -25,6 +25,8 @@ The sequence `open run:300 play run:500` checks that the editor keeps repainting
 
 When a life fails, the test removes steps until only the needed ones are left, and prints them.
 
+That question cannot find a filter that has always been wrong. The stage `contract` asks a second one: does every filter do what its controls promise, in the sound? [The filter contract](FILTER-CONTRACT.md) lists the promises.
+
 ## What runs
 
 | Stage | What it proves | quick | full | nightly |
@@ -35,7 +37,8 @@ When a life fails, the test removes steps until only the needed ones are left, a
 | ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
 | twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
 | shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
-| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, bells that overlap stay inside Max cut and match the curve, a dragged bell does not click, older projects open with the same sound. | a sample | all | all |
+| contract | Every filter keeps [its promises](FILTER-CONTRACT.md): it cuts without a point, follows Sharpness, stays inside Max cut, draws what you hear, and every control moves the sound. No promise and no check left since the last release without a written reason | the script | with the native engine | with the native engine |
+| sound | More than a thousand renders: today’s sound equals the last release, in old projects and in a new copy as it opens, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, bells that overlap stay inside Max cut and match the curve, a dragged bell does not click, older projects open with the same sound. | a sample | all | all |
 | reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo (one step for each action), freeze, save and restart, offline renders at three sample rates | no | yes | yes |
 | update | The Update button in the released versions, clicked with the mouse in a real REAPER, against a copy of the release page on this computer. It finds the new version or says there is none, refuses a damaged download, replaces the VST3 and the CLAP or switches live, asks for a restart only when one is needed, and an older project keeps its sound. The new version must then find the one after it and never offer a test version, whatever Channel an older version left in the settings | no | yes | yes |
 | prove | Every old bug, put back on purpose, is still caught | no | no | yes |
@@ -73,6 +76,7 @@ tools/gate hook
 1. **Write it down as a failing check, before you fix it.**
    - Something went wrong after some steps: add a line to [`regressions.txt`](../tests/e2e/regressions.txt). The steps are plain words, listed at the top of the file.
    - It needs a real host: add a check to [`real_host.py`](../tests/e2e/reaper/real_host.py).
+   - A control does nothing, or a filter breaks a promise: add a line to [`contract.txt`](../tests/e2e/contract.txt).
    - It is about sound: add a case to [`cases.h`](../tests/e2e/cases.h), and every sweep will use it.
 2. Run the stage and see it fail for the right reason.
 3. Fix the bug and see it pass.
@@ -83,6 +87,7 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 ## Intended changes
 
 - **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
+- **A promise of a filter changes, or a check leaves.** Add a row to [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt) or [`removed.txt`](../tests/e2e/removed.txt). The gate is red without it.
 - **The look changes on purpose.** Do nothing. No pictures are stored.
 - **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible. A rounding difference in the sound can be listed too, for one exact list of steps and only below -200 dBFS.
 

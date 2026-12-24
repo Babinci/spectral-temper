@@ -1055,7 +1055,7 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
     const bool heron=!t_(*e.live) && !e.ft.active_ft && !e.ft.target_ft && !e.ft.xfade_pos
                      && t_(*e.rel_run) && !t_(*e.ms_merge) && *e.pad_n<=0 && *e.res_bridge<=0;
     if(!dsOn && !spOn && (ready || heron) && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
-       && *e.slider4<=0 && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
+       && (*e.slider4<=0 || heron) && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
        && !t_(*e.lab_bypass) && *e.bypass_mix<=0 && *e.look_n==0){
       int op=(int)*e.dsp_out_position;
       const int span=std::min((int)*e.dsp_hop-1-op,ready?available:frames-i);
@@ -1067,6 +1067,11 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         double blend=*e.dsp_wet_blend;
         const double step=*e.dsp_blend_step,wanted=*e.dsp_wanted,mix=*e.dsp_mix_smooth,level=*e.dsp_out_gain;
         const int delay=(int)*e.dsp_delay;
+        // Tilt coefficients are fixed until the next hop. The two states
+        // still advance only on wet samples, in the same order as below.
+        const bool tilt=*e.slider4>0;
+        const double k=*e.dsp_shelf_k, aGain=*e.dsp_shelf_A, inv=*e.dsp_shelf_invA;
+        double sl=*e.dsp_shelf_state_l, sr=*e.dsp_shelf_state_r;
         for(int j=0;j<span;++j){
           const double a=ins[0][i+j], b=ins[1][i+j];
           const double c=num_ins==4?ins[2][i+j]:0., d=num_ins==4?ins[3][i+j]:0.;
@@ -1081,11 +1086,18 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
           else if(blend>0) blend=emax(0,blend-step);
           const double dl=ready?xl[index+j]:ring_l[(pos-delay)&MASK];
           const double dr=ready?xr[index+j]:ring_r[(pos-delay)&MASK];
-          const double wl=ready?yl[index+j]:out_l[op], wr=ready?yr[index+j]:out_r[op];
+          double wl=ready?yl[index+j]:out_l[op], wr=ready?yr[index+j]:out_r[op];
+          if(tilt && blend>0){
+            const double vl=(wl-sl)*k, lpl=vl+sl; sl=lpl+vl;
+            const double vr=(wr-sr)*k, lpr=vr+sr; sr=lpr+vr;
+            wl=inv*lpl+aGain*(wl-lpl);
+            wr=inv*lpr+aGain*(wr-lpr);
+          }
           outs[0][i+j]=store_(delta?blend*(dl-wl):(dl+mix*blend*(wl-dl))*level);
           outs[1][i+j]=store_(delta?blend*(dr-wr):(dr+mix*blend*(wr-dr))*level);
           th=(th+1)&MASK; pos=(pos+1)&MASK; ++op;
         }
+        *e.dsp_shelf_state_l=sl; *e.dsp_shelf_state_r=sr;
         *e.dsp_fast_power=fast; *e.dsp_slow_power=slow; *e.mono_run=mono; *e.sc_mono_run=scMono;
         *e.solo_running=0; *e.dsp_wet_blend=blend; *e.dsp_position=pos; *e.tap_head=th;
         *e.dsp_out_position=op; *e.audio_ran=1; *e.dsp_samples_seen+=span;

@@ -32,6 +32,15 @@ for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
 for where, text in [("script", src)] + [(f.name, f.read_text()) for f in (Path(__file__).resolve().parents[1] / "src").glob("Upda*.h")]:
     shown = "\n".join(re.findall(r'"[^"\n]*"', text))
     assert not re.search(r"without restarting|no DAW restart", shown, re.I), f"{where}: promises that no update needs a restart"
+    assert not re.search(r"\bstaged|\bshim\b|crossfade|finish applying", shown, re.I), f"{where}: an update sentence in words of programmers"
+# The header button and its tooltip name REAPER only in REAPER.
+said = [line for line in src.splitlines() if "native_update_state==2 ?" in line and "Restart" in line]
+assert len(said) == 2, said
+for line in said:
+    in_reaper, elsewhere = re.findall(r'"[^"]*"', line[line.index("native_host_reaper"):])
+    assert "REAPER" in in_reaper and "DAW" not in in_reaper and "DAW" in elsewhere and "REAPER" not in elsewhere, line
+others = [t for line in src.splitlines() if "native_update_state==" in line and line not in said for t in re.findall(r'"[^"]*"', line)]
+assert len(others) >= 8 and not any("REAPER" in t for t in others), others
 assert re.search(r'"Updates",[^\n]*Some updates[^\n"]*restart', gt_block), "The Updates help card must say that some updates need a restart"
 assert "Lookahead is remembered for Efficient" in src and "Applies in Efficient only" in src
 assert '"Click: listen to this band. Drag: sweep it by ear - stops when you let go."' in src, "Missing updated Listen tooltip"

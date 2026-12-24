@@ -32,7 +32,7 @@ struct SharedUpdater {
         sfs::Updater::Options o;
         o.current = SFS_VERSION;
         o.shimAbi = SFS_SHIM_ABI;
-        o.host = runningInReaper() ? "REAPER" : "your DAW";
+        o.host = sfs::UpdateText::hostName(runningInReaper());
         // Tests point the updater at a fake release server on this machine (only http://127.0.0.1 or https).
         if (auto api = juce::SystemStats::getEnvironmentVariable("SFS_UPDATE_API", {}); api.isNotEmpty()) o.api = api;
         o.engineInstalled = [this] {
@@ -116,7 +116,7 @@ public:
         using S = sfs::Updater::State;
         const auto s = updater().snapshot();
         const bool busy = s.state == S::checking || s.state == S::installing;
-        const juce::String host = runningInReaper() ? "REAPER" : "your DAW";
+        const sfs::UpdateText say{sfs::UpdateText::hostName(runningInReaper())};
         title.setText(sfs::product + " " + version() + "  " + formatName(), juce::dontSendNotification);
         status.setText(s.text.isEmpty() ? juce::String("Click to check for a newer version.") : s.text,
                        juce::dontSendNotification);
@@ -124,18 +124,13 @@ public:
         const bool latChanged = latencyChanged && latencyChanged();
         if (s.state == S::installed && !s.restart) {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kText));
-            howLine.setText(latChanged
-                ? "Applied live in every open instance - no restart needed. Latency changed: VST3 hosts apply it at next play start."
-                : "Applied live in every open instance (50 ms crossfade) - no restart needed.",
-                juce::dontSendNotification);
+            howLine.setText(say.runsNow(latChanged), juce::dontSendNotification);
         } else if (s.state == S::installed && s.restart) {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
-            howLine.setText("Staged on disk. This update changed the host shim, so restart " + host + " to finish.",
-                            juce::dontSendNotification);
+            howLine.setText(say.needsRestart(), juce::dontSendNotification);
         } else {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kDim));
-            howLine.setText("Some updates apply at once in every open instance. Others replace the plug-in and need one restart of " + host + ". This window says which after the install.",
-                            juce::dontSendNotification);
+            howLine.setText(say.beforeInstall(), juce::dontSendNotification);
         }
         if (s.state == S::available && s.release)
             update.setButtonText(s.release->version.text + " available - Update");

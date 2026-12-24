@@ -123,10 +123,10 @@ def tree(home):
     return sorted((str(p.relative_to(home)), p.is_file() and sha(p.read_bytes())) for p in home.rglob("*")
                   if ".config" not in p.parts)
 
-def run(api, current, home, timeout=4000, os_name="linux"):
+def run(api, current, home, timeout=4000, os_name="linux", *more):
     env = {**os.environ, "HOME": str(home)}; env.pop("XDG_CONFIG_HOME", None)
     t = time.time()
-    out = subprocess.run([updater, "run", api, current, str(home), str(timeout), os_name],
+    out = subprocess.run([updater, "run", api, current, str(home), str(timeout), os_name, *more],
                          capture_output=True, text=True, env=env, timeout=120)
     return out.stdout + out.stderr, time.time() - t
 
@@ -158,7 +158,7 @@ for saved in (None, "stable", "beta", "latest"):
           f"saved channel {saved}, only test versions on the page: none offered")
     out, _ = run(api("good"), OLD, home)
     kept = json.loads(settings.read_text())
-    check(f"check: {V} available" in out and f"install: {V} installed" in out and (not saved or kept["checkOnOpen"] is True),
+    check(f"check: {V} available" in out and f"install: {V} is installed" in out and (not saved or kept["checkOnOpen"] is True),
           f"saved channel {saved}, on {OLD}: offers and installs {V}, the other settings stay")
 
 for kind, expect in [("badsum", "Checksum mismatch, nothing was installed"),
@@ -202,7 +202,7 @@ for part in ("engines", ".vst3"):
 home = fresh_home("windows")
 out, _ = run(api("good"), OLD, home, 4000, "windows")
 saved = home / f"Spectral-Temper-{V}-setup.exe"
-check("Installer opened" in out and saved.exists() and saved.read_bytes() == exe,
+check("Close your DAW, finish the installer" in out and saved.exists() and saved.read_bytes() == exe,
       "Windows fallback without engine asset: installer downloaded, verified and saved")
 
 home = fresh_home("e2e")
@@ -211,7 +211,7 @@ so = live / "Contents/x86_64-linux/Spectral Temper.so"
 out, _ = run(api("good"), OLD, home)
 print("     " + out.strip().replace("\n", "\n     "))
 settings = json.loads((home / ".config/Spectral Temper/updates.json").read_text())
-check(f"{V} installed. Restart your DAW to finish" in out, f"update without engine library: staged with restart")
+check(f"{V} is installed. Restart your DAW to use it" in out and "REAPER" not in out, f"update without engine library: staged with restart")
 check(not (live / "OLD").exists() and (prev / "OLD").exists(), "VST3 swapped by rename, old copy set aside as .previous")
 check(so.read_bytes() == (built / "VST3" / VST3 / "Contents/x86_64-linux/Spectral Temper.so").read_bytes()
       and os.access(so, os.X_OK), "VST3 binary is the release's, executable")
@@ -259,10 +259,16 @@ check(host.returncode == 0 and "loaded (installed update)" not in host.stderr,
 # Shim ABI mismatch falls back cleanly to staging the full plug-in binary + restart.
 home = fresh_home("newabi")
 out, _ = run(api("newabi"), OLD, home)
-check(f"{V} installed. Restart your DAW to finish" in out
+check(f"{V} is installed. Restart your DAW to use it" in out
       and not (engines(home) / "current.json").exists()
       and not (home / ".vst3" / VST3 / "OLD").exists(),
       "newabi: incompatible shim ABI falls back to full package install + restart")
+
+# The same installs inside REAPER name it.
+for system, says in [("linux", f"{V} is installed. Restart REAPER to use it"), ("windows", "Close REAPER, finish the installer")]:
+    home = fresh_home("in-reaper-" + system)
+    out, _ = run(api("good"), OLD, home, 4000, system, "", "REAPER")
+    check(says in out and "your DAW" not in out, f"in REAPER, {system}: {out.strip().splitlines()[-1]}")
 
 # Bad engine checksum: nothing installed.
 home = fresh_home("badengine")

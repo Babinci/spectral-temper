@@ -6032,8 +6032,8 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
   n==55 ? (
     !native_host ? strcpy(#tip_str,"Updates via ReaPack: Extensions > ReaPack > Synchronize packages.") :
     native_update_state==1 ? strcpy(#tip_str,"Update available: Click to review and install. Some updates need one DAW restart.") :
-    native_update_state==2 ? (native_host_reaper ? strcpy(#tip_str,"Update staged: Restart REAPER to finish applying the update.") : strcpy(#tip_str,"Update staged: Restart your DAW to finish applying the update.")) :
-    native_update_state==3 ? strcpy(#tip_str,"Updated live in place: Click to view version and update details.") :
+    native_update_state==2 ? (native_host_reaper ? strcpy(#tip_str,"Update installed: Restart REAPER to use it.") : strcpy(#tip_str,"Update installed: Restart your DAW to use it.")) :
+    native_update_state==3 ? strcpy(#tip_str,"Updated: The new version is already running. Click for details.") :
     native_update_state==4 ? strcpy(#tip_str,"Checking GitHub Releases for updates...") :
     native_update_state==5 ? strcpy(#tip_str,"Up to date: Click to view version or check again.") :
     strcpy(#tip_str,"Updates: Click to view version or check (no network until you ask).");

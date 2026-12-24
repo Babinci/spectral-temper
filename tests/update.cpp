@@ -214,7 +214,6 @@ static int unit() {
         EXPECT(hugeUrl.contains("Copy%20to%20clipboard"));
     }
 
-    std::cout << (failures ? "unit checks FAILED\n" : "unit checks passed: version compare, release pick, normal releases only, SHA256SUMS, URL policy, Windows/macOS paths, archive paths, macOS zip, opt-in, settings of older versions, feedback URL builder\n");
     // Several hosts install the same version at the same moment, and all need its folder.
     {
         const auto top = juce::File::createTempFile("folders");
@@ -233,10 +232,23 @@ static int unit() {
         top.deleteRecursively();
         EXPECT(refused == 0);
     }
+    // Every sentence about an install, in REAPER and in another DAW.
+    for (const bool inReaper : {true, false}) {
+        const UpdateText say{UpdateText::hostName(inReaper)};
+        const juce::String all[] = {say.installed("9.9.9"), say.installerOpened(), say.beforeInstall(),
+                                    say.needsRestart(), say.runsNow(false), say.runsNow(true)};
+        for (int i = 0; i < 6; ++i) {
+            const auto& t = all[i];
+            EXPECT(t.contains(i < 3 ? (inReaper ? "REAPER" : "your DAW") : "restart"));
+            EXPECT(!t.containsIgnoreCase(inReaper ? "your DAW" : "REAPER"));
+            for (const char* word : {"staged", "shim", "crossfade", "latency", "tested", "Unknown"}) EXPECT(!t.containsIgnoreCase(word));
+        }
+    }
+    std::cout << (failures ? "unit checks FAILED\n" : "unit checks passed: version compare, release pick, normal releases only, SHA256SUMS, URL policy, Windows/macOS paths, archive paths, macOS zip, opt-in, settings of older versions, feedback URL builder, install messages\n");
     return failures ? 1 : 0;
 }
 
-// sfs_update run <api> <current> <home> [timeout ms] [linux|windows]: check, then install if newer.
+// sfs_update run <api> <current> <home> [timeout ms] [linux|windows] [close] [host name]: check, then install if newer.
 // Prints one line per step so update.py can assert on it.
 static int run(const juce::StringArray& a) {
     Updater::Options o;
@@ -250,6 +262,7 @@ static int run(const juce::StringArray& a) {
     o.launchInstaller = false;
     o.shimAbi = SFS_SHIM_ABI;
     o.engines = o.home.getChildFile(".config/Spectral Temper/engines");
+    if (a[8].isNotEmpty()) o.host = a[8];
     if (a[6] == "windows") o.os = Os::Windows;  // installer path: saved and verified, not opened
     if (a[7] == "close") {   // the last plug-in is deleted while the server keeps silent
         auto live = std::make_unique<Updater>(o);

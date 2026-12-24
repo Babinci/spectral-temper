@@ -2,6 +2,7 @@
 #pragma once
 #include <juce_core/juce_core.h>
 #include <juce_cryptography/juce_cryptography.h>
+#include "UpdateText.h"
 #include "EngineStore.h"
 #include <algorithm>
 #include <array>
@@ -337,7 +338,7 @@ public:
         int timeoutMs = 8000;
         bool launchInstaller = true;  // Windows: open the verified installer
         uint32_t shimAbi = SFS_SHIM_ABI;  // 0 = never install engine libraries
-        juce::String host = "your DAW";
+        juce::String host = UpdateText::hostName(false);
         juce::File engines = EngineStore::defaultFolder();
         std::function<void()> engineInstalled;  // called on the worker thread
     };
@@ -450,7 +451,7 @@ public:
         const juce::ScopedLock guard(lock);
         state = State::installed;
         restart = true;
-        text = r->version.text + " installed. Restart " + opt.host + " to finish";
+        text = UpdateText{opt.host}.installed(r->version.text);
     }
 
     // Which installed copies to replace: every format already in the user folder,
@@ -555,7 +556,7 @@ private:
         const auto file = opt.downloads.getChildFile("Spectral-Temper-" + r.version.text + "-setup.exe");
         if (!writeWhole(file, package.getData(), package.getSize())) return fail("Cannot save the installer");
         if (opt.launchInstaller && !file.startAsProcess()) return fail("Cannot open the installer");
-        set(State::installed, "Installer opened. It asks to close " + opt.host + ", then restart it");
+        set(State::installed, UpdateText{opt.host}.installerOpened());
         const juce::ScopedLock guard(lock);
         restart = true;
     }

@@ -18,7 +18,7 @@
 
 **Three rare faults with many copies open are gone.** One copy could miss its engine during an update. When two hosts updated at the same moment, one could say that the update failed. A copy deleted at the wrong moment could stay on an internal list.
 
-**The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart.
+**The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart. After the install it now tells you in plain words what to do.
 
 **Restart your DAW once after this update.** It replaces the whole plug-in.
 

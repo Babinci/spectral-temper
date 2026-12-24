@@ -22,7 +22,7 @@ A constant cut simply turns a tone down. If the gain follows individual waves, i
 
 - **Swallow** smooths the detected energy over 2 ms before converting it to gain. Its fast level tracker also adapts to pitch, so the low end has more time to settle.
 - **Heron** changes its whole filter in small steps and fades from one to the next.
-- **Canopy** spreads the work over overlapping bands and moves their gains between updates. A **shelf** has its own few filters and moves them with one smooth level.
+- **Canopy** spreads the work over overlapping bands and moves their gains between updates. With Canopy and Swallow, a **shelf** has its own fixed filters and moves their gains the same way. With Heron it is part of the one filter.
 
 ## Reading the measurements
 

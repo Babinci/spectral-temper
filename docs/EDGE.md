@@ -53,8 +53,4 @@ A high shelf at 3 kHz, noise and a tone at 4.7 kHz:
 
 All values in dB, both tables. 48 kHz, Heron, Live, 12 dB/oct, Threshold +20 dB, point −16 dB, Depth 50%, main Sharpness 33%, Knee 6 dB, 18 dB Max cut, 100% wet.
 
-## Processor load
-
-A shelf that reacts takes some processing. On my Linux PC (Core i5-13600KF) the whole VST3 used about **2.4%** of one core with one shelf and **3.6%** with six. One bell took 0.8% and six bells 1.4%. That is the average of five renders of a one-minute mix in REAPER, with the window closed.
-
 [How the filters work](FILTER-DESIGN.md) · [Back to Spectral Temper](../README.md)

@@ -29,15 +29,13 @@ Turn **Delta** off, match the level with **Output** and compare in the mix. [Sou
 
 Choose the filter from **FILTER** at the top of the window.
 
-![The filter list open: Heron, Canopy and Swallow](../screenshots/guide.png)
-
 ## Heron (default)
 
 *Tame the note that keeps ringing.*
 
 Use **Heron** when the same frequency sticks out on different notes. It works on its own: pull **Threshold** down and it cuts whatever sticks out. Add a point where you want more or less of that.
 
-**Sharpness** sets the width. At 0% the sound around the peak comes down with it, like a wide, gentle bell. At 100% only the peak goes. Turn it up while the song plays and watch the coral curve get narrow.
+**Sharpness** sets the width. At 0% the sound around the peak comes down with it, like a wide, gentle bell, and the cut is shallower. At 100% only the peak goes. Turn it up while the song plays and watch the coral curve get narrow.
 
 **Live** adds zero delay. **Efficient** uses less processor and your DAW makes up for the delay. Both cut the same.
 

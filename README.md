@@ -2,6 +2,8 @@
 
 **A free plug-in that turns harsh sound down while it sticks out, and backs off in between.**
 
+Pull the gold **Threshold** line down and it finds the harsh frequencies by itself, across the whole spectrum. Points on the line tell it where to cut more and where to cut less.
+
 <img src="screenshots/first-opening.png" width="800" alt="Spectral Temper just after opening. A mix plays under the gold line with three example points, and hardly anything is cut">
 
 *This is how it opens. The gold line sits high, so only what clearly sticks out is cut. Pull **Threshold** down and more of the sound gets tamed. **Max cut** starts at 24 dB, the top of its range. Lower it when a cut goes too deep. The three points are examples you can move or delete.*
@@ -12,9 +14,9 @@
 
 - **Harsh spots in a voice.** A ringing note, a sharp S or a broad harsh area. Put a point on it and pull it down. The cut comes only when it sticks out.
 - **Balance of a full mix or master.** Broad points hold mud and glare back when they build up. Set **Max cut** to a few dB.
-- **Gentle wide shelves.** Ease the whole top or bottom end down a little, only while that end is loud.
+- **Gentle wide shelves.** Ease the whole top or bottom end down a little, only while something there sticks out.
 
-I pushed Heron, the default filter, to **18 dB of gain reduction** and it sounded natural to me, controlling what I wanted. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
+**Sharpness** sets how wide each cut is. With Heron, the default filter, a cut at 2 kHz is at least 1.5 octaves wide at 0% and at most a fifth of an octave at 100%. You can ease a whole area or take out one ringing note. With Swallow, **Q** sets the width instead. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
 
 **1.6.3** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
 
@@ -33,7 +35,7 @@ ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/mai
 
 <img src="screenshots/demos/drag-and-drop.webp" width="600" alt="Double-clicking the gold line on a peak, pulling the point down, then holding Listen and sweeping to find the note">
 
-**Threshold** sets how soon it cuts, **Depth** how strongly, and **Max cut** is the limit. In the bass, Heron can cut much deeper than a high Max cut.
+**Threshold** sets how soon it cuts, **Depth** how strongly, and **Max cut** is the limit. Two exceptions: in the bass, Heron can cut much deeper than a high Max cut, and Canopy can pass it when Sharpness, or the **Sharp** of a point, is near 100%.
 
 ## Points
 
@@ -45,18 +47,18 @@ A point is a bell on the gold line. It reacts to how far a frequency sticks out 
 
 **Move several points together.** Draw a box around them and change Freq, Threshold, Q or Steepness once. They keep their proportions. If one point is twice as narrow as another, it stays twice as narrow. When the first one reaches its limit, they all stop.
 
-**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**. Only in the bass can a cut still go deeper. Shelves don’t add up. The deepest one wins. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to Max cut, so together they can go twice as deep.
+**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**. In the bass a cut can still go deeper. Shelves don’t add up. The deepest one wins. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to Max cut, so together they can go twice as deep.
 
 ## Shelves that move with the song
 
-A shelf reacts to how loud its whole side gets. Right-click the graph, add a **High shelf** where the cymbals start to crowd the vocal and pull it down until the top settles on the loud hits. The coral curve shows how much comes out. The shelf pictures use **View → Cut curtain**, which draws the cut as a curve from the top.
+A shelf reacts to what sticks out anywhere on its side. Right-click the graph, add a **High shelf** where the cymbals start to crowd the vocal and pull it down until the top settles on the loud hits. The coral curve shows how much comes out. The shelf pictures use **View → Cut curtain**, which draws the cut as a curve from the top.
 
 <img src="screenshots/demos/shelf-gentle.webp" width="600" alt="A wide high shelf on a full mix. The coral curve eases the whole top end down by a couple of dB and moves with the music">
 
 - **Q** sets how far the flat side reaches past the dot. **Steepness** sets how fast the line comes back.
 - **Sharp** decides what comes down. At 0% the whole side moves together. At 100% the shelf mostly cuts the peaks on it. A ringing note that stands out of noise comes down further as you raise Sharp. A loud note that is already close to Max cut gets about the same. The sound between the peaks usually comes back, but with a very low threshold on a dense track it can get darker instead.
 - **Edge** adds cut at the very bottom of a low shelf or the very top of a high shelf.
-- **Max cut** is the limit for all of it together. You can use as many shelves as you have points.
+- **Max cut** is the limit for all of it together. With Heron the bass can still go deeper. You can use as many shelves as you have points.
 
 [Measured shelf curves](docs/EDGE.md)
 
@@ -104,12 +106,12 @@ The cut moves smoothly and the audio runs at the project sample rate. [Why there
 
 </details>
 
-The pictures are silent recordings of the plug-in window. The voice and the mix are real recordings under open licences, the rest is made-up test sound. [Who sang and played](screenshots/SOURCES.md)
+The pictures are silent recordings of the plug-in window. The moving pictures were recorded in 1.6.1. The ones with Heron, the default filter, look different now, because Heron cuts deeper at the same settings since 1.6.2. The voice and the mix are real recordings under open licences, the rest is made-up test sound. [Who sang and played](screenshots/SOURCES.md)
 
 ## Compatibility and honest limits
 
 - **Same sound in JSFX, VST3 and CLAP.** Stereo inserts in all three formats. In the REAPER JSFX, a point’s **Max cut**, **Edge** and threshold below −36 dB are saved with the project but have no automation envelope. In the VST3 and CLAP you can automate every point control. The ReaPack script keeps its original filename inside `Effects/` so updates do not break saved sessions. [Parameter and delay details](docs/FILTER-DESIGN.md)
-- **Projects.** Projects from 1.5.0 sound the same until you change a shelf. A VST3 or CLAP project saved with this version needs this version: 1.5.0 opens the plug-in with its starting values. Keep a copy of the project before you update. The REAPER JSFX keeps its settings both ways.
+- **Projects.** Projects that use Heron and were saved before 1.6.2 will sound different, because 1.6.2 repaired that filter. A VST3 or CLAP project saved with 1.6.3 needs 1.6.1 or newer: 1.5.0 and older open the plug-in with its starting values. Keep a copy of the project before you update.
 - **Testing.** Live-tested in REAPER `v7.86` on Linux as JSFX, VST3 and CLAP. The Windows x64 and macOS universal builds compile in CI, are **unsigned** / ad-hoc-signed (not notarized), and are not yet tested on physical Windows or Mac hardware.
 - **No Audio Unit (AU) yet.** Logic Pro needs one. Use a stereo track in hosts that separate mono and stereo inserts.
 

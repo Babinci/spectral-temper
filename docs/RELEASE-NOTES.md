@@ -19,4 +19,6 @@ Double-click on **Max cut** and the **Init** preset both go to 24 dB. The other 
 
 **In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, as it now is in a new copy, and the curve does not show it. If the bass gets thin, lower **Max cut** or raise **Low edge** in **Advanced**.
 
+**Canopy can also pass Max cut** when **Sharpness**, or the **Sharp** of a point, is near 100%.
+
 [Choosing a filter](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/WHY-THE-FILTERS.md) · [Filter design](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/FILTER-DESIGN.md) · [Controls by ear](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/GLOSSARY.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/INSTALL.md)

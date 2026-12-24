@@ -1,6 +1,6 @@
 # Where the pictures come from
 
-Every picture is the real plug-in window, recorded by [`tools/capture_demos.py`](../tools/capture_demos.py) with the VST3 in REAPER on Linux. The animations are silent. The recordings themselves are not in this repository.
+Every picture is the real plug-in window, recorded by [`tools/capture_demos.py`](../tools/capture_demos.py) with the VST3 in REAPER on Linux. The animations are silent. The moving pictures were recorded in 1.6.1. The ones with Heron, the default filter, look different now, because Heron cuts deeper at the same settings since 1.6.2. `spectrum.png`, `controls.png`, `edge-low.png` and `edge-high.png` are from 1.6.1 too. The recordings themselves are not in this repository.
 
 ## Recordings
 

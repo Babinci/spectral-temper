@@ -78,6 +78,14 @@ target_compile_definitions(sfs_host PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROW
 target_link_libraries(sfs_host PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
 add_dependencies(sfs_host Shaper_VST3 Shaper_CLAP)
 add_test(NAME update_unit COMMAND sfs_update unit)
+# The built CLAP in a host that follows its notices: every filter change arrives, with the delay the host was told.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(sfs_clap_delay clap_delay.cpp)
+    target_compile_features(sfs_clap_delay PRIVATE cxx_std_20)
+    target_link_libraries(sfs_clap_delay PRIVATE clap ${CMAKE_DL_LIBS})
+    add_dependencies(sfs_clap_delay Shaper_CLAP)
+    add_test(NAME clap_delay COMMAND sfs_clap_delay "$<TARGET_FILE:Shaper_CLAP>")
+endif()
 # In-place engine updates: EngineSwap with fake engines, real shared-library EngineStore and EngineHub.
 juce_add_console_app(sfs_swap PRODUCT_NAME sfs_swap)
 target_sources(sfs_swap PRIVATE swap.cpp)

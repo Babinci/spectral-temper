@@ -684,8 +684,9 @@ private:
         const int look10 = juce::jlimit(0, 400, (int)std::floor(10.0 * paramToEngine(185) + 0.5));
         const bool wantLive = paramToEngine(151) < 0.5f;
         const bool focus = paramToEngine(282) < 0.5f;
+        // The same rule as ft_release_delay() in the script. tests/clap_delay.cpp compares the two.
         const int desired = wantLive ? 0 :
-            (focus ? juce::jmax(8, (int)std::floor(0.003 * sr + 0.5)) : 0)
+            (focus ? (sr >= 88200.0 ? 2048 : 1024) : 0)
             + juce::jmin(16383, (int)std::floor(0.001 * sr * (look10 * 0.1) + 0.5));
         if (desired == getLatencySamples()) { pendingDelay = -1; restartSent = false; return; }
         const auto now = juce::Time::getMillisecondCounterHiRes();

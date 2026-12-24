@@ -6,6 +6,8 @@
 
 **Switching a Swallow point is smooth too.** The same short fade covers switching it on or off, deleting it, and changing its channel or shape.
 
+**In the CLAP, a filter change in Efficient always takes effect.** With some Lookahead settings the old filter could go on playing, since 1.6.2. CLAP only. Restart your DAW once after the update to get this repair.
+
 **Heron needs a little less processor.** Measured on Linux in Live: about 6 percent less in the VST3 and CLAP, about 4 percent less in the REAPER script.
 
 **Swallow takes more processor while its points move**, because two settings run during the short fade: about 3 percent more with one point, up to 43 percent more with 32 points moving at once. Points that stand still cost about the same.

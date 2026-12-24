@@ -6,13 +6,14 @@
 
 - **Moving a Swallow point.** Drag it, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays.
 - **Switching a Swallow point.** Turn it on or off, delete it, or give it another channel or shape.
+- **In the CLAP, a filter change in Efficient always takes effect.** With some Lookahead settings the old filter could go on playing, since 1.6.2. CLAP only.
 - **Heron needs a little less processor.** Measured on Linux in Live: about 6 percent less in the VST3 and CLAP, about 4 percent less in the REAPER script.
 - **Swallow takes more processor while its points move**, because two settings run during the short fade: about 3 percent more with one point, up to 43 percent more with 32 points moving at once. Points that stand still cost about the same.
 
 ## Before you update
 
 - **Your projects sound the same**, except in the moments when a Swallow point changes.
-- **Restart your DAW once after Update**, before you add another copy of the plug-in. Take care with this if you come from 1.4.0: a VST3 copy added before the restart can close REAPER.
+- **Restart your DAW once after Update**, before you add another copy of the plug-in. **Update** replaces the whole plug-in this time. Take care with this if you come from 1.4.0: a VST3 copy added before the restart can close REAPER.
 - **Coming from 1.6.2 or older?** A new copy starts with **Max cut** at 24 dB instead of 3 dB. Existing projects keep theirs. [What changed in 1.6.3](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.3)
 - **Coming from 1.6.1 or older?** Projects that use Heron will sound different, because 1.6.2 repaired that filter. [What changed in 1.6.2](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.2)
 - **A VST3 or CLAP project saved here needs 1.6.1 or newer.** 1.5.0 and older open the plug-in with its starting values.

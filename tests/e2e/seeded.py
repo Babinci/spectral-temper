@@ -75,6 +75,8 @@ BUGS = [
     {"name": "Reported delay one sample off", "stage": "twin", "edits": [(JSFX, "\npdc_delay=res_total;", "\npdc_delay=res_total+1;")], "expect": r"latency"},
     {"name": "Project loses a setting", "stage": "shell", "expect": r"state: parameter",
      "edits": [("src/Plugin.cpp", "for (auto* p : params) out.writeFloat(p->get());", "for (auto* p : params) out.writeFloat(p==params[0] ? 30.0f : p->get());")]},
+    {"name": "The CLAP keeps the old filter after a change in Efficient (1.6.2)", "stage": "ctest", "expect": r"CTest clap_delay",
+     "edits": [("src/Plugin.cpp", "(focus ? (sr >= 88200.0 ? 2048 : 1024) : 0)", "(focus ? juce::jmax(8, (int)std::floor(0.003 * sr + 0.5)) : 0)")]},
     {"name": "CLAP renders late after an engine change (beta.6)", "stage": "reaper", "needed": PLUGINS, "parts": ("audio",), "expect": r"^first render after",
      "edits": [("src/Plugin.cpp", "            lastReportedLatency = c->latency();\n            setLatencySamples(lastReportedLatency);", "            lastReportedLatency = c->latency();\n            if (!is_clap) setLatencySamples(lastReportedLatency);"),
                ("src/Plugin.cpp", "if (getLatencySamples() != delay) setLatencySamples(delay);", "if (!is_clap && getLatencySamples() != delay) setLatencySamples(delay);")]},

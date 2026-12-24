@@ -52,7 +52,7 @@ CPUS = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os
 WORKERS = max(2, int(os.environ.get("PC_SHARE_WORKERS") or CPUS - 3))
 REAPERS = min(4, max(1, WORKERS // 3))   # private REAPERs open at the same time
 REAPER_GB, BUSY_MS = 6, 60   # room the private REAPERs need, and the longest wait of a disk they can work on
-TIMING_CTESTS = ("engine_swap", "engine_swap_host", "update_e2e")
+TIMING_CTESTS = ("engine_swap", "engine_swap_host", "update_e2e", "clap_delay")
 # The slow unit tests, and what they read besides the files on their command line. The other unit tests always run.
 SLOW_CTESTS = {"js_audio": (), "embedded_audio": (), "native_audio": (), "hover": (), "engine_swap": (), "engine_swap_host": (),
                "update_e2e": ("version.txt", "src/native/engine-abi.txt")}

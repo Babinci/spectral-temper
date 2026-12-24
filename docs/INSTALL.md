@@ -27,6 +27,6 @@ Choose one method to avoid duplicate entries. When updating a manual install, ke
 
 The native plug-ins keep the same identifiers in every version. Click the download icon beside **?** in the header (Updates) and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
 
-Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. Some updates replace the whole plug-in. **Update** does that for you too, on Windows by starting the installer. Then restart your host once. 1.6.3 is one of these.
+Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. Some updates replace the whole plug-in. **Update** does that for you too, on Windows by starting the installer. Then restart your host once. 1.6.4 is one of these.
 
 [Filter guide](WHY-THE-FILTERS.md) · [Code signing policy](CODE-SIGNING-POLICY.md) · [Release notes](RELEASE-NOTES.md) · [Credits](../CREDITS.md)

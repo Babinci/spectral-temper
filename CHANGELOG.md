@@ -8,6 +8,8 @@
 
 **Undo, Redo and A/B bring back the Filter type.** Before, they changed every other setting and left the filter as it was. The other bank keeps its filter in a saved REAPER script project too.
 
+**The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart.
+
 **Restart your DAW once after this update.** It replaces the whole plug-in.
 
 ## 1.6.4

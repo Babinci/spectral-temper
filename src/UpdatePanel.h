@@ -134,7 +134,7 @@ public:
                             juce::dontSendNotification);
         } else {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kDim));
-            howLine.setText("Updates swap the sound engine and UI live without restarting " + host + ". If latency changes, VST3 hosts apply it at next play start.",
+            howLine.setText("Some updates apply at once in every open instance. Others replace the plug-in and need one restart of " + host + ". This window says which after the install.",
                             juce::dontSendNotification);
         }
         if (s.state == S::available && s.release)

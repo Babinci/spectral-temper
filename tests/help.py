@@ -28,6 +28,11 @@ for n, title, k1, t1, k2, t2, k3, t3, k4, t4 in cards:
     if t4:
         assert 3 <= len(t4) <= 95, f"Card {n} ({title}) row 4 length {len(t4)}: {t4!r}"
 
+# An update can swap the engine live or replace the whole plug-in. No text may promise the first for every update.
+for where, text in [("script", src)] + [(f.name, f.read_text()) for f in (Path(__file__).resolve().parents[1] / "src").glob("Upda*.h")]:
+    shown = "\n".join(re.findall(r'"[^"\n]*"', text))
+    assert not re.search(r"without restarting|no DAW restart", shown, re.I), f"{where}: promises that no update needs a restart"
+assert re.search(r'"Updates",[^\n]*Some updates[^\n"]*restart', gt_block), "The Updates help card must say that some updates need a restart"
 assert "Lookahead is remembered for Efficient" in src and "Applies in Efficient only" in src
 assert '"Click: listen to this band. Drag: sweep it by ear - stops when you let go."' in src, "Missing updated Listen tooltip"
 assert "this point never cuts more than" in gt_block.lower(), "Missing plain-English per-point Max cut help"

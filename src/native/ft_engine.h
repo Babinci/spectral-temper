@@ -817,6 +817,9 @@ struct FollowState {
             }
         }
     }
+#if defined(__GNUC__)
+    __attribute__((always_inline))
+#endif
     inline void apply(FollowSlot& s, double& rl, double& rr, int cur_tick) {
         if (s.str_cur < 1e-7 && s.g_sm < 1e-7) return;
         if (s.chan == 0) {
@@ -836,6 +839,13 @@ struct FollowState {
         auto& s = slots[p];
         s.str_cur += s.str_step;
         if (!left[p]) return apply(s, l, r, phase);
+        blend(p, l, r, phase);
+    }
+#if defined(__GNUC__)
+    __attribute__((noinline))
+#endif
+    void blend(int p, double& l, double& r, int phase) {
+        auto& s = slots[p];
         double pl = l, pr = r;
         apply(previous[p], pl, pr, phase);
         apply(s, l, r, phase);
@@ -1006,8 +1016,12 @@ struct FollowState {
                 }
             }
 #endif
-            for(int k=0;k<n;++k){
+            int k=0;
+            for(;k<n && left[order[i]];++k)
                 advance(order[i], yl[k], yr[k], (tick+k)&15);
+            for(;k<n;++k){
+                s.str_cur += s.str_step;
+                apply(s, yl[k], yr[k], (tick+k)&15);
             }
         }
         for(int k=0;k<n;++k){

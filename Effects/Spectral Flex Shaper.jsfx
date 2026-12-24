@@ -918,7 +918,7 @@ ft_db0_l=ft_res(72); ft_db1_l=ft_res(72); ft_db0_r=ft_res(72); ft_db1_r=ft_res(7
 // Swallow (ft=7) private arena.
 fl_base=ft_res(32*32); sw_cut=ft_res(480); sw_z=ft_res(480); sw_u=ft_res(32); sw_sr=0;
 fl_act=ft_res(32); fl_ch=ft_res(32); fl_fc=ft_res(32);
-fl_sc=ft_res(32); fl_ss=ft_res(32);
+fl_list=ft_res(32);
 fl_tick=0; fl_tiny=0.0000000000000000000001; fl_fast=0; fl_atk=0; fl_rel=0;
 ft_active=0; ft_target=0; ft_xf_pos=0; ft_xf_from=0; rel_run=0; ft_xf_len=480; ft_native_mode=0; ft_sr=48000;
 ft_bms=0;
@@ -1359,7 +1359,7 @@ function ft_bank_reset() (
   memset(ft_db0_r,0,72); memset(ft_db1_r,0,72);
 );
 function fl_reset_all() (
-  memset(fl_left,0,32); memset(fl_base,0,1024); memset(fl_act,0,32); memset(fl_sc,0,32); memset(fl_ss,0,32);
+  memset(fl_left,0,32); memset(fl_base,0,1024); memset(fl_act,0,32); fl_count=fl_fading=0;
   fl_tick=0;
 );
 function fl_prepare(sr) (
@@ -1390,6 +1390,9 @@ function fl_set(u,f,q,db) local(w,bw,b,k,c,stp,alp,tau_fast) (
 );
 function fl_update_hop(cut_l,cut_r,hop_len) local(on,invh,pi,u,fci,qi,chi,jmp,dbl,dbr,str) (
   invh=1/max(1,hop_len); pi=0;
+  fl_count=fl_fading=fl_split=0;
+  // Slot words 29 and 30 hold strength and its increment.
+
   loop(32,
     u=fl_base+pi*32;
     fl_left[pi]=0;
@@ -1402,12 +1405,11 @@ function fl_update_hop(cut_l,cut_r,hop_len) local(on,invh,pi,u,fci,qi,chi,jmp,db
     // Retire in place in the cascade, on the original channel.
     fl_act[pi] && (!on || fl_ch[pi]!=chi || abs(fl_fc[pi]-fci)>0.000001 || abs(fl_q[pi]-qi)>0.000001) ? (
       memcpy(fl_prev+pi*32,u,32);
-      fl_prev[pi*32+29]=fl_sc[pi];
-      fl_prev[pi*32+30]=fl_ch[pi];
-      fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));
+      fl_prev[pi*32+31]=fl_ch[pi];
+      fl_fading=fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));
     );
     !on ? (
-      fl_act[pi]=0; fl_sc[pi]=fl_ss[pi]=0;
+      fl_act[pi]=0; u[29]=u[30]=0;
     ) : (
       fl_q[pi]=qi;
       jmp=!fl_act[pi] || abs(fl_fc[pi]-fci)/max(60,fci)>0.15 || fl_ch[pi]!=chi;
@@ -1416,7 +1418,7 @@ function fl_update_hop(cut_l,cut_r,hop_len) local(on,invh,pi,u,fci,qi,chi,jmp,db
       jmp ? (
         u[12]=0; u[10]=cos(u[5]); u[11]=sin(u[5]);
         u[13]=u[14]=u[15]=u[16]=u[17]=u[18]=u[19]=u[20]=u[21]=u[22]=u[26]=0;
-        fl_sc[pi]=0;
+        u[29]=0;
       );
       dbl=ft_interp_cut(cut_l,fci); dbr=ft_interp_cut(cut_r,fci);
       // A Mid or Side shelf leaves the Stereo bells alone.
@@ -1425,8 +1427,10 @@ function fl_update_hop(cut_l,cut_r,hop_len) local(on,invh,pi,u,fci,qi,chi,jmp,db
       str=min(1,max(0,str));
       // A completed ramp to silence can leave a rounding residue. Do not
       // excite the adaptive tracker with the square root of that residue.
-      abs(fl_sc[pi])<0.000000000001 ? fl_sc[pi]=0;
-      fl_ss[pi]=(str-fl_sc[pi])*invh;
+      abs(u[29])<0.000000000001 ? u[29]=0;
+      u[30]=(str-u[29])*invh;
+      fl_list[fl_count]=u; fl_count+=1;
+      chi ? fl_split=1;
     );
     pi+=1;
   );
@@ -1479,24 +1483,37 @@ function fl_apply(u,str,chi,is2) local(m,sd) (
 );
 function fl_step_sample(il,ir) local(pi,u,chi,pl,pr,x,prev,is2) (
   is2=0.7071067811865475;
-  fl_cl=il; fl_cr=ir; pi=0;
-  loop(32,
-    fl_act[pi] || fl_left[pi] ? (
-      u=fl_base+pi*32;
-      fl_sc[pi]+=fl_ss[pi];
-      chi=fl_ch[pi];
-      fl_left[pi]>0 ? (
-        pl=fl_cl; pr=fl_cr; prev=fl_prev+pi*32;
-        fl_apply(prev,prev[29],prev[30],is2);
-        x=fl_cl; fl_cl=pl; pl=x;
-        x=fl_cr; fl_cr=pr; pr=x;
-        fl_act[pi] ? fl_apply(u,fl_sc[pi],chi,is2);
-        fl_left[pi]-=1;
-        x=fl_left[pi]/fl_len; x=x*x*(3-2*x);
-        fl_cl+=x*(pl-fl_cl); fl_cr+=x*(pr-fl_cr);
-      ) : fl_apply(u,fl_sc[pi],chi,is2);
+  // The common stereo path needs neither channel conversion nor a
+  // second filter. Keep str_cur advancing even when the tracker sleeps.
+  !fl_fading && !fl_split ? (
+    fl_l=il; fl_r=ir; pi=0;
+    loop(fl_count,
+      u=fl_list[pi]; u[29]+=u[30];
+      u[29]>=0.0000001 || u[14]>=0.0000001 ? fl_run_pair(u,u[29]);
+      pi+=1;
     );
-    pi+=1;
+    fl_cl=fl_l; fl_cr=fl_r;
+  ) : (
+    fl_fading>0 ? fl_fading-=1;
+    fl_cl=il; fl_cr=ir; pi=0;
+    loop(32,
+      fl_act[pi] || fl_left[pi] ? (
+        u=fl_base+pi*32;
+        u[29]+=u[30];
+        chi=fl_ch[pi];
+        fl_left[pi]>0 ? (
+          pl=fl_cl; pr=fl_cr; prev=fl_prev+pi*32;
+          fl_apply(prev,prev[29],prev[31],is2);
+          x=fl_cl; fl_cl=pl; pl=x;
+          x=fl_cr; fl_cr=pr; pr=x;
+          fl_act[pi] ? fl_apply(u,u[29],chi,is2);
+          fl_left[pi]-=1;
+          x=fl_left[pi]/fl_len; x=x*x*(3-2*x);
+          fl_cl+=x*(pl-fl_cl); fl_cr+=x*(pr-fl_cr);
+        ) : fl_apply(u,u[29],chi,is2);
+      );
+      pi+=1;
+    );
   );
   fl_tick=(fl_tick+1)&15;
   ft_wl=ft_flush(fl_cl); ft_wr=ft_flush(fl_cr);

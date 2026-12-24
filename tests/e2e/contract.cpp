@@ -2,6 +2,7 @@
 // The filter contract: what every filter must do in the sound. docs/FILTER-CONTRACT.md explains it, contract.txt holds
 // the numbers. Everything here is measured as output against input on synthetic sounds. What the detector asks for
 // (dsp_cut_l) is never read, because a filter may ignore it.
+//   sfs_contract controls <contract.txt> <fx.jsfx>             automation, routing and monitoring
 //   sfs_contract run      <contract.txt> <fx.jsfx> <shard/shards>   one line per promise, PASS, FAIL or KNOWN
 //   sfs_contract original <contract.txt> <fx.jsfx> <shard/shards>   the same for a script from before the Filter menu, as Heron
 //   sfs_contract misses   <contract.txt> <fx.jsfx> <shard/shards>   how far each broken promise misses, without the exceptions
@@ -125,6 +126,139 @@ void say(const Contract& c,const std::string& name,const std::string& filter,boo
   std::printf("%s %s | %s%s\n",word,name.c_str(),text.c_str(),why.c_str()); std::fflush(stdout); failures+=!ok; }
 template<class... A> std::string text(const char* f,A... a){ char b[400]; std::snprintf(b,sizeof b,f,a...); return b; }
 
+// Keep one running instance across automation steps. Input and output keep
+// their original sample positions, so a wrong delay cannot align itself away.
+struct Probe {
+  Fx fx;
+  static constexpr int block=256;
+  int rate=48000;
+  Probe(const Bench& b,int filter,int efficient,Params controls):fx(b.fx) {
+    for(int j=0;j<32;j++) fx.set(24+4*j,0);
+    // Full depth, no tilt or transient protection. No lookahead.
+    for(auto [id,v]:Params{{1,100},{2,18},{4,0},{5,100},{6,0},{8,50},{9,12},{10,70},
+                           {12,0},{14,18},{18,1},{152,double(efficient)},{186,0},{b.filter_slider,double(filter)}})
+      fx.set(id,v);
+    for(auto [id,v]:controls) fx.set(id,v);
+    fx.start(rate,block);
+    const ysfx_time_info_t play{120,1,0,0,{4,4}};
+    ysfx_set_time_info(fx.p,&play);
+  }
+  void button(const char* name,int value) {
+    auto* p=fx.var(name);
+    require(p,name);
+    *p=value;
+  }
+  Signal play(const Signal& input) {
+    Signal y=input;
+    require(y.n%block==0 && y.ch==2,"stereo probe needs whole blocks");
+    for(long i=0;i<y.n;i+=block){
+      double* channels[]={y.x.data()+i,y.x.data()+i+y.n};
+      fx.run(channels,2,block);
+    }
+    for(double sample:y.x) require(std::isfinite(sample),"non-finite output in control probe");
+    return y;
+  }
+  Got measure(const Signal& input,double tone) {
+    const auto y=play(input);
+    Got g;
+    g.tone=tone;
+    g.rate=rate;
+    // Stationary signal. Leave a second for all ramps to settle.
+    for(int c:{0,1}){
+      g.in[c]=power(input.x.data()+c*input.n,rate,input.n);
+      g.out[c]=power(y.x.data()+c*y.n,rate,y.n);
+    }
+    return g;
+  }
+};
+
+void controls(Bench& b){
+  Scene s;
+  const auto mono=play_scene(s,2*48000);
+  s.where="wide";
+  const auto stereo=play_scene(s,2*48000);
+  s.rate=88200;
+  const auto highRate=play_scene(s,512*Probe::block);
+  const Params point{{24,1},{25,2000},{26,-24},{27,.8}};
+  for(int fi=0;fi<int(b.filters.size());fi++) for(int eff:{0,1}){
+    const auto& filter=b.filters[fi];
+    const std::string label=filter+(eff?" Efficient":" Live");
+    auto check=[&](const std::string& name,bool ok,const std::string& detail){
+      say(b.c,"controls "+label+", "+name,filter,ok,99,detail);
+    };
+    if(filter=="Heron"){
+      // A fresh instance at each setting cannot catch a stale width cache.
+      Probe sweep(b,fi,eff,{{2,-6},{8,0}});
+      const auto broad=sweep.measure(mono,2000);
+      sweep.fx.set(8,150); // 100% on the panel
+      const auto narrow=sweep.measure(mono,2000);
+      sweep.fx.set(8,0);
+      const auto back=sweep.measure(mono,2000);
+      const double a=broad.width(),z=narrow.width(),r=back.width();
+      check("Sharpness automation",a>=1.5 && z>=0 && z<=.2 && r>=1.5 && narrow.heard(0)<=-16.2,
+            text("0, 100, 0 percent: %.2f, %.2f, %.2f octaves, peak %.2f dB at 100 percent",a,z,r,narrow.heard(0)));
+
+      // Last slot, no other active points. A missing point must fail too.
+      Probe last(b,fi,eff,{{148,1},{149,2000},{150,-24},{151,.8}});
+      const double full=-last.measure(mono,2000).heard(0);
+      last.fx.set(4032,3);
+      const double capped=-last.measure(mono,2000).heard(0);
+      check("P32 Max cut",full>=16.2 && capped>=2.7 && capped<=3.3,
+            text("P32 at 2 kHz cuts %.2f dB with global 18 and %.2f dB with local 3",full,capped));
+    }
+
+    // An independent dry reference on both channels after a stopped rate change.
+    Probe bypass(b,fi,eff,point);
+    bypass.play(stereo);
+    const ysfx_time_info_t stop{120,0,0,0,{4,4}};
+    ysfx_set_time_info(bypass.fx.p,&stop);
+    bypass.fx.start(88200,Probe::block);
+    bypass.fx.set(6,6);
+    bypass.button("lab_bypass",1);
+    const auto dry=bypass.play(highRate);
+    const int delay=eff && filter=="Heron"?2048:0;
+    double error=0;
+    for(int c:{0,1}) for(long i=88200;i<dry.n;i++){
+      long k=c*dry.n+i;
+      error=std::max(error,std::abs(dry.x[k]-highRate.x[k-delay]));
+    }
+    check("stereo bypass and delay",bypass.fx.delay()==delay && error<1e-8,
+          text("88.2 kHz: expected %d samples, reported %d, peak dry error %.3g",delay,bypass.fx.delay(),error));
+
+    // The full-wet output plus Delta must reconstruct the actual input.
+    // The quarter blend must also obey the Output trim, on both channels.
+    auto render=[&](Params changes){
+      Probe track(b,fi,eff,merge(point,changes));
+      return track.play(stereo);
+    };
+    const auto wet=render({}),mixed=render({{5,25},{6,9}}),delta=render({{5,0},{153,1}});
+    const double gain=std::pow(10.,9./20);
+    const int lag=eff && filter=="Heron"?1024:0;
+    double blendError=0,deltaError=0,removed=0;
+    for(int c:{0,1}) for(long i=48000;i<wet.n;i++){
+      const long k=c*wet.n+i;
+      const double x=stereo.x[k-lag],w=wet.x[k];
+      removed=std::max(removed,std::abs(x-w));
+      blendError=std::max(blendError,std::abs(mixed.x[k]-gain*(.75*x+.25*w)));
+      deltaError=std::max(deltaError,std::abs(w+delta.x[k]-x));
+    }
+    check("Mix Output Delta",removed>.01 && blendError<1e-6 && deltaError<1e-6,
+          text("peak removed %.3g, error at 25 percent and +9 dB %.3g, Delta error %.3g",removed,blendError,deltaError));
+
+    // The quiet target needs more than the maximum 4x compensation.
+    // A neighbouring loud tone must not leak into the audition.
+    Probe listen(b,fi,eff,merge(point,{{27,4}}));
+    listen.button("solo_slot",0);
+    Signal pair{2,mono.n,V(2*mono.n)};
+    for(long i=0;i<pair.n;i++)
+      pair.x[i]=pair.x[i+pair.n]=.02*std::sin(2*M_PI*2000*i/48000)+.2*std::sin(2*M_PI*500*i/48000);
+    const auto solo=listen.measure(pair,2000);
+    const double target=solo.heard(0),other=solo.band(500);
+    check("Listen gain",target>=11 && target<=12.2 && other<-35,
+          text("quiet 2 kHz %+.2f dB, loud 500 Hz %+.2f dB",target,other));
+  }
+}
+
 void run(Bench& b,int index,int count,bool show){
   std::map<std::string,int> groups;   // lines that share renders stay in one shard
   for(size_t fi=0;fi<b.filters.size();fi++) for(auto& l:b.c.lines) for(int eff:{1,0}){
@@ -187,9 +321,10 @@ void lists(Bench& b){
 }
 
 int main(int argc,char** argv) try {
-  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="steady"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
+  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="controls"||cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="steady"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
   Bench b(argv[2],argv[3],cmd.find("original")!=std::string::npos);
   misses=cmd=="misses"; if(cmd=="lists") lists(b);
+  else if(cmd=="controls") controls(b);
   else if(cmd=="steady"){ require(argc>5,"steady needs two scripts and a shard"); Bench now(argv[2],argv[4],false); const std::string sh=argv[5]; steady(b,now,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1))); }
   else { const std::string sh=argc>4?argv[4]:"0/1"; run(b,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1)),cmd.rfind("show",0)==0); }
   return failures?1:0;

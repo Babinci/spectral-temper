@@ -16,6 +16,18 @@ UPDATE = {"stage": "update", "needed": PLUGINS}
 CONTRACT = {"stage": "contract"}
 
 BUGS = [
+    {"name": "Sharpness sticks after passing zero", **CONTRACT, "expect": r"^controls Heron .*Sharpness automation",
+     "edits": [(JSFX, "slider8!=dsp_last_sharpness ||", "(dsp_last_sharpness!=0 && slider8!=dsp_last_sharpness) ||")]},
+    {"name": "The last point reads the previous Max cut", **CONTRACT, "expect": r"^controls Heron .*P32 Max cut",
+     "edits": [(JSFX, "function pmaxcut(i) (native_mc_sliders", "function pmaxcut(i) (i=min(i,30); native_mc_sliders")]},
+    {"name": "Bypass copies the left channel to the right", **CONTRACT, "expect": r"^controls Heron .*stereo bypass and delay",
+     "edits": [(JSFX, "bypass_mix==1 ? (spl0=dsp_dry_l; spl1=dsp_dry_r;", "bypass_mix==1 ? (spl0=dsp_dry_l; spl1=dsp_dry_l;")]},
+    {"name": "Mix snaps to half steps", **CONTRACT, "expect": r"^controls Heron .*Mix Output Delta",
+     "edits": [(JSFX, "dsp_mix_next=slider5*.01;", "dsp_mix_next=floor(slider5*.02+.5)*.5;")]},
+    {"name": "Listen loses its level compensation", **CONTRACT, "expect": r"^controls Heron .*Listen gain",
+     "edits": [(JSFX, "ear_match=min(4,max(1,sqrt", "ear_match=min(1,max(1,sqrt")]},
+    {"name": "Efficient reports one hop too little at 88.2 kHz", **CONTRACT, "expect": r"^controls Heron Efficient, stereo bypass and delay",
+     "edits": [(JSFX, "\npdc_delay=res_total;", "\npdc_delay=res_total-(srate>=88200 && srate<96000 && !live ? 1024 : 0);")]},
     {"name": "A test version is offered", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r": a test version is not offered \|",
      "edits": [("src/Updater.h", "v->parts[3] != INT_MAX || ", "")]},
     {"name": "A public version is never offered", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r"to the next.*: found",

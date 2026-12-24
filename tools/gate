@@ -238,6 +238,7 @@ class Gate:
         n = max(16, WORKERS)
         jobs = [(6, (kind, i), (tool, "run", lines, fx, f"{i}/{n}"), self.env) for kind, fx in fxs.items() for i in range(n)]
         jobs += [(1, (kind, "lists"), (tool, "lists", lines, fx), self.env) for kind, fx in fxs.items()]
+        jobs += [(3, (kind, "controls"), (tool, "controls", lines, fx), self.env) for kind, fx in fxs.items()]
         pairs = []
         if self.source == ROOT:
             pairs = self.quiet_commits()
@@ -431,7 +432,7 @@ class Gate:
         """One line per filter. A known fault is still a fault, so green alone would say too much."""
         found = {}
         for kind, d in self.contract_lines:
-            if m := re.match(r"(?:cut|least|narrows|drawn|limit|same|still|moves) (\w+) .*?(?= \((?:js|native)\) \|)", d):
+            if m := re.match(r"(?:cut|least|narrows|drawn|limit|same|still|moves|controls) (\w+) .*?(?= \((?:js|native)\) \|)", d):
                 found.setdefault(m[1], {}).setdefault(kind, set()).add(m[0])
         total = 0
         if found:

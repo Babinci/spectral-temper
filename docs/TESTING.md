@@ -51,6 +51,22 @@ The test REAPERs work in memory, because a busy disk holds them up so long that 
 
 While sound plays, the three editors are compared by the average of twelve pictures, because each one draws at its own moment. Labels, handles and the trigger line are also checked one by one. These checks do not see a fault that shows for a moment only, or a curve that moves right but a little late.
 
+## Five control checks in the sound
+
+These measure the output while one copy keeps running, because a fault can hide when every value starts a fresh copy:
+
+`build-gate/tests/e2e/sfs_contract controls tests/e2e/contract.txt build-gate/lab/working.jsfx`
+
+Use `working.native.jsfx` for the native engine. The contract stage runs the script in quick and both in full.
+
+- Heron's Sharpness goes from 0 to 100% and back during playback. The cut must get narrow and wide again.
+- Point 32 alone cuts about 18 dB, then 3 dB after its own Max cut is set.
+- After a change from 48 to 88.2 kHz, Bypass gives back both channels unchanged, exactly as late as the plug-in reports.
+- 25% Mix with +9 dB Output is the exact blend of the dry and the filtered sound. At 0% Mix, Delta still gives what the filter takes away.
+- Listen brings up a quiet 2 kHz tone and keeps out a loud tone at 500 Hz.
+
+All five run in Live and Efficient, the last three with every filter. They set the values directly, so they do not check mouse, menus or automation from REAPER.
+
 ## Set up once
 
 You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv](https://docs.astral.sh/uv/), REAPER, Xvfb, `xdotool` and `xwd`. If a tool is not on your `PATH`, name it in `~/.config/sfs-gate.env`:

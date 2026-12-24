@@ -1,5 +1,13 @@
 # Spectral Temper
 
+## Unreleased
+
+**One undo after a drag goes back exactly one step.** Until now REAPER needed about half a second to put an edit on its undo list. An undo before that also took back the step before it. The VST3 and CLAP now list the edit when you let go of the mouse.
+
+**In the REAPER script** an early undo is repaired when the step before it was also made in Spectral Temper. If that step was made elsewhere in REAPER, wait half a second before you undo.
+
+**Restart your DAW once after this update.** It replaces the whole plug-in.
+
 ## 1.6.4
 
 **Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays. A new place or **Q** fades in within 3 ms, **Threshold** and **Depth** glide to their new value. Before, a new place or **Q** was a small jump you could hear as a click.

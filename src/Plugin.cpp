@@ -19,6 +19,7 @@
 #include "EngineHub.h"
 #include "EngineSwap.h"
 #include "FeedbackPanel.h"
+#include "HostUndo.h"
 #include "SfsLookAndFeel.h"
 #include "UpdatePanel.h"
 
@@ -168,6 +169,7 @@ public:
         setLatencySamples(lastReportedLatency);
         swap.prepare(44100, 512, std::move(core));
         hub->add(this);
+        if (is_clap && reaperHost) hostUndo.connectClap();
     }
     ~Shaper() override { hub->remove(this); }
 
@@ -647,6 +649,8 @@ private:
     inline static std::atomic<double> lastAttachMs{0};
     std::atomic<bool> pendingConfirmation{false};
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
+    sfs::HostUndo hostUndo;
+    void setIHostApplication(Steinberg::FUnknown* host) override { if (reaperHost) hostUndo.connectVst3(host); }
     void setIComponentHandler(Steinberg::FUnknown* value) override {
         if (!reaperHost) return;
         // Use the header-local ID so the shared CLAP target needs no VST3 wrapper symbols.
@@ -851,6 +855,7 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         if (double os = 0; core->getVarIf("old_shapes", os) && os != (double)oldShapes)
             owner.oldShapes.store((juce::uint32)std::llround(os));
 
+        bool ended = false;
         for (int i = 0; i < count; ++i) {
             auto* p = owner.params[(size_t)i];
             const float v = (float)api->get_param(core->handle, (uint32_t)i);
@@ -869,8 +874,13 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
             if (!buttons && touching[(size_t)i]) {
                 p->endChangeGesture();
                 touching[(size_t)i] = false;
+                ended = true;
             }
         }
+        // The notches of one wheel turn stay one step, which REAPER joins by itself.
+        double turning = 0;
+        core->getVarIf("wheel_active", turning);
+        if (ended && wheel == 0 && turning == 0) owner.hostUndo.listEdit();
         if (double action = 0; core->getVarIf("native_about", action) && action != 0.0) {
             core->setVar("native_about", 0.0);
             if (menuOpen) juce::PopupMenu::dismissAllActiveMenus();

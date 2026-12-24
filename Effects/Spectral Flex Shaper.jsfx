@@ -4347,6 +4347,7 @@ file_avail(0)<0 ? (
   );
   // The view: older projects have none and open in Cut curtain. Only the first load sets it, so undo never switches the view.
   view_saved=0; file_var(0,view_saved);
+  state_read=time_precise();
   !view_loaded ? (carved=view_saved>.5; view_loaded=1;);
 );
 
@@ -5081,21 +5082,17 @@ function restore(p) local(i) (
 );
 function remember_tag(tag) (capture(pending); pending_tag=tag;);
 function checkpoint() (
+  edit_time=now;
   head==16 ? (memcpy(history,history+382,15*382); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
   memcpy(history+382*head,pending,382); hist_lbl[head]=pending_tag; head+=1; end_hist=head;
 );
-// A change from outside, most often the host's own undo. When it brings back a state from this list,
-// the steps from there on are gone, and an arrow that still offers them would lie.
-function forget_undone() local(i,j,p,same) (
-  capture(now_state);
-  j=0; while(j<end_hist) (
-    p=history+382*j; same=p[381]==now_state[381];
-    i=0; while(same && i<381) (
-      abs(p[i]-now_state[i])>(i>=221 && i<253 ? .0000008 : .00001*max(1,abs(p[i]))) ? same=0;
-      i+=1;
-    );
-    same ? (j>=head ? head=0 : head=j; end_hist=head; repaint=1; j=end_hist;) : j+=1;
+function is_now(p) local(i,same) (
+  same=p[381]==now_state[381];
+  i=0; while(same && i<381) (
+    abs(p[i]-now_state[i])>(i>=221 && i<253 ? .0000008 : .00001*max(1,abs(p[i]))) ? same=0;
+    i+=1;
   );
+  same;
 );
 function commit() (own_edits+=1; edit_revision=(edit_revision+1)%8388608; sliderchange(-1); repaint=1;);
 // Shelves that took the new sound during an edit: end their automation with it.
@@ -5110,6 +5107,21 @@ function adopted_end() local(j,pid) (
     );
   );
   adopted=0;
+);
+// A change from outside, most often the host's own undo. When it brings back a state from this list,
+// the steps from there on are gone, and an arrow that still offers them would lie.
+// REAPER lists an edit about half a second after its end. An undo before that misses the edit and takes back
+// the one before it too. That one comes back here, so a single undo is a single step.
+function forget_undone() local(j) (
+  capture(now_state);
+  j=head==end_hist && is_now(history+382*(head-1)) ? head-1 : 0;
+  while(j<end_hist && !is_now(history+382*j)) (j+=1;);
+  j<end_hist ? (
+    head==end_hist && j<head-1 && now-edit_time<.7 && state_read>edit_time ? (
+      head-=1; restore(history+382*head); commit();
+    ) : head=j>=head ? 0 : j;
+    end_hist=head; repaint=1;
+  );
 );
 function record() (checkpoint(); commit(); adopted_end(););
 function travel_history(stepdir) local(p) (

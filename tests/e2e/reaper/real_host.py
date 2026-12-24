@@ -633,6 +633,52 @@ class Gate:
                 if playing:
                     self.stop()
 
+    def early_undo(self):
+        """An undo 150 ms after a drag, before REAPER's own listing, takes back that drag and nothing else."""
+        self.reopen()
+        self.editors()
+        px = round(47 + 1011 * np.log(500.0 / 20.0) / np.log(1000.0))
+        py = round(92 + 10 + (483 - 20) * (32.0 - 12.0) / 62.0)
+        octave = round(1011 * np.log(2.0) / np.log(1000.0))
+        for k, wid in enumerate(self.ids):
+            g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+            x, y = int(g["X"]) + px, int(g["Y"]) + int(g["HEIGHT"]) - H + py
+            # The script has no way to list a step, so it can only repair an undo that also took its own step before.
+            for playing, elsewhere in ((False, False), (True, False)) + (() if k == 0 else ((False, True),)):
+                self.put({1: 22, 22: 0, 152: 0, 23: 1, 24: 500.0, 25: -10.0, 26: 1.5, 186: 0, 27: 0, 31: 0})
+                time.sleep(0.8)
+                if playing:
+                    self.play()
+                seen = [float(self.lua("return read(24)")[k])]
+                for n in range(2):
+                    mark = f"{FORMATS[k]} early {playing} {elsewhere} {n}"
+                    if n == 0 or elsewhere:
+                        self.lua(f"reaper.GetSetMediaTrackInfo_String(track(0),'P_NAME','{mark}',true) reaper.Undo_OnStateChangeEx2(0,'{mark}',-1,-1)")
+                    self.r.xdo("mousemove", x + n * octave, y)
+                    time.sleep(0.2)
+                    self.r.xdo("mousedown", 1)
+                    time.sleep(0.06)
+                    for s in range(1, 9):
+                        self.r.xdo("mousemove", x + n * octave + round(octave * s / 8), y)
+                        time.sleep(0.03)
+                    self.r.xdo("mouseup", 1)
+                    if n == 0:
+                        self.listed(mark, time.monotonic())
+                        time.sleep(1.0)
+                    else:
+                        time.sleep(0.15)
+                    seen.append(float(self.lua("return read(24)")[k]))
+                back = []
+                for wait in (1.5, 0.8):
+                    self.lua("reaper.Main_OnCommand(40029,0)")
+                    time.sleep(wait)
+                    back.append(float(self.lua("return read(24)")[k]))
+                if playing:
+                    self.stop()
+                ok = seen[0] < 510 < 900 < seen[1] < 1100 < 1800 < seen[2] and abs(back[0] - seen[1]) < 1 and abs(back[1] - seen[elsewhere]) < 1
+                check(f"{FORMATS[k]} early undo {'playing' if playing else 'stopped'}{' after a step elsewhere' if elsewhere else ''}", ok,
+                      f"dragged {seen[0]:.0f} to {seen[1]:.0f} to {seen[2]:.0f} Hz, one undo {back[0]:.0f}, the next {back[1]:.0f}")
+
     def point_max_cut(self):
         """Per-point Max cut caps its band across JSFX, VST3, CLAP and survives save/reopen/restart."""
         self.reopen()
@@ -1037,7 +1083,7 @@ class Gate:
 
 
 PART_WEIGHTS = {
-    "one_undo": 64, "display": 58, "audio": 38, "listen_drag": 28,
+    "one_undo": 64, "early_undo": 45, "display": 58, "audio": 38, "listen_drag": 28,
     "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9,
     "saving": 7, "automation": 6, "names": 5, "menus": 4,
 }
@@ -1082,7 +1128,7 @@ def main():
         a.add_argument("--" + name, required=True)
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("effect")
-    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
+    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
     o = a.parse_args()
     parts = [p for p in o.parts.split(",") if p]
     if o.jobs <= 1 or len(parts) <= 1:

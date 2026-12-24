@@ -55,6 +55,7 @@ REAPER_GB, BUSY_MS = 6, 60   # room the private REAPERs need, and the longest wa
 TIMING_CTESTS = ("engine_swap", "engine_swap_host", "update_e2e", "clap_delay")
 # The slow unit tests, and what they read besides the files on their command line. The other unit tests always run.
 SLOW_CTESTS = {"js_audio": (), "embedded_audio": (), "native_audio": (), "hover": (), "engine_swap": (), "engine_swap_host": (), "clap_delay": (),
+               "help": (EFFECT, "src/UpdatePanel.h", "src/Updater.h"), "release_flow": ("tools/release", "packaging", ".github/workflows"),
                "update_e2e": ("version.txt", "src/native/engine-abi.txt")}
 # Only these parts may be taken over from an earlier run. The filter tests are left out on purpose: heard width, drawn = heard,
 # Sharpness, Edge and the golden numbers run for every change. A new sweep is not on the list either, so it always runs.

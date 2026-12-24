@@ -12,5 +12,6 @@ from | 1.5.0 | 977b966ff3ff7f14b8ae841615c8a3a7a46084dbfbe5d033e680cedb5d511914
 from | 1.6.1 | 29bf9bfbfffcf541dff9267144454b286fc8327dedd310ec6a774a0aecaa378b
 from | 1.6.2 | 1ccea593df3ecad2bd30fb6af70ab9d37fa6f5c3c8d921aa03e3a5072bbde4e3
 from | 1.6.3 | c6a2ac3043fdce620bf4b94e6af459942144dd5d04be754bc8dfa2e30066586b
+from | 1.6.4 | d6b962b4751b3bc680ef3944f2197669e9436bc74542ee0e88e2a8076ddb8f5f
 through | 1.5.0 | 1.4.0
 known | 1.5.0 from 1.4.0 to *: a VST3 copy added before the restart closes REAPER | the released 1.4.0 files close REAPER here, a newer version cannot repair them. The window asks for the restart

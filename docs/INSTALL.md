@@ -1,6 +1,6 @@
-# Install Spectral Temper 1.6.4
+# Install Spectral Temper 1.6.5
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/SHA256SUMS)
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.5/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.5/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.5/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.5/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.5/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 
@@ -27,6 +27,6 @@ Choose one method to avoid duplicate entries. When updating a manual install, ke
 
 The native plug-ins keep the same identifiers in every version. Click the download icon beside **?** in the header (Updates) and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
 
-Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. Some updates replace the whole plug-in. **Update** does that for you too, on Windows by starting the installer. Then restart your host once. 1.6.4 is one of these.
+Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. Some updates replace the whole plug-in. **Update** does that for you too, on Windows by starting the installer. Then restart your host once. 1.6.5 is one of these.
 
 [Filter guide](WHY-THE-FILTERS.md) · [Code signing policy](CODE-SIGNING-POLICY.md) · [Release notes](RELEASE-NOTES.md) · [Credits](../CREDITS.md)

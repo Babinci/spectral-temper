@@ -1,16 +1,28 @@
 # Spectral Temper
 
-## Unreleased
+## 1.6.5
 
-**One undo after a drag goes back exactly one step.** Until now REAPER needed about half a second to put an edit on its undo list. An undo before that also took back the step before it. The VST3 and CLAP now list the edit when you let go of the mouse.
+**One undo after a drag goes back exactly one step in the VST3 and CLAP.** Until now REAPER needed about half a second to put an edit on its undo list. An undo before that also took back the step before it. The VST3 and CLAP now list the drag when you let go of the mouse, on a track, on a take and in a background project.
 
-**In the REAPER script** an early undo is repaired when the step before it was also made in Spectral Temper. If that step was made elsewhere in REAPER, wait half a second before you undo.
+**In the REAPER script, and after a wheel turn in all three formats,** an early undo is repaired when the step before it was also made in Spectral Temper. If that step was made elsewhere in REAPER, wait about a second before you undo.
+
+**A CLAP on a take now has undo steps at all.** REAPER did not notice its edits there.
 
 **Undo, Redo and A/B bring back the Filter type.** Before, they changed every other setting and left the filter as it was. The other bank keeps its filter in a saved REAPER script project too.
+
+**Playback starts without a pause in the VST3 and CLAP.** Each copy could hold up the sound for about 0.1 s when you pressed play.
+
+**A damaged sample from another plug-in no longer silences the sound** until you restart playback. Samples that are not a number or are above +120 dBFS are replaced by silence.
+
+**A full disk no longer closes the host.** This could happen during an update, and when the CLAP started for the first time. With a full disk or a settings folder it cannot write to, the CLAP now opens, passes the sound through, keeps the settings and says what is wrong.
+
+**Two rare faults with many copies open are gone.** One copy could miss its engine during an update. A copy deleted at the wrong moment could stay on an internal list.
 
 **The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart.
 
 **Restart your DAW once after this update.** It replaces the whole plug-in.
+
+**Your projects sound the same.** [Release notes](docs/RELEASE-NOTES.md)
 
 ## 1.6.4
 

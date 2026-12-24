@@ -9,7 +9,7 @@
 - **A CLAP on a take has undo steps.** REAPER did not notice its edits there.
 - **Undo, Redo and A/B bring back the Filter type.** Before, they left the filter as it was.
 - **Playback starts without a pause in the VST3 and CLAP.** Each copy could hold up the sound for about 0.1 s when you pressed play.
-- **A damaged sample from another plug-in no longer silences the sound** until you restart playback.
+- **In the VST3 and CLAP, a damaged sample from another plug-in no longer silences the sound** until you restart playback.
 - **A full disk no longer closes the host** during an update or when the CLAP starts for the first time.
 - **The Updates window says when an update needs a restart.**
 
@@ -25,7 +25,7 @@
 
 ## Good to know
 
-**An early undo can still go one step too far in one case.** REAPER lists an edit in the script about half a second after its end, and the same goes for a wheel turn in all three formats. If you undo sooner and the step before was made elsewhere in REAPER, such as moving an item, that step is taken back too. Wait about a second.
+**An early undo can still go one step too far.** REAPER lists an edit in the script about half a second after its end, and the same goes for a wheel turn in all three formats. If you undo sooner and the step before was made elsewhere in REAPER, such as moving an item, that step is taken back too. In the VST3 and CLAP this also happens when you turn the wheel right after a click on **A/B** or **Bypass**. Wait about a second.
 
 **In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, as it is in a new copy, and the curve does not show it. If the bass gets thin, lower **Max cut** or raise **Low edge** in **Advanced**.
 

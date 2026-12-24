@@ -3,7 +3,7 @@
   <category name="Dynamics">
     <reapack name="Spectral Flex Shaper.jsfx" type="effect" desc="Spectral Temper">
       <version name="1.6.5" author="Babinci" time="2026-12-24T23:00:00Z">
-        <changelog>One undo right after a drag or a wheel turn goes back one step when the step before it was made in Spectral Temper. Undo, Redo and A/B bring back the Filter type. A damaged sample from another plug-in no longer silences the sound. Your projects sound the same.</changelog>
+        <changelog>One undo right after a drag or a wheel turn goes back one step when the step before it was made in Spectral Temper. Undo, Redo and A/B bring back the Filter type. Your projects sound the same.</changelog>
         <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.6.5/Effects/Spectral%20Flex%20Shaper.jsfx</source>
       </version>
       <version name="1.6.4" author="Babinci" time="2026-12-24T14:00:00Z">

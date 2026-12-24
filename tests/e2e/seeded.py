@@ -140,6 +140,8 @@ BUGS = [
      "edits": [("src/Plugin.cpp", "else if (loads != seenLoads) core->setVar", "else if (false) core->setVar")]},
     {"name": "A CLAP on a take has no undo steps (1.6.4)", "stage": "reaper", "needed": PLUGINS, "parts": ("undo_places",), "expect": r"^CLAP on a take, undo after a drag",
      "edits": [("src/HostUndo.h", "state->mark_dirty(clap);", "(void)state;")]},
+    {"name": "An early undo in the script loses the other bank (1.6.5 test)", "stage": "ctest", "expect": r"CTest hover",
+     "edits": [(JSFX, "memcpy(other,pending_other,383); has_other=pending_has; commit();", "commit();")]},
     {"name": "Undo and A/B leave the Filter type as it is (1.6.4)", "stage": "ctest", "expect": r"CTest hover",
      "edits": [(JSFX, "p[382]>=0 && slider(ft_id())!=p[382]", "0")]},
     {"name": "The Updates window promises that no update needs a restart (1.6.4)", "stage": "ctest", "expect": r"CTest help",

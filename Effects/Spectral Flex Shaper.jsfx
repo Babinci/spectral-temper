@@ -5085,7 +5085,7 @@ function restore(p) local(i) (
   p[382]>=0 && slider(ft_id())!=p[382] ? (slider(ft_id())=p[382];sliderchange(slider(ft_id())););
   lab_bypass=p[185]; saved_tilt=p[186]; bank_b=p[187]; solo_slot=-1; momentary=0;
 );
-function remember_tag(tag) (capture(pending); pending_tag=tag;);
+function remember_tag(tag) (capture(pending); memcpy(pending_other,other,383); pending_has=has_other; pending_tag=tag;);
 function checkpoint() (
   edit_time=now;
   head==16 ? (memcpy(history,history+383,15*383); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
@@ -5123,7 +5123,7 @@ function forget_undone() local(j) (
   while(j<end_hist && !is_now(history+383*j)) (j+=1;);
   j<end_hist ? (
     head==end_hist && j<head-1 && now-edit_time<.7 && state_read>edit_time ? (
-      head-=1; restore(history+383*head); commit();
+      head-=1; restore(history+383*head); memcpy(other,pending_other,383); has_other=pending_has; commit();
     ) : head=j>=head ? 0 : j;
     end_hist=head; repaint=1;
   );
@@ -6638,6 +6638,8 @@ sel_arr=more_id_arr+16;marq_orig_sel=sel_arr+32;wheel_orig_v=marq_orig_sel+32;
 // The controls the mouse or wheel holds now
 held=wheel_orig_v+32;
 now_state=held+512;
+// The other bank as it was when the last edit began.
+pending_other=now_state+383;
 
 // Style tokens (flat dark, zero teal/navy mush, color-blind safe)
 c_ground=0x0F1217; c_well=0x0B0E12; c_surf=0x171B22; c_raised=0x202630; c_hover=0x2A313D; c_hair=0x2C333F;
@@ -6874,8 +6876,8 @@ j=1;loop(native_mc_sliders?347:251,
 outside && atomic_get(wheel_active) && state_read>wheel_time ? (
   finish_wheel(); edit_time=wheel_time; seen_edits=own_edits;
 );
-outside && end_hist && own_edits==seen_edits && !drag && !entry && !atomic_get(wheel_active) ? forget_undone();
-!drag && !atomic_get(wheel_active) ? seen_edits=own_edits;
+outside && end_hist && own_edits==seen_edits && !drag && !entry && !atomic_get(wheel_active) ? forget_undone() :
+!drag && !atomic_get(wheel_active) ? seen_edits=own_edits;   // not after a repair, which the next frame would take for a change from outside
 update_guard_lo();
 hover=-1; near=sqr(14*k); count=0; j=0;
 loop(32,

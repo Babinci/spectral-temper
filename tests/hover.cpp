@@ -1531,6 +1531,13 @@ int main() {
         now_s+=1; ysfx_load_state(p,saved); ysfx_state_free(saved); move(5,5); move(6,5);
         ok=ok&&want("bank A opened again",1);
         at("ab_x","ab_w",.75); ok=ok&&want("bank B opened again",2);
+        // An early undo in REAPER also takes back the A/B click before the edit, and its state holds both banks of that moment.
+        at("ab_x","ab_w",.25); pick(1); at("copy_x","copy_w",.5); pick(2); now_s+=1; move(5,5);
+        auto* early=ysfx_save_state(p);
+        at("ab_x","ab_w",.75); ok=ok&&want("bank B before an early undo",0); now_s+=1; move(5,5);
+        pick(3); now_s+=.1; ysfx_load_state(p,early); ysfx_state_free(early); move(5,5); move(6,5);
+        ok=ok&&want("an early undo in bank B",0);
+        at("ab_x","ab_w",.25); ok=ok&&want("bank A after an early undo in bank B",1);
         now_s+=1; ysfx_load_state(p,start); ysfx_state_free(start); move(5,5); move(6,5);
         if (!ok) { std::cerr<<"Failure line "<<__LINE__<<" Filter type in undo and A/B\n"; return 1; }
         std::cout<<"Undo, Redo, A/B and a saved project keep the Filter type OK\n";

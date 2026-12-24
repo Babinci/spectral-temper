@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Audio sweeps on synthetic signals. Every command prints one line per case, "PASS name | numbers" or
 // "FAIL name | numbers", and takes a shard so tools/gate can spread the work over the processor cores.
-//   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   audio and cut bit-identical to the baseline
+//   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   Canopy and Swallow: audio and cut bit-identical to the baseline
+//   sfs_sweep original  <original.jsfx> <candidate.jsfx> <shard/shards>   Heron: bit-identical to the filter it was made from
 //   sfs_sweep fresh     <baseline.jsfx> <candidate.jsfx> <shard/shards>   the same for a new copy with its own start values
 //   sfs_sweep steepness <script.jsfx> <native.jsfx> <shard/shards>      point falloff and channel encoding
 //   sfs_sweep edge      <script.jsfx> <native.jsfx> <shard/shards>        shelf movement and channel encoding
@@ -36,14 +37,17 @@ double hfburst(const Audio& x,long n,long a,long b,int rate){ double m=0; const 
 double peakdiff(const Audio& a,const Audio& b,long n,long from){ double m=0; for(int c=0;c<2;c++) for(long i=from;i<n;i++) m=std::max(m,std::abs(a[c*n+i]-b[c*n+i])); return m; }
 bool finite(const Audio& x){ for(double v:x) if(!std::isfinite(v)) return false; return true; }
 
-void identity(const std::string& a,const std::string& b,Shard s){
+// Heron owes its sound to the filter it was made from, Canopy and Swallow to the last release.
+void identity(const std::string& a,const std::string& b,const std::vector<int>& filters,Shard s){
   // Settings a case leaves alone keep the reference's defaults, so a new default is not a change of sound.
   Fx old(a); Params defaults; for(int i=0;i<250;i++) if(ysfx_slider_exists(old.p,i)) defaults[i+1]=ysfx_slider_get_value(old.p,i);
   old.start(48000,512); const double* saved=old.var("depth_curve"); const double behaviour=saved?*saved:0;
-  for(const auto& one:all_cases()) if(s.mine()){
-    Case c=one; for(auto& [k,v]:defaults) c.ev[0].emplace(k,v);
+  const char* names[]={"Heron","Canopy","Swallow"};
+  for(const auto& one:all_cases()) for(int filter:filters) if(s.mine()){
+    Case c=one; c.name=names[filter]+(" "+one.name); c.ev[0][251]=filter; for(auto& [k,v]:defaults) c.ev[0].emplace(k,v);
     // A project of the reference keeps its Depth behaviour, so it also keeps its sound.
-    const auto x=render(a,c),y=render(b,c,true,behaviour);
+    Case was=c; if(!filter && !c.ev[0][152]) for(auto& [at,set]:was.ev) set[186]=0;   // since 1.6 Live has no delay, whatever Lookahead says
+    const auto x=render(a,was),y=render(b,c,true,behaviour);
     double peak=0,gr=0; for(size_t k=0;k<x.out.size();k++) peak=std::max(peak,std::abs(x.out[k]-y.out[k]));
     const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t k=0;k<x.gr.size();k++) gr=std::max(gr,std::abs(x.gr[k]-y.gr[k]));
     const bool ok=finite(y.out) && x.out==y.out && same && x.gr==y.gr;
@@ -51,7 +55,8 @@ void identity(const std::string& a,const std::string& b,Shard s){
 // What a new copy sounds like, against a new copy of the reference. "identity" gives the new build the old project's
 // behaviour and start values, so it cannot see a change that only new copies get.
 void fresh(const std::string& a,const std::string& b,Shard s){
-  long k=0; for(const auto& c:all_cases()) if(k++%9==0 && s.mine()){
+  long k=0; for(const auto& one:all_cases()) if(k++%9==0 && s.mine()){
+    Case c=one; c.ev[0][251]=1+k/9%2;
     const auto x=render(a,c),y=render(b,c); double gr=0; const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t i=0;i<x.gr.size();i++) gr=std::max(gr,std::abs(x.gr[i]-y.gr[i]));
     const double peak=peakdiff(x.out,y.out,c.sig->n,0);
     report(finite(y.out) && peak==0 && same && gr==0,"new copy, "+c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:999.,x.pdc,y.pdc); } }
@@ -763,7 +768,7 @@ void upgrade(const std::string& before,const std::string& now){
     // A busy project: every control moved, 8 points, both engines and all Resolutions over the six projects.
     for(int i=0;i<old_count;i++){ ysfx_slider_range_t r; ysfx_slider_get_range(a.p,i,&r);
       double v=pick(r.min,r.max); if(ysfx_slider_is_enum(a.p,i)) v=std::floor(v+.5); else v=(float)v;
-      ysfx_slider_set_value(a.p,i,i>=23 && i<151 && (i-23)%4==0 ? (i-23)/4<8 : i==22||i==152 ? 0 : i==17 ? project%3 : i==151 ? project%2 : i==1 ? -3 : i==4 ? 100 : v); }
+      ysfx_slider_set_value(a.p,i,i>=23 && i<151 && (i-23)%4==0 ? (i-23)/4<8 : i==22||i==152 ? 0 : i==17 ? project%3 : i==151 ? project%2 : i==1 ? -3 : i==4 ? 100 : i==250 ? 1+project%2 : v); }
     // Load the project stopped, then start playback. ysfx defaults to playing.
     // A running instance deliberately defers a Lookahead edit until restart.
     const ysfx_time_info_t stopped{120,0,0,0,{4,4}}, playing{120,1,0,0,{4,4}};
@@ -806,7 +811,7 @@ void glides(const std::string& before,const std::string& now){
     return y; };
   const auto apart=[&](const Audio& a,const Audio& b){ return db(peakdiff(a,b,signals().dense.n,0)); };
   for(bool clicked:{false,true}){
-    Fx a(before),b(now); fresh(a); fresh(b); fill(a,false); a.set(ysfx_slider_exists(a.p,282)?283:251,0);
+    Fx a(before),b(now); fresh(a); fresh(b); fill(a,false); a.set(ysfx_slider_exists(a.p,282)?283:251,1);
     auto* st=ysfx_save_state(a.p); require(st,"save the old state");
     if(ysfx_slider_exists(b.p,282) && !ysfx_slider_exists(a.p,282)) for(uint32_t j=0;j<st->slider_count;++j) if(st->sliders[j].index==250) st->sliders[j].index=282;
     require(ysfx_load_state(b.p,st),"load the old state"); ysfx_state_free(st);
@@ -825,14 +830,15 @@ void glides(const std::string& before,const std::string& now){
 
 int main(int argc,char** argv) try {
   const std::string cmd=argc>2 ? argv[1] : "";
-  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="fresh" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
+  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="original" || cmd=="fresh" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
   require(argc>(two?3:2),"usage: see the top of sweep.cpp");
   const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1";
   const bool grouped=!last.empty() && last[0]=='g';
   const std::string frac=grouped?last.substr(1):last;
   const auto slash=frac.find('/');
   const Shard s{std::stoi(frac),std::stoi(frac.substr(slash+1))};
-  if(cmd=="identity") identity(argv[2],argv[3],s);
+  if(cmd=="identity") identity(argv[2],argv[3],{1,2},s);
+  else if(cmd=="original") identity(argv[2],argv[3],{0},s);
   else if(cmd=="fresh") fresh(argv[2],argv[3],s);
   else if(cmd=="steepness") steepness(argv[2],argv[3],s);
   else if(cmd=="edge"){ edge(argv[2],argv[3],s); lower(argv[2],argv[3],s); }

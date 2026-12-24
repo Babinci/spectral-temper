@@ -24,6 +24,7 @@ import argparse
 import fcntl
 import fnmatch
 import hashlib
+import lzma
 import os
 import random
 import re
@@ -218,6 +219,9 @@ class Gate:
         # A missing baseline used to give a green upgrade sweep with 0 cases.
         if (not self.sweeps or "upgrade" in self.sweeps) and oldest not in tags:
             early += f"FAIL upgrade | missing oldest project tag {oldest} in this clone\n"
+        original = self.lab / "heron-original.src"
+        original.write_bytes(lzma.decompress((E2E / "heron-original.jsfx.xz").read_bytes()))
+        subprocess.run([sys.executable, E2E / "scripts.py", original, self.lab, "heron-original"], check=True)
         for tag in {reference, *tags}:
             old = self.lab / f"{tag}.src"
             p = subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:{EFFECT}"], capture_output=True)
@@ -246,6 +250,7 @@ class Gate:
             "other": ([(30, ("other", "js"), (tool, "other", js, s), self.env) for s in other_js] if self.tier != "quick" else [])
                      + [(18, ("other", "native"), (tool, "other", native, s), self.env) for s in other_nat],
             "identity": [(30, ("identity", s), (tool, "identity", self.lab / f"{reference}.jsfx", js, s), self.env) for s in heavy],
+            "original": [(30, ("original", s), (tool, "original", self.lab / "heron-original.jsfx", js, s), self.env) for s in heavy],
             "fresh": [(4, ("fresh", s), (tool, "fresh", self.lab / f"{reference}.jsfx", js, s), self.env) for s in shard],
             "shelf": [(25, ("shelf", s), (tool, "shelf", js, native, s), self.env) for s in heavy],
             "null": [(22, ("null", s), (tool, "null", js, native, s), self.env) for s in heavy],
@@ -518,7 +523,7 @@ class Gate:
                 by_sweep = {}
                 for (name, tag), text in results["sound"]:
                     by_sweep.setdefault(name, []).append((tag, text))
-                for name in ("identity", "fresh", "null", "steepness", "edge", "shelf", "several", "bells", "isolation", "other", "clicks", "switch", "upgrade"):
+                for name in ("original", "identity", "fresh", "null", "steepness", "edge", "shelf", "several", "bells", "hand", "isolation", "other", "clicks", "switch", "upgrade"):
                     if name not in by_sweep:
                         continue
                     before = len(self.stage_lines)

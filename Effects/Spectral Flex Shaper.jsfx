@@ -3122,8 +3122,8 @@ function shelf_link(dst,chan,weight,out,power) local(j,i,w,k,peak,s,g,x,cap,a,e,
       // exceed the strongest bell request, however wide the shelf.
       total>0 ? peak=min(peak,-10/log(10)*log(max(.000000001,sum/total)));
       s=1-sf_sharp[i]; s*=1-1.6*s*sqr(1-s);
-      // With Heron the main Sharpness, on its way from 33% to 100%, brings the narrow end of Sharp down to 50%.
-      !ft_target ? s+=(max(0,1-2*sf_sharp[i])-s)*max(0,min(1,(slider8-50)/100));
+      // With Heron, Sharp at 50% follows the main Sharpness, so a shelf that puts the line at a level cuts like Threshold there.
+      !ft_target ? s=max(0,1-2*sf_sharp[i]);
       peak>0 ? (
         k=0; loop(BANDS,
           x=w[k];

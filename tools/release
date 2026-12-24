@@ -14,16 +14,25 @@ list on main must stay on the public version. It goes out as branch test/<versio
 The tag starts release.yml, which verifies the attestation, builds and publishes a pre-release.
 The Updates window never offers it. Versions up to 1.6.1 do when "Beta releases" or "Latest" was chosen there.
 
-A public version (1.6.1) goes to main:
+A public version (1.6.1) goes to the branch release/<version>, and main moves last:
 
 tools/release refuses unless the attestation is green for the current files, the version is higher than
 the latest tag and CHANGELOG.md has its section. It commits the attestation, fetches and rebases on
 origin/main (and, if the rebase or link sync changed any file, runs tools/gate full again), then pushes
-to main. On GitHub, .github/workflows/auto-release.yml checks the attestation again, runs the headless
-suites and the three platform builds, and only then creates tag v<version> and publishes the GitHub release (marked as a pre-release only when the tag contains "-").
+to release/<version>. On GitHub, .github/workflows/auto-release.yml checks the attestation again, runs the
+headless suites and the three platform builds, uploads the files to a draft, compares them, and only then
+creates tag v<version> and the public release.
+
+tools/release waits for that, opens every link to this project in the new README.md, docs/INSTALL.md and
+index.xml, and only when all of them work moves main to the released commit, never by force. Until then main
+names the old version, and its files are there. When the waiting was stopped:
+
+  tools/release <version> --finish        (does the last step, as often as you like)
 """
-import re, subprocess, sys
+import json, re, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path
+from time import monotonic, sleep
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -34,6 +43,12 @@ VER_PAT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
 DL_URL_RE = re.compile(rf"(https://github\.com/Babinci/spectral-temper/releases/download/)v{VER_PAT}(/)")
 BOLD_VER_RE = re.compile(rf"(\*\*v?){VER_PAT}(\*\*)")
 MAIN_BUILD_RE = re.compile(rf"(`){VER_PAT}(\+main\.\d+`)")
+PROJECT = "Babinci/spectral-temper"
+LINK_FILES = (*LINK_DOCS, "index.xml")
+LINK_RE = re.compile(rf"https://(?:github\.com|raw\.githubusercontent\.com)/{PROJECT}(?![\w-])[^\s<>\"'`)\]]*")
+ON_MAIN_RE = re.compile(rf"https://(?:github\.com/{PROJECT}/(?:blob|raw|tree)|raw\.githubusercontent\.com/{PROJECT})/main/([^?#]+)")
+WAIT_HOURS = 3      # three builds of at most 50 minutes, and time for GitHub to find a computer
+POLL_SECONDS = 120  # GitHub answers 60 questions an hour without a login
 
 
 def sync_download_links(version, root=ROOT):
@@ -67,7 +82,6 @@ def refuse(lines):
 
 def attestation_matches_worktree():
     """Before it is committed: the attestation in the work tree must describe HEAD, and nothing else changed."""
-    import json
     path = ROOT / attest.PATH
     if not path.exists():
         return [f"no {attest.PATH}: run tools/gate full first"]
@@ -100,6 +114,85 @@ def push(refs, dry_run):
     print(f"Pushed {sha[:12]} to " + " and ".join(x.split(":")[1] for x in refs))
 
 
+def http(url, limit=1):
+    """(status, first bytes) of URL; status 0 when nobody answers."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "spectral-temper-release"}), timeout=30) as r:
+            return r.status, r.read(limit)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+    except OSError:
+        return 0, b""
+
+
+def broken_links(commit):
+    """Links to this project in the files that go to main with COMMIT, as somebody who reads them there finds them."""
+    bad = []
+    for name in LINK_FILES:
+        for url in sorted(set(LINK_RE.findall(git("show", f"{commit}:{name}").stdout))):
+            url = url.rstrip(".,;:")
+            if m := ON_MAIN_RE.match(url):  # on main after the move, so the commit itself must hold it
+                if git("cat-file", "-e", f"{commit}:{unquote(m[1]).rstrip('/')}", check=False).returncode:
+                    bad.append(f"{name}: {url} is not in {commit[:12]}")
+            elif (status := http(url)[0]) != 200:
+                bad.append(f"{name}: {url} answers {status or 'nothing'}")
+    return bad
+
+
+def tagged_commit(version):
+    """The commit of the public tag, or None. The tag comes into being when the release goes public."""
+    out = git("ls-remote", "origin", f"refs/tags/v{version}", f"refs/tags/v{version}^{{}}", check=False).stdout.split()
+    return out[-2] if out else None
+
+
+def failed_run(version, commit):
+    """The page of the newest release run for COMMIT if it ended without success, else None."""
+    status, body = http(f"https://api.github.com/repos/{PROJECT}/actions/workflows/auto-release.yml/runs"
+                        f"?branch=release/{version}&head_sha={commit}&per_page=1", limit=-1)
+    runs = json.loads(body).get("workflow_runs") if status == 200 else None
+    return runs[0]["html_url"] if runs and runs[0]["status"] == "completed" and runs[0]["conclusion"] != "success" else None
+
+
+def wait_until_public(version, commit):
+    end = monotonic() + WAIT_HOURS * 3600
+    print(f"Waiting for the builds and the public release of v{version}. Main has not moved. Safe to stop: "
+          f"tools/release {version} --finish does the rest later.", flush=True)
+    while True:
+        if tag := tagged_commit(version):
+            if tag != commit or not (bad := broken_links(commit)):
+                return
+        elif page := failed_run(version, commit):
+            refuse([f"the release run failed, see {page}", "nothing is public and main has not moved",
+                    f"run its failed jobs again there, then tools/release {version} --finish"])
+        else:
+            bad = [f"v{version} is not public yet"]
+        if monotonic() > end:
+            refuse([*bad, f"stopped waiting after {WAIT_HOURS} hours. Main has not moved. Later: tools/release {version} --finish"])
+        sleep(POLL_SECONDS)
+
+
+def finish(version, commit=None):
+    """Move main to the released commit once everything its links name is there. Changes nothing the second time."""
+    tag = tagged_commit(version)
+    if not tag:
+        refuse([f"v{version} is not public, main stays where it is"])
+    if commit and tag != commit:
+        refuse([f"tag v{version} is on {tag[:12]}, not on the tested commit {commit[:12]}: main stays where it is"])
+    git("fetch", "-q", "--tags", "origin")
+    if not git("merge-base", "--is-ancestor", tag, "origin/main", check=False).returncode:
+        print(f"Main already holds v{version}. Nothing to do.")
+        return
+    if bad := attest.problems(tag, version) + broken_links(tag):
+        refuse([*bad, "main stays where it is"])
+    if git("merge-base", "--is-ancestor", "origin/main", tag, check=False).returncode:
+        refuse([f"v{version} is public, but main has moved meanwhile and holds commits that v{version} lacks. "
+                "Nothing was forced. The links on main still name the old version, and they work"])
+    r = git("push", "origin", f"{tag}:refs/heads/main", check=False)
+    if r.returncode:
+        refuse([f"v{version} is public, but the push to main failed: {r.stderr.strip()[:300]}"])
+    print(f"Main is now {tag[:12]} = v{version}. Every link in {', '.join(LINK_FILES)} works.")
+
+
 def main():
     if len(sys.argv) in (2, 3) and sys.argv[1] == "--sync-links":
         version = (sys.argv[2] if len(sys.argv) == 3 else (ROOT / "version.txt").read_text().strip()).removeprefix("v")
@@ -108,11 +201,16 @@ def main():
         changed = sync_download_links(version)
         print(f"Synced download links to v{version}: {', '.join(changed) if changed else 'already up to date'}")
         return
-    words = [a for a in sys.argv[1:] if a != "--dry-run"]
+    words = [a for a in sys.argv[1:] if a not in ("--dry-run", "--finish")]
     dry_run = "--dry-run" in sys.argv
     if len(words) != 1 or words[0].startswith("-"):
         sys.exit(__doc__)
     version = words[0].removeprefix("v")
+    if "--finish" in sys.argv:
+        if dry_run or "-" in version:
+            refuse(["--finish moves main to a public version, and has no dry run"])
+        finish(version)
+        return
     if (ROOT / "version.txt").read_text().strip() != version:
         refuse([f"version.txt is {(ROOT / 'version.txt').read_text().strip()}, not {version}: commit the version first"])
     git("fetch", "-q", "--tags", "origin")
@@ -149,8 +247,10 @@ def main():
         commit_attestation(version)
         if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
             refuse(bad)
-    push(["HEAD:refs/heads/main"], dry_run)
-    print(f"auto-release.yml now checks it and, if all passes, tags v{version}.")
+    push([f"HEAD:refs/heads/release/{version}"], dry_run)
+    commit = git("rev-parse", "HEAD").stdout.strip()
+    wait_until_public(version, commit)
+    finish(version, commit)
 
 
 if __name__ == "__main__":

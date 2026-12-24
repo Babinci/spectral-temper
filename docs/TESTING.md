@@ -7,7 +7,7 @@ One command tests the whole plug-in on your own computer, from the sound engine 
 ```sh
 tools/gate quick     # before a commit: about a minute, plus the build
 tools/gate changed   # daily work: shows which parts your change needs and why, then runs them
-tools/gate full      # before every push to main: adds a real REAPER (about 19 min on 20 threads)
+tools/gate full      # before every release: adds a real REAPER (about 19 min on 20 threads)
 ```
 
 `tools/gate full` leaves 3 threads free (or takes the worker count from `PC_SHARE_WORKERS`; `--mode fast|normal|gentle` sets it through `pc-share`), runs the CPU-heavy stages (`twin`, `shell`, `contract`, `sound`, and the unit tests that do not check wall-clock timing) together from one queue at `nice 10`, runs `reaper` and `update` across up to four private REAPER instances (waiting until at least 8 GB of memory is available before each launch), and runs `engine_swap`, `engine_swap_host`, and `update_e2e` alone at the end.
@@ -104,7 +104,7 @@ SFS_RELEASES=/path/to/releases  # older release files, see tests/e2e/update_from
 SFS_WORK=/path/to/folder      # only if the test REAPERs should not work in memory (/dev/shm)
 ```
 
-To make Git refuse a push to main or of a version tag without a green full run of exactly those files:
+To make Git refuse a push to main, to `release/<version>` or of a version tag without a green full run of exactly those files:
 
 ```sh
 tools/gate hook
@@ -145,13 +145,16 @@ Nobody tags by hand. A release is a commit whose files passed the full gate:
 
 1. Commit the new version: `CMakeLists.txt`, `version.txt`, the `## <version>` section of `CHANGELOG.md` (moved from Unreleased), `docs/RELEASE-NOTES.md` (absolute GitHub URLs only), the JSFX `version:` line and help title, `packaging/setup.iss` and `index.xml`, and run `tools/release --sync-links <version>`.
 2. `tools/gate full`. When it is green it writes `gate/attestation.json`: the attested tree, every stage with its checks and failures, the time, the kind of computer and the REAPER version.
-3. `tools/release <version>`. It refuses unless the attestation is green for exactly the committed files, the version is higher than the latest tag and the changelog has its section. Then it commits the attestation, rebases on `origin/main` (running the full gate again if the rebase brought in other changes) and pushes to main. With `--dry-run` it stops right before the push.
+3. `tools/release <version>`. It refuses unless the attestation is green for exactly the committed files, the version is higher than the latest tag and the changelog has its section. Then it commits the attestation, rebases on `origin/main` (running the full gate again if the rebase brought in other changes) and pushes to the branch `release/<version>`. With `--dry-run` it stops right before the push.
+4. Leave it running. When the release is public, it opens every link to this project in the new `README.md`, `docs/INSTALL.md` and `index.xml`, and then moves main to the released commit. If you stopped it, `tools/release <version> --finish` does this step later.
 
-On GitHub, [`auto-release.yml`](../.github/workflows/auto-release.yml) runs because `version.txt` changed. It checks the attestation again, runs the unit tests and builds Linux, Windows and macOS. Only when all of that passes does it create the tag `v<version>` and publish the GitHub release (marked as a pre-release only when the tag contains `-`). Any failure leaves no tag.
+On GitHub, [`auto-release.yml`](../.github/workflows/auto-release.yml) runs on that branch. It checks the attestation again, runs the unit tests and builds Linux, Windows and macOS. Only when all of that passes does [`publish.py`](../packaging/publish.py) upload the files to a draft, download them again and compare them. Then the draft becomes the public release, with the tag `v<version>`. Any failure leaves no tag and no release, and main keeps the links to the old version, which work. Run the failed jobs again on GitHub, then `tools/release <version> --finish`.
+
+Main moves last and only forward. If it got other commits meanwhile, `tools/release` stops and forces nothing. For a moment the Update button offers the new version while the README names the old one. Both work. `tests/release_test.py` plays all this through against a pretend GitHub.
 
 After a release, add its files to [`update_from.txt`](../tests/e2e/update_from.txt) (`from`), so the next gate starts from it.
 
-A manual run of `auto-release.yml` defaults to a dry run. Clearing `dry_run` on `main` publishes the release after the checks pass. Finish review before that run or a version push. Stable versions (without `-`) publish without the pre-release flag. Pushing a `v*` tag by hand still runs `release.yml`, which refuses it without a green attestation.
+A manual run of `auto-release.yml` defaults to a dry run. Clearing `dry_run` on `release/<version>` publishes the release after the checks pass. Finish review before that run or a push to such a branch. A push to main releases nothing. Pushing a `v*` tag by hand still runs `release.yml`, which refuses it without a green attestation.
 
 ## What it cannot see
 

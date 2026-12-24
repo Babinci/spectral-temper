@@ -301,11 +301,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AUTO_TAG: ${{ inputs.tag }}
         run: |
-          # A pushed tag (the manual fallback) must exist; an automatic release creates its tag on this commit.
+          # A pushed tag (the manual fallback) must exist. An automatic release gets its tag on this commit when it goes public.
           if [ -n "$AUTO_TAG" ]; then tag="$AUTO_TAG"; how=(--target "$GITHUB_SHA"); else tag="$GITHUB_REF_NAME"; how=(--verify-tag); fi
-          pre=()
-          case "$tag" in *-*) pre=(--prerelease);; esac
-          python3 packaging/check-release.py "$tag" dist
-          cd dist
-          sha256sum * > SHA256SUMS
-          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" "${how[@]}" "${pre[@]}" --title "Spectral Temper $tag" --notes-file ../docs/RELEASE-NOTES.md
+          python3 packaging/publish.py "$tag" dist --repo "$GITHUB_REPOSITORY" "${how[@]}"

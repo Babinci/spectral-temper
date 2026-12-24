@@ -9,7 +9,7 @@
   tools/gate quick            about 2 minutes, before a commit
   tools/gate changed          daily work: runs the parts a change needs and names the ones it takes over from an earlier green
                               run here (--plan: only shows, --fresh: runs it all)
-  tools/gate full             before every push to main: all sweeps, longer lives and a real REAPER. It runs every part
+  tools/gate full             before every release: all sweeps, longer lives and a real REAPER. It runs every part
   tools/gate nightly          full, plus thousands of new random lives and the seeded bugs
   tools/gate reads            watch which files each part opens: all of them must count in its fingerprint
   tools/gate prove            put every known old bug back, one at a time: each must be caught
@@ -1004,10 +1004,10 @@ def clean():
 
 
 HOOK = """#!/bin/sh
-# Installed by tools/gate hook. A push to main or of a version tag needs a green "tools/gate full" for exactly the pushed files.
+# Installed by tools/gate hook. A push to main, to release/<version> or of a version tag needs a green "tools/gate full" for exactly the pushed files.
 root=$(git rev-parse --show-toplevel)
 while read -r _ sha remote _; do
-  case "$remote" in refs/heads/main|refs/tags/v*) ;; *) continue;; esac
+  case "$remote" in refs/heads/main|refs/heads/release/*|refs/tags/v*) ;; *) continue;; esac
   [ "$sha" = 0000000000000000000000000000000000000000 ] && continue
   "$root/tools/gate" check "$sha" || exit 1
 done

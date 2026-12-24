@@ -1,6 +1,6 @@
 # Headless regression tests
 
-Run `tools/gate quick` before a commit and `tools/gate full` before a push to main. The full run includes end-to-end checks in an isolated REAPER. See [Testing](../docs/TESTING.md).
+Run `tools/gate quick` before a commit and `tools/gate full` before a release. The full run includes end-to-end checks in an isolated REAPER. See [Testing](../docs/TESTING.md).
 
 Install the Linux dependencies listed in the [workflow](../.github/workflows/release.yml). From the repository root, run
 

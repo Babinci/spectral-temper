@@ -45,4 +45,4 @@ tools/gate full
 ```
 
 ### Release preparation
-Follow the single release checklist in [docs/TESTING.md](docs/TESTING.md#releasing-a-version): bump versions, run `python3 packaging/check-release.py`, run `tools/gate full`, then `tools/release <version>`. GitHub Actions (`auto-release.yml`) re-verifies the attestation, builds Linux/Windows/macOS, checks Windows static imports, tags `v<version>`, and publishes the GitHub release (marked as a pre-release only when the tag contains `-`).
+Follow the single release checklist in [docs/TESTING.md](docs/TESTING.md#releasing-a-version): bump versions, run `python3 packaging/check-release.py`, run `tools/gate full`, then `tools/release <version>`. GitHub Actions (`auto-release.yml`) re-verifies the attestation, builds Linux/Windows/macOS, checks Windows static imports, compares the uploaded files, and publishes the GitHub release with the tag `v<version>`. Then `tools/release` moves main to the released commit.

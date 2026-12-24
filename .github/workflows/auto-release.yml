@@ -1,12 +1,12 @@
 name: Automatic release
-# A push to main that changes version.txt releases that version, but only when the commit carries a green
-# gate attestation (gate/attestation.json, written by tools/gate full) for exactly its own files, and the
-# headless tests and the three platform builds pass. Any failure: no tag. See tools/release and docs/TESTING.md.
-# Started by hand it is a dry run (checks and builds, no tag) unless dry_run is false on main.
+# A push to release/<version> releases that version, but only when the commit carries a green gate attestation
+# (gate/attestation.json, written by tools/gate full) for exactly its own files, and the headless tests and the
+# three platform builds pass. Any failure: no tag. A push to main releases nothing: tools/release moves main to
+# the released commit afterwards, so its links never name files that do not exist. See docs/TESTING.md.
+# Started by hand it is a dry run (checks and builds, no tag) unless dry_run is false on release/<version>.
 on:
   push:
-    branches: [main]
-    paths: [version.txt]
+    branches: ['release/**']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -40,7 +40,7 @@ jobs:
         run: |
           python3 tools/attest.py verify HEAD --release
           dry=true
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
+          if [ "$GITHUB_REF" = "refs/heads/release/$(cat version.txt)" ]; then
             if [ "$GITHUB_EVENT_NAME" = push ] || [ "$DISPATCH_DRY_RUN" = false ]; then dry=false; fi
           fi
           echo "version=$(cat version.txt)" >> "$GITHUB_OUTPUT"

@@ -16,6 +16,10 @@ UPDATE = {"stage": "update", "needed": PLUGINS}
 CONTRACT = {"stage": "contract"}
 
 BUGS = [
+    {"name": "Main names a version before its files are public (1.6.4)", "stage": "ctest", "expect": r"CTest release_flow",
+     "edits": [("tools/release", 'push([f"HEAD:refs/heads/release/{version}"], dry_run)', 'push([f"HEAD:refs/heads/release/{version}", "HEAD:refs/heads/main"], dry_run)')]},
+    {"name": "A damaged download goes public", "stage": "ctest", "expect": r"CTest release_flow",
+     "edits": [("packaging/publish.py", "if want.get(n) != got.get(n)", "if not (n in want and n in got)")]},
     {"name": "Swallow jumps to a moved point at once (1.6.3)", **CONTRACT, "expect": r"^drag Swallow .*(Freq|Q), ",
      "edits": [(JSFX, "fl_fading=fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));", "fl_fading=fl_left[pi]=0;")]},
     {"name": "A Swallow point that is switched off or changes channel jumps (1.6.3)", "stage": "sound", "sweeps": ("clicks",), "expect": r"^Swallow point edits",

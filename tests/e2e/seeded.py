@@ -65,7 +65,7 @@ BUGS = [
      "edits": [("src/Plugin.cpp", "                        if (!t.containsAnyOf(\"0123456789\")) return params[(size_t)i]->get();  // not a number: no change\n                        return juce::jlimit(0.0f, 100.0f,", "                        return juce::jlimit(0.0f, 100.0f,")]},
     {"name": "A copy added after Update and before the restart crashes the host (1.5.0)", "stage": "ctest", "expect": r"CTest engine_swap_host",
      "edits": [("src/Plugin.cpp", "        o.bundledLib = sfs::loadEngineLib(o.bundledFile, \"bundled\", o.shimAbi, &why);\n", "")]},
-    {"name": "A Stereo bell repeats the cut of a shelf beside a Mid point (1.6.0 test)", "stage": "sound", "sweeps": ("several",), "expect": r"^a far (Mid|Side) point .*Canopy",
+    {"name": "A Stereo bell repeats the cut of a shelf beside a Mid point (1.6.0 test)", "stage": "sound", "sweeps": ("several",), "expect": r"^a far (Mid|Side) point .*Swallow",
      "edits": [(JSFX, "      ms_merge ? ms_cut0[i]=min(0,ms_cut0[i]+sf_claim[480+i]);\n", "")]},
     {"name": "A Mid shelf pulls on a Stereo bell", "stage": "sound", "sweeps": ("other",), "expect": r"shelf (Mid|Side) filter2 .*with a bell",
      "edits": [(JSFX, "      chi==0 && ms_merge && sp_running ? dbl=dbr=ft_interp_cut(ms_cut0,fci);\n", ""), ("src/native/ft_engine.h", "hop_len, shelves ? linked_cut : nullptr", "hop_len, nullptr")]},

@@ -679,6 +679,101 @@ class Gate:
                 check(f"{FORMATS[k]} early undo {'playing' if playing else 'stopped'}{' after a step elsewhere' if elsewhere else ''}", ok,
                       f"dragged {seen[0]:.0f} to {seen[1]:.0f} to {seen[2]:.0f} Hz, one undo {back[0]:.0f}, the next {back[1]:.0f}")
 
+    def undo_places(self):
+        """An early undo right after a wheel turn, with the plug-in on a take, and with it in a background project tab."""
+        start = {1: 22, 22: 0, 152: 0, 23: 1, 24: 1000.0, 25: -10.0, 26: 1.5, 186: 0, 27: 0, 31: 0}
+
+        def point(wid):
+            g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+            return (int(g["X"]) + round(47 + 1011 * np.log(1000.0 / 20.0) / np.log(1000.0)),
+                    int(g["Y"]) + int(g["HEIGHT"]) - H + round(92 + 10 + (483 - 20) * (32.0 - 12.0) / 62.0))
+
+        def drag(wid):
+            x, y = point(wid)
+            self.r.xdo("mousemove", x, y)
+            time.sleep(0.2)
+            self.r.xdo("mousedown", 1)
+            time.sleep(0.06)
+            for s in range(1, 9):
+                self.r.xdo("mousemove", x + round(101 * s / 8), y)
+                time.sleep(0.03)
+            self.r.xdo("mouseup", 1)
+
+        def wheel(wid=None):
+            if wid:
+                self.r.xdo("mousemove", *point(wid))
+                time.sleep(0.2)
+            for gap in (0.05, 0.12, 0.28, 0.08, 0):
+                self.r.xdo("click", 4)
+                time.sleep(gap)
+
+        def mark(name, project="0"):
+            self.lua(f"reaper.GetSetMediaTrackInfo_String(reaper.GetTrack({project},0),'P_NAME','{name}',true) reaper.Undo_OnStateChangeEx2({project},'{name}',-1,-1)")
+            time.sleep(0.5)
+
+        def trial(title, action, wait, read, name, project="0"):
+            """One edit, one undo WAIT seconds later. Frequency and Q must be back, and the marker before the edit must still be there."""
+            mark(name, project)
+            f0, q0 = read()
+            action()
+            time.sleep(wait)
+            f1, q1 = read()
+            self.lua(f"reaper.Undo_DoUndo2({project})")
+            time.sleep(1.2)
+            f2, q2 = read()
+            kept = self.lua(f"local _, s = reaper.GetTrackName(reaper.GetTrack({project},0)) return s") == name
+            check(title, (f1 > 1.8 * f0 or q1 > 1.2 * q0) and abs(f2 - f0) < 1 and abs(q2 - q0) < 0.01 and kept,
+                  f"{f0:.0f} Hz Q {q0:.2f} to {f1:.0f} Hz Q {q1:.2f}, one undo {f2:.0f} Hz Q {q2:.2f}, the step before {'kept' if kept else 'LOST'}")
+
+        self.reopen()
+        self.editors()
+        for k, wid in enumerate(self.ids):
+            for wait in (0.02, 0.2):
+                mark(f"{FORMATS[k]} wheel {wait}")
+                self.put(start)
+                time.sleep(0.8)
+                drag(wid)
+                time.sleep(1.3)
+                a, _, b, _, c = [([v[k] for v in self.lua("return {read(24), read(26)}")] if step is None else step())
+                                 for step in (None, lambda: (wheel(), time.sleep(wait)), None,
+                                              lambda: (self.lua("reaper.Undo_DoUndo2(0)"), time.sleep(1.2)), None)]
+                check(f"{FORMATS[k]} undo {wait} s after a wheel turn", b[1] > 1.2 * a[1] and abs(c[0] - a[0]) < 1 and abs(c[1] - a[1]) < 0.01,
+                      f"a drag to {a[0]:.0f} Hz, then Q {a[1]:.2f} to {b[1]:.2f}, one undo {c[0]:.0f} Hz Q {c[1]:.2f}")
+
+        # A fresh project for each edit: an undo makes the item new, and the open window of a VST3 or CLAP stays with the old one.
+        for k, edit in ((k, edit) for k in range(3) for edit in (drag, wheel)):
+            self.reopen()
+            self.put(start)
+            time.sleep(0.5)
+            take = f"local tk = reaper.GetActiveTake(reaper.GetTrackMediaItem(track({k + 1}), 0)) "
+            self.lua(take + f"reaper.TrackFX_CopyToTake(track({k + 1}), 0, tk, 0, true) reaper.TakeFX_Show(tk, 0, 3)")
+            wid = self.r.window(f"^{FORMATS[k]}: Spectral Temper")
+            self.r.xdo("windowmove", wid, 0, 0)
+            time.sleep(1.0)
+
+            def read():
+                return self.lua(take + "local o = {} for _, i in ipairs({24, 26}) do local _, s = reaper.TakeFX_GetFormattedParamValue(tk, 0, i, '') "
+                                "o[#o + 1] = tonumber((s:gsub('[^%d.]', ''))) end return o")
+            # The script has no way to list a step, and REAPER takes half a second. A wheel turn ends 0.8 s after its last notch.
+            trial(f"{FORMATS[k]} on a take, undo after a {'drag' if edit is drag else 'wheel turn'}", lambda: edit(wid),
+                  1.5 if edit is wheel else 0.15 if k else 1.2, read, f"{FORMATS[k]} take {edit.__name__}")
+
+        self.reopen()
+        self.put(start)
+        self.editors()
+        hides = self.lua("PA = reaper.EnumProjects(-1) local on = reaper.GetToggleCommandState(40909) if on == 1 then reaper.Main_OnCommand(40909, 0) end reaper.Main_OnCommand(40859, 0) return on")
+        time.sleep(1.0)
+        for k, wid in enumerate(self.ids):
+            self.r.xdo("windowraise", wid)
+
+            def read():
+                return self.lua(f"local o = {{}} for _, i in ipairs({{24, 26}}) do local _, s = reaper.TrackFX_GetFormattedParamValue(reaper.GetTrack(PA, {k + 1}), 0, i, '') "
+                                "o[#o + 1] = tonumber((s:gsub('[^%d.]', ''))) end return o")
+            trial(f"{FORMATS[k]} in a background project, undo after a drag", lambda: drag(wid), 0.15 if k else 1.2, read, f"{FORMATS[k]} tab", "PA")
+        front = self.lua("return {tostring(reaper.Undo_CanUndo2(0)), reaper.CountTracks(0)}")
+        check("the project in front got no step from the one behind", front == ["nil", 0], str(front))
+        self.lua(f"reaper.Main_OnCommand(40860, 0) if {hides} == 1 then reaper.Main_OnCommand(40909, 0) end")
+
     def filter_undo(self):
         """The plug-in's own Undo, Redo and A/B bring the Filter type back, all by mouse and keyboard in REAPER."""
         self.reopen()
@@ -1110,7 +1205,7 @@ class Gate:
 
 
 PART_WEIGHTS = {
-    "one_undo": 64, "early_undo": 52, "filter_undo": 22, "display": 58, "audio": 38, "listen_drag": 28,
+    "one_undo": 64, "early_undo": 52, "undo_places": 85, "filter_undo": 22, "display": 58, "audio": 38, "listen_drag": 28,
     "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9,
     "saving": 7, "automation": 6, "names": 5, "menus": 4,
 }
@@ -1155,7 +1250,7 @@ def main():
         a.add_argument("--" + name, required=True)
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("effect")
-    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,filter_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
+    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,undo_places,filter_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
     o = a.parse_args()
     parts = [p for p in o.parts.split(",") if p]
     if o.jobs <= 1 or len(parts) <= 1:

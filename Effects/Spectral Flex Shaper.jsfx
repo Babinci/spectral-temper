@@ -6870,6 +6870,10 @@ j=1;loop(native_mc_sliders?347:251,
     );j+=1;
   );
 );
+// An undo in the rest after a wheel turn ends the turn. The next line then sees a finished edit.
+outside && atomic_get(wheel_active) && state_read>wheel_time ? (
+  finish_wheel(); edit_time=wheel_time; seen_edits=own_edits;
+);
 outside && end_hist && own_edits==seen_edits && !drag && !entry && !atomic_get(wheel_active) ? forget_undone();
 !drag && !atomic_get(wheel_active) ? seen_edits=own_edits;
 update_guard_lo();

@@ -61,11 +61,15 @@ public:
         begin = reinterpret_cast<Begin>(vst3->getReaperApi("Undo_BeginBlock2"));
         end = reinterpret_cast<End>(vst3->getReaperApi("Undo_EndBlock2"));
     }
+    bool onClapTake() const { return clapContext && context(take); }
     // Message thread, after the last gesture of the edit has ended.
     void listEdit() const {
         auto* where = begin && end ? context(project) : nullptr;
         if (!where) return;
         begin(where);
+        // REAPER does not notice by itself that a CLAP on a take has changed.
+        if (onClapTake())
+            if (auto* state = static_cast<const clap_host_state*>(clap->get_extension(clap, CLAP_EXT_STATE))) state->mark_dirty(clap);
         end(where, "Edit Spectral Temper", context(take) ? items : trackFx);
     }
 };

@@ -334,6 +334,7 @@ public:
             else
                 p->setValueNotifyingHost(p->convertTo0to1(v));
         }
+        ++stateLoads;
     }
 
     std::array<juce::AudioParameterFloat*, count> params{};
@@ -650,6 +651,7 @@ private:
     std::atomic<bool> pendingConfirmation{false};
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
     sfs::HostUndo hostUndo;
+    std::atomic<unsigned> stateLoads{0};   // how often the host loaded a state, undo included
     void setIHostApplication(Steinberg::FUnknown* host) override { if (reaperHost) hostUndo.connectVst3(host); }
     void setIComponentHandler(Steinberg::FUnknown* value) override {
         if (!reaperHost) return;
@@ -762,6 +764,8 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
     Core* lastUiCore = nullptr;
     const bool hostIsReaper = runningInReaper();
     std::array<bool, count> touching{};
+    bool wasTurning = false;
+    unsigned seenLoads = owner.stateLoads.load();
 
     void draw(double wheel = 0) {
         if (!image.isValid()) return;
@@ -821,6 +825,12 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         core->setVar("native_host_reaper", hostIsReaper ? 1.0 : 0.0);
         core->setVar("native_about_open", (about.isVisible() || feedback.isVisible()) ? 1.0 : 0.0);
         core->setVar("native_menu_open", menuOpen ? 1.0 : 0.0);
+        // The script repairs an undo in the rest after a wheel turn, and must know that the host has loaded a state in it.
+        // The mark stays until the turn ends: the values of a CLAP arrive a little later than its state.
+        const unsigned loads = owner.stateLoads.load();
+        if (!wasTurning) core->setVar("state_read", 0.0);
+        else if (loads != seenLoads) core->setVar("state_read", 1e300);
+        seenLoads = loads;
         core->setVar("speed_curve", (double)owner.speedCurve.load());
         core->setVar("sharp_curve", (double)owner.sharpCurve.load());
         core->setVar("depth_curve", (double)owner.depthCurve.load());
@@ -880,7 +890,8 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         // The notches of one wheel turn stay one step, which REAPER joins by itself.
         double turning = 0;
         core->getVarIf("wheel_active", turning);
-        if (ended && wheel == 0 && turning == 0) owner.hostUndo.listEdit();
+        const bool turned = std::exchange(wasTurning, turning != 0) && turning == 0;
+        if ((ended && wheel == 0 && turning == 0) || (turned && owner.hostUndo.onClapTake())) owner.hostUndo.listEdit();
         if (double action = 0; core->getVarIf("native_about", action) && action != 0.0) {
             core->setVar("native_about", 0.0);
             if (menuOpen) juce::PopupMenu::dismissAllActiveMenus();

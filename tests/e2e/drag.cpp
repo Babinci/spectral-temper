@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linux offline test. Fork at each edit for a sample-exact "held control"
 // reference including the noise, tracker history and current detector state.
-// sfs_drag SCRIPT [test|check|still|bench] [optional raw output] [filter index]
-// check is the gate's: Swallow only, one PASS or FAIL line for each control, signal and timing.
+// sfs_drag SCRIPT [test|check|still|bench|switch|matrix] [optional raw output] [filter index]
+// check and switch are the gate's: check is Swallow only, one PASS or FAIL line for each control, signal and timing.
 // Columns: filter, timing, signal, control, hits above -60 dBFS, largest
 // onset dBFS, max step, RMS change, delay samples, process CPU ms.
 // Control order: frequency, global Depth, Q, point threshold, point Depth.
@@ -37,12 +37,72 @@ void held(Fx& f,Block& b){
     int status; close(fd[0]);
     require(waitpid(pid,&status,0)==pid && status==0,"held process");
 }
+// Compare each edit with the exact same history held for another block.
+// The second difference also catches a step hidden behind a quiet first sample.
+int switches(const char* script, bool full, FILE* dump, int filter) {
+    int failures=0;
+    for(int count:{1,8,32}) for(int timing=0;timing<=(full?1:0);++timing) {
+        if(!full && count!=8) continue;
+        Fx f(script); f.start(rate,256);
+        for(int i=0;i<32;++i){
+            f.set(24+i*4,i<count);
+            f.set(25+i*4,i?620+135*i:417);
+            f.set(26+i*4,i?-18:-36);
+            f.set(27+i*4,4);
+        }
+        for(auto [id,val]:Params{{1,100},{2,20},{12,0},{152,double(timing)},
+            {ysfx_slider_exists(f.p,282)?283:251,double(filter)}}) f.set(id,val);
+        int sample=0;
+        auto input=[&](){
+            Block b;
+            for(int j=0;j<N;++j){
+                double t=2*M_PI*sample++/rate;
+                b.l[j]=.4*sin(417*t)+.06*sin(231*t)+.04*sin(755*t);
+                b.r[j]=.31*cos(417*t)-.07*sin(231*t)+.03*cos(890*t);
+            }
+            return b;
+        };
+        for(int k=0;k<8;++k){auto b=input();process(f,b);}
+        for(int rep=0;rep<(full?4:1);++rep){
+            auto edit=[&](const char* name,int id,double value){
+                Block b=input(),ref=b;
+                held(f,ref);
+                f.set(id,value);
+                process(f,b);
+                if(dump)require(fwrite(&b,sizeof b,1,dump)==1,"write");
+                double onset=0,bend=0,peak=0;
+                for(int c=0;c<2;++c){
+                    double last=0,prev=0; bool seen=false;
+                    for(int j=0;j<N;++j){
+                        double d=c?b.r[j]-ref.r[j]:b.l[j]-ref.l[j];
+                        require(isfinite(d),"nonfinite difference");
+                        if(abs(d)>1e-10 && !seen) { onset=max(onset,abs(d)); seen=true; }
+                        bend=max(bend,abs(d-2*last+prev));
+                        peak=max(peak,abs(d));
+                        prev=last;last=d;
+                    }
+                }
+                printf("%d %d %s %.4f %.4f %.4f %d\n",count,timing,name,
+                    20*log10(onset+1e-15),20*log10(bend+1e-15),20*log10(peak+1e-15),f.delay());
+                if(filter==2 && (onset>.001 || bend>.01 || peak<1e-6 || f.delay())) ++failures;
+                for(int k=0;k<2;++k){auto next=input();process(f,next);}
+            };
+            edit("off",24,2); edit("on",24,1);
+            edit("delete",24,0); edit("add",24,1);
+            for(int ch:{3,6,0,6,3,0}) edit("channel",187,ch);
+            // Current shelf tag, 12 dB/oct.
+            for(double shape:{1.463012,2.463012,0.}) edit("shape",187,shape);
+        }
+    }
+    return failures?1:0;
+}
 int main(int argc,char** argv){
     require(argc>=2,"drag script [bench|still]");
     string mode=argc>2?argv[2]:"test";
     bool bench=mode=="bench",still=mode=="still",check=mode=="check";
     FILE* dump=argc>3 && *argv[3]?fopen(argv[3],"wb"):nullptr;
     if(argc>3 && *argv[3])require(dump,"open dump");
+    if(mode=="switch" || mode=="matrix") return switches(argv[1],mode=="matrix",dump,argc>4?atoi(argv[4]):2);
     int failures=0;
     for(int sig=bench?2:0;sig<3;sig++){
         vector<Block> input(80);

@@ -1083,7 +1083,7 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
                      && t_(*e.rel_run) && !t_(*e.ms_merge) && *e.pad_n<=0 && *e.res_bridge<=0;
     if(!dsOn && !spOn && (ready || heron) && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
        && (*e.slider4<=0 || heron) && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
-       && !t_(*e.lab_bypass) && *e.bypass_mix<=0 && *e.look_n==0){
+       && !t_(*e.lab_bypass) && *e.bypass_mix<=0 && (*e.look_n==0 || (heron && !t_(*e.live) && *e.look_n>0 && *e.look_n<=MASK && *e.look_n==(int)*e.look_n))){
       int op=(int)*e.dsp_out_position;
       const int span=std::min((int)*e.dsp_hop-1-op,ready?available:frames-i);
       if(span>=8){
@@ -1093,7 +1093,7 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         const double kf=*e.dsp_fast_coefficient,ks=*e.dsp_slow_coefficient;
         double blend=*e.dsp_wet_blend;
         const double step=*e.dsp_blend_step,wanted=*e.dsp_wanted,mix=*e.dsp_mix_smooth,level=*e.dsp_out_gain;
-        const int delay=(int)*e.dsp_delay;
+        const int delay=(int)*e.dsp_delay, look=(int)*e.look_n;
         // Tilt coefficients are fixed until the next hop. The two states
         // still advance only on wet samples, in the same order as below.
         const bool tilt=*e.slider4>0;
@@ -1106,7 +1106,12 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         for(int j=0;j<span;++j){
           const double a=ins[0][i+j], b=ins[1][i+j];
           const double c=num_ins==4?ins[2][i+j]:0., d=num_ins==4?ins[3][i+j]:0.;
-          det_l[pos]=ring_l[pos]=tap_l[th]=a; det_r[pos]=ring_r[pos]=tap_r[th]=b;
+          // Detection stays on the undelayed input. Only the wet and
+          // audition histories see the latched Lookahead delay.
+          det_l[pos]=a; det_r[pos]=b;
+          const int read=(pos-look)&MASK;
+          ring_l[pos]=tap_l[th]=look?det_l[read]:a;
+          ring_r[pos]=tap_r[th]=look?det_r[read]:b;
           sc_l[pos]=c; sc_r[pos]=d;
           mono=a==b?mono+1:0; scMono=c==d?scMono+1:0;
           const double power=.5*(a*a+b*b);

@@ -17,7 +17,9 @@ CONTRACT = {"stage": "contract"}
 
 BUGS = [
     {"name": "Swallow jumps to a moved point at once (1.6.3)", **CONTRACT, "expect": r"^drag Swallow .*(Freq|Q), ",
-     "edits": [(JSFX, "fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));", "fl_left[pi]=0;")]},
+     "edits": [(JSFX, "fl_fading=fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));", "fl_fading=fl_left[pi]=0;")]},
+    {"name": "A Swallow point that is switched off or changes channel jumps (1.6.3)", "stage": "sound", "sweeps": ("clicks",), "expect": r"^Swallow point edits",
+     "edits": [(JSFX, "(!on || fl_ch[pi]!=chi || abs(", "on && fl_ch[pi]==chi && (abs(")]},
     {"name": "Tilt jumps while a Swallow point moves (1.6.3)", **CONTRACT, "expect": r"^drag Swallow .*voice",
      "edits": [(JSFX, "ft_target==7 && fl_motion && dsp_shelf_had_state ? (", "0 ? (")]},
     {"name": "Sharpness sticks after passing zero", **CONTRACT, "expect": r"^controls Heron .*Sharpness automation",

@@ -88,7 +88,9 @@ All five run in Live and Efficient, the last three with every filter. They set t
 
 ## Moving a Swallow point
 
-`sfs_drag SCRIPT check` changes Freq, Q, Threshold and both Depths of one Swallow point 24 times each during sound, and compares every change with a copy that keeps the old value. No change may jump by more than -60 dBFS at its first sample. It is part of the contract stage. It does not cover a point that is switched off or gets another Channel: that still jumps.
+`sfs_drag SCRIPT check` changes Freq, Q, Threshold and both Depths of one Swallow point 24 times each during sound, and compares every change with a copy that keeps the old value. No change may jump by more than -60 dBFS at its first sample. It is part of the contract stage.
+
+`sfs_drag SCRIPT switch` does the same while one of eight points is switched off and on, deleted and added again, and gets another channel and another shape. It is part of the clicks sweep.
 
 ## Set up once
 

@@ -7,7 +7,7 @@
 # After a release with intended changes, move the reference to it and delete the "changed" lines.
 reference | v1.6.2
 oldest project | v1.4.0
-changed | Swallow golden *sc1 | -35.9 | Moving a Swallow point fades over 3 ms instead of jumping.
-changed | Swallow history * | -35.9 | Moving a Swallow point fades over 3 ms instead of jumping.
-changed | Swallow shelf automation * | -29.9 | Moving a Swallow point fades over 3 ms instead of jumping.
-bits changed | Swallow moving | Moving a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow golden *sc1 | -35.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow history * | -35.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow shelf automation * | -29.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+bits changed | Swallow moving | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.

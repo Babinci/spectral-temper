@@ -2,7 +2,7 @@
 
 ## 1.6.4
 
-**Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays. A new place or **Q** fades in within 3 ms, **Threshold** and **Depth** glide to their new value. Before, each change was a small jump you could hear as clicks.
+**Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays. A new place or **Q** fades in within 3 ms, **Threshold** and **Depth** glide to their new value. Before, a new place or **Q** was a small jump you could hear as a click.
 
 **Switching a Swallow point is smooth too.** The same short fade covers switching it on or off, deleting it, and changing its channel or shape.
 

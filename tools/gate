@@ -32,6 +32,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -45,6 +46,7 @@ EFFECT = "Effects/Spectral Flex Shaper.jsfx"
 CPUS = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 4)
 WORKERS = max(2, int(os.environ.get("PC_SHARE_WORKERS") or CPUS - 3))
 REAPERS = min(4, max(1, WORKERS // 3))   # private REAPERs open at the same time
+REAPER_GB, BUSY_MS = 6, 60   # room the private REAPERs need, and the longest wait of a disk they can work on
 TIMING_CTESTS = ("engine_swap", "engine_swap_host", "update_e2e")
 LINE = re.compile(r"^(PASS|FAIL|KNOWN|INFO) (.*)$")
 
@@ -66,6 +68,37 @@ def settings():
         env |= {"PKG_CONFIG_PATH": f"{lib}/pkgconfig", "LIBRARY_PATH": lib, "CMAKE_PREFIX_PATH": root,
                 "CPLUS_INCLUDE_PATH": f"{include}:{include}/freetype2", "C_INCLUDE_PATH": f"{include}:{include}/freetype2"}
     return env
+
+
+def disk_wait(folder):
+    """How long a small file takes to reach the disk, in ms: the slowest quarter of 20 tries."""
+    took, probe = [], Path(folder) / "disk-wait"
+    for _ in range(20):
+        t = time.monotonic()
+        with open(probe, "wb") as f:
+            f.write(b"x" * 4096)
+            f.flush()
+            os.fsync(f.fileno())
+        took.append((time.monotonic() - t) * 1000)
+    probe.unlink()
+    return sorted(took)[15]
+
+
+def reaper_folder(env, lab):
+    """Where the private REAPERs work. On a busy disk they stall: mouse moves get lost and starts time out.
+
+    SFS_WORK if set, else memory, else the build folder. A disk that is busy now is refused before the long run starts."""
+    memory = Path("/dev/shm")
+    if env.get("SFS_WORK"):
+        base = Path(env["SFS_WORK"])
+        base.mkdir(parents=True, exist_ok=True)
+    elif os.access(memory, os.W_OK | os.X_OK) and shutil.disk_usage(memory).free > REAPER_GB * 2**30:
+        base = memory
+    else:
+        base = lab
+    if base != memory and (ms := disk_wait(base)) > BUSY_MS:
+        raise RuntimeError(f"the disk of {base} is busy: a small file takes {ms:.0f} ms, at most {BUSY_MS} is fine. Wait, or set SFS_WORK to a faster disk")
+    return Path(tempfile.mkdtemp(prefix="sfs-gate-", dir=base))
 
 
 class Gate:
@@ -329,7 +362,7 @@ class Gate:
             self.take(f"FAIL real REAPER | not found: {', '.join(missing)}. See docs/TESTING.md\n")
             return
         reaper_jobs = 1 if len(self.parts) == 1 else REAPERS
-        made, work = self.build / "Shaper_artefacts/Release", self.lab / "reaper"
+        made, work = self.build / "Shaper_artefacts/Release", self.place / "reaper"
         text = self.run(sys.executable, self.source / "tests/e2e/reaper/real_host.py", "--work", work, "--reaper", reaper, "--xvfb", xvfb,
                         "--vst3", made / "VST3/Spectral Temper.vst3", "--clap", made / "CLAP/Spectral Temper.clap",
                         "--jobs", reaper_jobs, self.source / EFFECT, *self.parts, timeout=900)
@@ -380,9 +413,9 @@ class Gate:
         version, dist = self.package()
         pictures = self.lab / "update-pictures"
         shutil.rmtree(pictures, ignore_errors=True)
-        text = self.run(sys.executable, self.source / "tests/e2e/reaper/update_button.py", "--work", self.lab / "update", "--reaper", reaper, "--xvfb", xvfb,
+        text = self.run(sys.executable, self.source / "tests/e2e/reaper/update_button.py", "--work", self.place / "update", "--reaper", reaper, "--xvfb", xvfb,
                         "--releases", releases, "--to", dist, "--to-version", version, "--pictures", pictures, "--jobs", REAPERS, *(x for c in self.parts for x in ("--case", c)), timeout=1500)
-        shutil.rmtree(self.lab / "update", ignore_errors=True)
+        shutil.rmtree(self.place / "update", ignore_errors=True)
         if "PASS every case was run" not in text:
             text += "FAIL Update button | the test stopped before its end\n"
         known = {r[1]: r[2] for r in rules if r[0] == "known"}
@@ -440,7 +473,22 @@ class Gate:
         self.run_stage("build", self.do_build)
         if self.failed:
             return False
+        self.place = None
+        if {"reaper", "update"} & set(stages):
+            try:
+                self.place = reaper_folder(self.env, self.lab)
+            except (RuntimeError, OSError) as e:
+                self.stage_lines = []
+                self.take(f"FAIL place for REAPER | {' '.join(str(e).split())}\n")
+                self.record_stage("reaper" if "reaper" in stages else "update", 0.0)
+                return False
+        try:
+            return self.stages(stages)
+        finally:
+            if self.place:
+                shutil.rmtree(self.place, ignore_errors=True)
 
+    def stages(self, stages):
         stage_lines = {}
         stage_spans = {}
         stage_errors = {}

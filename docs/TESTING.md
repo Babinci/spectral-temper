@@ -47,6 +47,8 @@ All test signals are synthetic and made by the tests from fixed seeds. The repos
 
 The test REAPER is separate from yours. It has its own invisible screen, settings folder and home folder, uses no sound device and sees only the plug-ins under test. Your REAPER can stay open.
 
+The test REAPERs work in memory, because a busy disk holds them up so long that mouse moves get lost and starts time out. Without room in memory they use the build folder, and the gate stops right after the build if that disk is busy.
+
 ## Set up once
 
 You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv](https://docs.astral.sh/uv/), REAPER, Xvfb, `xdotool` and `xwd`. If a tool is not on your `PATH`, name it in `~/.config/sfs-gate.env`:
@@ -56,6 +58,7 @@ SFS_REAPER=/opt/REAPER/reaper
 SFS_XVFB=/path/to/Xvfb
 SFS_SYSROOT=/path/to/usr      # only if development headers live outside /usr
 SFS_RELEASES=/path/to/releases  # older release files, see tests/e2e/update_from.txt
+SFS_WORK=/path/to/folder      # only if the test REAPERs should not work in memory (/dev/shm)
 ```
 
 To make Git refuse a push to main or of a version tag without a green full run of exactly those files:

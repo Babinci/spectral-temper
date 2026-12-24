@@ -931,7 +931,7 @@ struct Engine {
   X(look_n) X(tap_l) X(tap_r) X(tap_head) X(dsp_ring_l) X(dsp_ring_r) X(dsp_sc_l) \
   X(dsp_sc_r) X(dsp_delay) X(dsp_fast_power) X(dsp_slow_power) X(dsp_fast_coefficient) X(dsp_slow_coefficient) X(wet_flags) \
   X(dsp_out_position) X(dsp_wanted) X(dsp_wet_blend) X(dsp_blend_step) X(slider4) X(slider14) X(slider153) X(dsp_hop) \
-  X(dsp_shelf_state_l) X(dsp_shelf_state_r) X(dsp_shelf_k) X(dsp_shelf_A) X(dsp_shelf_invA) X(dsp_mix_ramp_remaining) X(dsp_mix_smooth) \
+  X(fl_ramp) X(fl_da) X(fl_dk) X(fl_to_a) X(fl_to_k) X(dsp_shelf_state_l) X(dsp_shelf_state_r) X(dsp_shelf_k) X(dsp_shelf_A) X(dsp_shelf_invA) X(dsp_mix_ramp_remaining) X(dsp_mix_smooth) \
   X(dsp_mix_ramp_step) X(dsp_mix_target) X(dsp_out_gain) X(ear_a) X(ear_b) X(ear_l) X(ear_r) \
   X(ear_rate) X(lab_bypass) X(bypass_mix) X(bypass_step) X(dsp_samples_seen) X(RING_SIZE) X(res_phase) \
   X(audio_ran) X(srate) X(ft_active) X(ft_target) X(ft_xf_pos) X(ft_native_mode) \
@@ -1264,6 +1264,16 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
       if(e.ft_xf_pos) *e.ft_xf_pos=(double)e.ft.xfade_pos;
     }
     if(*e.slider4>0 && *e.dsp_wet_blend>0){
+      if (*e.fl_ramp > 0) {
+        if (--*e.fl_ramp > 0) {
+          *e.dsp_shelf_A += *e.fl_da;
+          *e.dsp_shelf_k += *e.fl_dk;
+        } else {
+          *e.dsp_shelf_A = *e.fl_to_a;
+          *e.dsp_shelf_k = *e.fl_to_k;
+        }
+        *e.dsp_shelf_invA = 1.0 / *e.dsp_shelf_A;
+      }
       const double vl=(wet_l-*e.dsp_shelf_state_l)*(*e.dsp_shelf_k), lpl=vl+*e.dsp_shelf_state_l; *e.dsp_shelf_state_l=lpl+vl;
       const double vr=(wet_r-*e.dsp_shelf_state_r)*(*e.dsp_shelf_k), lpr=vr+*e.dsp_shelf_state_r; *e.dsp_shelf_state_r=lpr+vr;
       wet_l=*e.dsp_shelf_invA*lpl+*e.dsp_shelf_A*(wet_l-lpl);

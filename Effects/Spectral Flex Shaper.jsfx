@@ -1915,7 +1915,7 @@ local(dsp_scale,dsp_j,dsp_f,dsp_index,dsp_base,dsp_frac,dsp_tail,dsp_z,dsp_w,dsp
   dsp_fast_power=0; dsp_slow_power=0; dsp_transient_hold=0;
   memset(power_ema_l,0,BANDS);memset(power_ema_r,0,BANDS);
   power_init_l=0;power_init_r=0;
-  tilt_slope=0;
+  tilt_slope=0; fl_motion=fl_ramp=0;
   dsp_shelf_A=1;
   dsp_shelf_invA=1;
   dsp_shelf_k=0;
@@ -2241,6 +2241,8 @@ local(
       dsp_old_gain=dsp_target_gain;
       dsp_old_q=dsp_target_q;sh_point[dsp_i]=sp_on?(ft_target ? 0 : max(0,psharp(dsp_i))):psharp(dsp_i);pt_mc_cur[dsp_i]=pmaxcut(dsp_i);
       dsp_dirty=1;);
+      ft_target==7 && !sp_on && (abs(dsp_target_log-dsp_old_log)>.000001 ||
+        abs(dsp_target_gain-dsp_old_gain)>.000001 || abs(dsp_target_q-dsp_old_q)>.000001) ? fl_motion=2;
       dsp_point_log_freq[dsp_i]=dsp_old_log+dsp_alpha*(dsp_target_log-dsp_old_log);
       dsp_point_gain[dsp_i]=dsp_old_gain+dsp_alpha*(dsp_target_gain-dsp_old_gain);
       dsp_point_q[dsp_i]=dsp_old_q+dsp_alpha*(dsp_target_q-dsp_old_q);
@@ -3595,6 +3597,7 @@ local(
     dsp_i+=1;
   );
   dsp_low_cache_ready=1;
+  fl_motion=max(0,fl_motion-1);
   dsp_calculate_points();
   dsp_weight_l=dsp_is_ms ? max(0,min(1,1+slider16/100)) : 1;
   dsp_weight_r=dsp_is_ms ? max(0,min(1,1-slider16/100)) : 1;
@@ -4370,9 +4373,18 @@ slider4>0 ? (
   dsp_tilt=max(-2.5,min(2.5,-(slider4/100)*tilt_slope));
   dsp_tilt_v=max(-.55,min(.55,dsp_tilt/6.0206));
   dsp_gain_total=max(-8,min(8,(20/log(10))*log((1+dsp_tilt_v)/(1-dsp_tilt_v))));
+  // Tilt also responds to an edit. Ramp the shelf from its current values
+  // even when a short host block interrupts the previous ramp.
+  fl_from_a=dsp_shelf_A; fl_from_k=dsp_shelf_k;
   dsp_shelf_A=pow(10,dsp_gain_total/40);
   dsp_shelf_gp=tan($pi*max(100,min(5000,slider19))/srate)*dsp_shelf_A;
   dsp_shelf_k=dsp_shelf_gp/(1+dsp_shelf_gp);dsp_shelf_invA=1/dsp_shelf_A;
+  ft_target==7 && fl_motion && dsp_shelf_had_state ? (
+    fl_ramp=max(1,floor(.002*srate));
+    fl_to_a=dsp_shelf_A; fl_to_k=dsp_shelf_k;
+    fl_da=(fl_to_a-fl_from_a)/fl_ramp; fl_dk=(fl_to_k-fl_from_k)/fl_ramp;
+    dsp_shelf_A=fl_from_a; dsp_shelf_k=fl_from_k; dsp_shelf_invA=1/fl_from_a;
+  ) : fl_ramp=0;
   dsp_shelf_had_state=1;
 ) : (
   dsp_shelf_A=1;dsp_shelf_invA=1;dsp_shelf_k=0;
@@ -4510,6 +4522,12 @@ rel_run && (live || ms_merge) ? (
   dsp_dry_l=ft_dl; dsp_dry_r=ft_dr; dsp_wet_l=ft_wl; dsp_wet_r=ft_wr;
 );
 slider4>0 && dsp_wet_blend>0 ? (
+  fl_ramp>0 ? (
+    fl_ramp-=1;
+    fl_ramp ? (dsp_shelf_A+=fl_da; dsp_shelf_k+=fl_dk;)
+            : (dsp_shelf_A=fl_to_a; dsp_shelf_k=fl_to_k;);
+    dsp_shelf_invA=1/dsp_shelf_A;
+  );
   dsp_v_l=(dsp_wet_l-dsp_shelf_state_l)*dsp_shelf_k;
   dsp_lp_l=dsp_v_l+dsp_shelf_state_l;
   dsp_shelf_state_l=dsp_lp_l+dsp_v_l;

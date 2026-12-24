@@ -421,8 +421,15 @@ class Gate:
         for k, wid in enumerate(self.ids):
             # Clean single-point state at 1000 Hz, -10 dB over +22 dB (+12 dB total) with a clean REAPER undo baseline
             self.put({1: 22, 22: 0, 152: 0, 23: 1, 24: 1000.0, 25: -10.0, 26: 1.5, 186: 0, 27: 0, 31: 0})
-            self.lua("reaper.Undo_OnStateChangeEx2(0, 'listen_drag_base', -1, -1)")
-            time.sleep(0.6)
+            # Undo must stop at this state. REAPER can leave a marker out of its list, so ask before going on.
+            for n in range(5):
+                mark = f"{FORMATS[k]} listen_drag_base {n}"
+                self.lua(f"reaper.GetSetMediaTrackInfo_String(track(0),'P_NAME','{mark}',true) reaper.Undo_OnStateChangeEx2(0,'{mark}',-1,-1)")
+                time.sleep(0.6)
+                if self.lua("return tostring(reaper.Undo_CanUndo2(0))") == mark:
+                    break
+            else:
+                raise RuntimeError("REAPER did not list the undo marker")
             geometry = self.r.xdo("getwindowgeometry", "--shell", wid)
             g = dict(p.split("=") for p in geometry)
             ox, oy = int(g["X"]), int(g["Y"]) + int(g["HEIGHT"]) - H

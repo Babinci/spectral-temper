@@ -83,9 +83,9 @@ struct Engine {
         ysfx_init(p);
         if (has_pending_mc) {
             auto* st = ysfx_save_state(p);
-            // After the 32 values come Edge and the lower Threshold range, each for two banks, five numbers with the points that keep old shapes, and the view.
-            require(st != nullptr && st->data_size >= 166 * sizeof(float), "save state for pt_max_cut");
-            std::memcpy(st->data + st->data_size - 166 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
+            // After the 32 values come Edge and the lower Threshold range, each for two banks, five numbers with the points that keep old shapes, the view, and the other bank's Filter type.
+            require(st != nullptr && st->data_size >= 167 * sizeof(float), "save state for pt_max_cut");
+            std::memcpy(st->data + st->data_size - 167 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
             require(ysfx_load_state(p, st), "load state for pt_max_cut");
             ysfx_state_free(st);
         }

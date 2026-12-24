@@ -4316,6 +4316,7 @@ file_avail(0)<0 ? (
   old_high=floor(old_shapes/65536); old_low=old_shapes-65536*old_high; file_var(0,old_low); file_var(0,old_high);
   old_high=floor(cursor_mem[35381]/65536); old_low=cursor_mem[35381]-65536*old_high; file_var(0,old_low); file_var(0,old_high);
   view_saved=carved; file_var(0,view_saved);
+  old_mark=cursor_mem[35382]+1; file_var(0,old_mark);
 ) : (
   file_mem(0,cursor_mem+35188,32)<32 ? memset(cursor_mem+35188,100,32);
   !file_var(0,cursor_mem[35220]) ? cursor_mem[35220]=0;
@@ -4349,6 +4350,8 @@ file_avail(0)<0 ? (
   view_saved=0; file_var(0,view_saved);
   state_read=time_precise();
   !view_loaded ? (carved=view_saved>.5; view_loaded=1;);
+  // The other bank's Filter type plus 1. Older projects have none.
+  old_mark=0; file_var(0,old_mark); cursor_mem[35382]=old_mark-1;
 );
 
 @slider
@@ -5053,7 +5056,7 @@ function capture(p) local(i) (
   i=0;loop(32,p[188+i]=slider(154+i);i+=1;);
   p[220]=slider186;
   i=0;loop(32,p[221+i]=slider(187+i);p[253+i]=slider(219+i);p[285+i]=pmaxcut(i);p[317+i]=pedge(i);p[349+i]=pthrext(i);i+=1;);
-  p[185]=lab_bypass; p[186]=saved_tilt; p[187]=bank_b; p[381]=old_shapes;
+  p[185]=lab_bypass; p[186]=saved_tilt; p[187]=bank_b; p[381]=old_shapes; p[382]=slider(ft_id());
 );
 function restore(p) local(i) (
   old_shapes=p[381];
@@ -5078,16 +5081,18 @@ function restore(p) local(i) (
     native_mc_sliders && slider(316+i)!=p[349+i] ? (slider(316+i)=p[349+i];sliderchange(slider(316+i)););
     i+=1;
   );
+  // A bank saved by an older version has no Filter type (-1) and keeps the one in use.
+  p[382]>=0 && slider(ft_id())!=p[382] ? (slider(ft_id())=p[382];sliderchange(slider(ft_id())););
   lab_bypass=p[185]; saved_tilt=p[186]; bank_b=p[187]; solo_slot=-1; momentary=0;
 );
 function remember_tag(tag) (capture(pending); pending_tag=tag;);
 function checkpoint() (
   edit_time=now;
-  head==16 ? (memcpy(history,history+382,15*382); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
-  memcpy(history+382*head,pending,382); hist_lbl[head]=pending_tag; head+=1; end_hist=head;
+  head==16 ? (memcpy(history,history+383,15*383); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
+  memcpy(history+383*head,pending,383); hist_lbl[head]=pending_tag; head+=1; end_hist=head;
 );
 function is_now(p) local(i,same) (
-  same=p[381]==now_state[381];
+  same=p[381]==now_state[381] && p[382]==now_state[382];
   i=0; while(same && i<381) (
     abs(p[i]-now_state[i])>(i>=221 && i<253 ? .0000008 : .00001*max(1,abs(p[i]))) ? same=0;
     i+=1;
@@ -5114,11 +5119,11 @@ function adopted_end() local(j,pid) (
 // the one before it too. That one comes back here, so a single undo is a single step.
 function forget_undone() local(j) (
   capture(now_state);
-  j=head==end_hist && is_now(history+382*(head-1)) ? head-1 : 0;
-  while(j<end_hist && !is_now(history+382*j)) (j+=1;);
+  j=head==end_hist && is_now(history+383*(head-1)) ? head-1 : 0;
+  while(j<end_hist && !is_now(history+383*j)) (j+=1;);
   j<end_hist ? (
     head==end_hist && j<head-1 && now-edit_time<.7 && state_read>edit_time ? (
-      head-=1; restore(history+382*head); commit();
+      head-=1; restore(history+383*head); commit();
     ) : head=j>=head ? 0 : j;
     end_hist=head; repaint=1;
   );
@@ -5126,13 +5131,13 @@ function forget_undone() local(j) (
 function record() (checkpoint(); commit(); adopted_end(););
 function travel_history(stepdir) local(p) (
   head+stepdir>=0 && head+stepdir<=end_hist ? (
-    p=history+382*(stepdir<0 ? head-1 : head);
-    capture(pending);restore(p);memcpy(p,pending,382);head+=stepdir;commit();
+    p=history+383*(stepdir<0 ? head-1 : head);
+    capture(pending);restore(p);memcpy(p,pending,383);head+=stepdir;commit();
   );
 );
 function swap_bank() (
   remember_tag(901); has_other ? restore(other);
-  memcpy(other,pending,382); has_other=1; bank_b=!pending[187]; record();
+  memcpy(other,pending,383); has_other=1; bank_b=!pending[187]; record();
 );
 // Controls 300-331 are the points' Sharpness, kept in the fraction of 187-218.
 // Controls 350-381 are the points' Max cut (25 = Off/Global), stored in pt_max_cut[] (JSFX) or slider251..282 (VST3/CLAP).
@@ -6623,8 +6628,8 @@ function strip_track(j) (strip_w[j]-2*sl_pad-(j==3 && !strip_stack ? floor(3*k+.
 cuts_vis=1253376;cut_peaks=cuts_vis+240;cut_until=cut_peaks+240;grid_y=cut_until+240;
 cache=cursor_mem+32768;curve=cache+360;band_x=curve+400;view_tilt=band_x+240;
 hx=view_tilt+240;hy=hx+32;sums=hy+32;slots=sums+32;grid_x=slots+32;inset=grid_x+16;
-other=cursor_mem+35000;pending=other+382;history=pending+382;
-hist_lbl=history+16*382;flash_t=hist_lbl+32;
+other=cursor_mem+35000;pending=other+383;history=pending+383;
+hist_lbl=history+16*383;flash_t=hist_lbl+32;
 drag_orig_f=flash_t+260;drag_orig_g=drag_orig_f+32;drag_orig_v=drag_orig_g+32;
 strip_x=drag_orig_v+32;strip_w=strip_x+16;
 card_x=strip_w+16;card_w=card_x+12;

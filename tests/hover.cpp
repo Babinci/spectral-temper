@@ -1510,6 +1510,31 @@ int main() {
         if (!good) { std::cerr<<"Failure line "<<__LINE__<<" a slider does not follow the mouse\n"; return 1; }
         std::cout<<"19 sliders of the main bar and Advanced follow the mouse at three window sizes OK\n";
     }
+    // Undo, Redo and both banks keep the Filter type too, and a saved project keeps it in the other bank.
+    {
+        auto* start=ysfx_save_state(p);
+        const int ft=ysfx_slider_exists(p,282)?282:250;
+        auto filter=[&](){ return int(std::lround(ysfx_slider_get_value(p,ft))); };
+        auto at=[&](const char* x,const char* w,double part){ click(int(var(x)+part*var(w)),ty); };
+        auto pick=[&](int item){ menu_item=item; at("ft_x","ft_w",.5); menu_item=0; move(5,5); };
+        auto want=[&](const char* what,int v){ if (filter()==v) return true; std::cerr<<"Filter type: "<<what<<" gives "<<filter()<<", not "<<v<<"\n"; return false; };
+        at("ab_x","ab_w",.25); pick(1);
+        bool ok=want("Heron from the menu",0);
+        pick(3); ok=ok&&want("Swallow from the menu",2);
+        at("undo_x","undo_w",.5); ok=ok&&want("undo",0);
+        at("redo_x","undo_w",.5); ok=ok&&want("redo",2);
+        at("copy_x","copy_w",.5); pick(2);
+        at("ab_x","ab_w",.75); ok=ok&&want("bank B",2);
+        at("ab_x","ab_w",.25); ok=ok&&want("bank A",1);
+        auto* saved=ysfx_save_state(p);
+        at("ab_x","ab_w",.75); pick(1); at("ab_x","ab_w",.25);
+        now_s+=1; ysfx_load_state(p,saved); ysfx_state_free(saved); move(5,5); move(6,5);
+        ok=ok&&want("bank A opened again",1);
+        at("ab_x","ab_w",.75); ok=ok&&want("bank B opened again",2);
+        now_s+=1; ysfx_load_state(p,start); ysfx_state_free(start); move(5,5); move(6,5);
+        if (!ok) { std::cerr<<"Failure line "<<__LINE__<<" Filter type in undo and A/B\n"; return 1; }
+        std::cout<<"Undo, Redo, A/B and a saved project keep the Filter type OK\n";
+    }
     // Every menu ticks what is on
     {
         static std::string last; menu_item=0;

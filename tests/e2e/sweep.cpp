@@ -868,10 +868,10 @@ void glides(const std::string& before,const std::string& now){
     const auto x=play(a,clicked,-1),y=play(b,clicked,-1);
     report(finite(y) && apart(x,y)<-120,std::string(clicked?"clicked":"drawn")+" shape lanes of an older project","audio differs by %.1f dBFS",apart(x,y)); }
   // The same lanes on shelves made since 1.6, saved without the mark of this version: builds before 1.6.1 wrote such projects.
-  Fx c(now),d(now),e(now); fresh(c); fresh(d); fresh(e); fill(c,true); auto* st=ysfx_save_state(c.p); require(st && st->data_size>24,"save a new state");
-  require(ysfx_load_state(e.p,st),"load it"); st->data_size-=24; require(ysfx_load_state(d.p,st),"load it without the mark");
+  Fx c(now),d(now),e(now); fresh(c); fresh(d); fresh(e); fill(c,true); auto* st=ysfx_save_state(c.p); require(st && st->data_size>28,"save a new state");
+  require(ysfx_load_state(e.p,st),"load it"); st->data_size-=28; require(ysfx_load_state(d.p,st),"load it without the mark");
   { // The view: a new copy opens in Carved spectrum, a project keeps it, an older one opens in Cut curtain and undo never switches it.
-    Fx f(now); fresh(f); const bool kept=*f.var("carved")==1 && *e.var("carved")==1, plain=*d.var("carved")==0; st->data_size+=24; require(ysfx_load_state(d.p,st),"undo"); st->data_size-=24;
+    Fx f(now); fresh(f); const bool kept=*f.var("carved")==1 && *e.var("carved")==1, plain=*d.var("carved")==0; st->data_size+=28; require(ysfx_load_state(d.p,st),"undo"); st->data_size-=28;
     const bool ok=kept && plain && *d.var("carved")==0; printf("%s the view of new and older projects | new copy and its project %s, older project %s, after undo %s\n",ok?"PASS":"FAIL",kept?"carved":"wrong",plain?"curtain":"wrong",*d.var("carved")==0?"unchanged":"switched");
     require(ysfx_load_state(d.p,st),"load it without the mark again"); } ysfx_state_free(st);
   const auto x=play(c,false,3),y=play(d,false,3),z=play(e,false,3);

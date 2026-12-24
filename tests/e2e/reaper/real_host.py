@@ -679,6 +679,33 @@ class Gate:
                 check(f"{FORMATS[k]} early undo {'playing' if playing else 'stopped'}{' after a step elsewhere' if elsewhere else ''}", ok,
                       f"dragged {seen[0]:.0f} to {seen[1]:.0f} to {seen[2]:.0f} Hz, one undo {back[0]:.0f}, the next {back[1]:.0f}")
 
+    def filter_undo(self):
+        """The plug-in's own Undo, Redo and A/B bring the Filter type back, all by mouse and keyboard in REAPER."""
+        self.reopen()
+        self.editors()
+        menu, bank_a, bank_b, undo, redo = (468, 20), (693, 20), (720, 20), (795, 20), (826, 20)
+        for k, wid in enumerate(self.ids):
+            g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+            ox, oy = int(g["X"]), int(g["Y"]) + int(g["HEIGHT"]) - H
+
+            def click(at, keys=()):
+                self.r.xdo("mousemove", ox + at[0], oy + at[1])
+                time.sleep(0.12)
+                self.r.xdo("click", 1)
+                time.sleep(0.5)
+                for key in keys:
+                    self.r.xdo("key", key)
+                    time.sleep(0.15)
+                time.sleep(0.4)
+                return self.lua(f"local v,_ = reaper.TrackFX_GetFormattedParamValue(track({k + 1}), 0, {250 if k == 0 else 282}, '') return _")
+
+            self.r.xdo("windowraise", wid)
+            self.r.xdo("windowfocus", wid)
+            click(bank_a)   # the first click only gives the window the keyboard
+            pick = [click(menu, ("Down",) * 3 + ("Return",)), click(undo), click(redo), click(bank_b), click(menu, ("Down",) * 2 + ("Return",)), click(bank_a), click(bank_b)]
+            want = ["Swallow", "Heron", "Swallow", "Swallow", "Canopy", "Swallow", "Canopy"]
+            check(f"{FORMATS[k]} Filter type in Undo, Redo and A/B", pick == want, " ".join(map(str, pick)))
+
     def point_max_cut(self):
         """Per-point Max cut caps its band across JSFX, VST3, CLAP and survives save/reopen/restart."""
         self.reopen()
@@ -1083,7 +1110,7 @@ class Gate:
 
 
 PART_WEIGHTS = {
-    "one_undo": 64, "early_undo": 45, "display": 58, "audio": 38, "listen_drag": 28,
+    "one_undo": 64, "early_undo": 52, "filter_undo": 22, "display": 58, "audio": 38, "listen_drag": 28,
     "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9,
     "saving": 7, "automation": 6, "names": 5, "menus": 4,
 }
@@ -1128,7 +1155,7 @@ def main():
         a.add_argument("--" + name, required=True)
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("effect")
-    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
+    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,filter_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
     o = a.parse_args()
     parts = [p for p in o.parts.split(",") if p]
     if o.jobs <= 1 or len(parts) <= 1:

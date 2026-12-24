@@ -136,6 +136,8 @@ BUGS = [
      "edits": [("src/HostUndo.h", "        if (!where) return;\n        begin(where);", "        return;\n        begin(where);")]},
     {"name": "An undo right after a drag takes back two steps in the script (1.6.4)", "stage": "reaper", "needed": PLUGINS, "parts": ("early_undo",), "expect": r"^JS early undo stopped",
      "edits": [(JSFX, "now-edit_time<.7 && state_read>edit_time", "0")]},
+    {"name": "Undo and A/B leave the Filter type as it is (1.6.4)", "stage": "ctest", "expect": r"CTest hover",
+     "edits": [(JSFX, "p[382]>=0 && slider(ft_id())!=p[382]", "0")]},
     {"name": "A drag by the headphones icon leaves no undo step", "stage": "reaper", "needed": PLUGINS, "parts": ("listen_drag",), "expect": r"^JS headphones quasi-mode .*more than 5",
      "edits": [(JSFX, ") : !wheel_told ? commit();\n  wheel_told=0;", ") : !wheel_told && drag!=6 ? commit();\n  wheel_told=0;")]},
     {"name": "A shape lane of 1.5.0 turns into new shelves while it glides (a build before 1.6.1)", "stage": "sound", "sweeps": ("upgrade",), "expect": r"^(drawn|clicked) shape lanes",

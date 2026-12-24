@@ -6,6 +6,8 @@
 
 **In the REAPER script** an early undo is repaired when the step before it was also made in Spectral Temper. If that step was made elsewhere in REAPER, wait half a second before you undo.
 
+**Undo, Redo and A/B bring back the Filter type.** Before, they changed every other setting and left the filter as it was. The other bank keeps its filter in a saved REAPER script project too.
+
 **Restart your DAW once after this update.** It replaces the whole plug-in.
 
 ## 1.6.4

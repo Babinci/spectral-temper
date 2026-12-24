@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // In-place engine updates without the DSP: EngineSwap with fake engines (gain and
 // delay), EngineStore and the engine header, and EngineHub reaching every client.
+#if defined(__linux__)
+#include <csignal>
+#include <sys/resource.h>
+#endif
 #include <juce_events/juce_events.h>
 #include "EngineHub.h"
 #include "EngineStore.h"
@@ -266,6 +270,57 @@ static void storeCases(const juce::File& baseLib, const juce::File& newLib, cons
     dir.deleteRecursively();
 }
 
+// A full disk: the write stops half-way. A file-size limit gives the same short write without filling a disk.
+#if JUCE_LINUX
+struct SmallDisk {
+    rlimit was{};
+    explicit SmallDisk(size_t bytes) {
+        std::signal(SIGXFSZ, SIG_IGN);
+        getrlimit(RLIMIT_FSIZE, &was);
+        rlimit now{(rlim_t)bytes, was.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &now);
+    }
+    ~SmallDisk() { setrlimit(RLIMIT_FSIZE, &was); }
+};
+static void fullDiskCases(const juce::File& baseLib, const juce::File& newLib) {
+    const auto dir = juce::File::createTempFile("sfs-full");
+    EngineStore store(dir);
+    juce::MemoryBlock base, next;
+    EXPECT(baseLib.loadFileAsData(base) && newLib.loadFileAsData(next));
+    EXPECT(store.install(base, juce::SHA256(base).toHexString()).result.wasOk());
+    const auto before = store.stamp();
+    for (size_t room : {(size_t)0, (size_t)100, next.getSize() / 4, next.getSize() / 2, next.getSize() - 4096}) {
+        const SmallDisk small(room);
+        const auto out = store.install(next, juce::SHA256(next).toHexString());
+        EXPECT(out.result.failed() && !out.abiMismatch && out.result.getErrorMessage().contains("write"));
+        EXPECT(store.stamp() == before && store.load(SFS_SHIM_ABI).has_value());
+        EXPECT(dir.findChildFiles(juce::File::findFiles, false, "probe-*").isEmpty());
+    }
+    // The CLAP unpacks its own engine at the first start.
+    juce::MemoryOutputStream gz;
+    {
+        juce::GZIPCompressorOutputStream z(gz, 1, juce::GZIPCompressorOutputStream::windowBitsGZIP);
+        z.write(base.getData(), base.getSize());
+    }
+    const auto sha = juce::SHA256(base).toHexString();
+    const auto fresh = dir.getChildFile("fresh");
+    const auto unpack = [&](juce::String& why) {
+        return resolveBundledEngineFile(dir.getChildFile("nowhere/x.clap"), fresh, "engine-test.so",
+                                        (const unsigned char*)gz.getData(), gz.getDataSize(), sha.toRawUTF8(), &why);
+    };
+    for (size_t room : {(size_t)100, base.getSize() / 2, base.getSize() - 4096}) {
+        const SmallDisk small(room);
+        juce::String why;
+        const auto file = unpack(why);
+        if (file != juce::File{}) loadEngineLib(file, "bundled", SFS_SHIM_ABI, &why);   // what the plug-in does next
+        EXPECT(file == juce::File{} && why.contains("write"));
+    }
+    juce::String why;
+    EXPECT(unpack(why).getSize() == (juce::int64)base.getSize());   // room again: it works without a repair
+    dir.deleteRecursively();
+}
+#endif
+
 struct Client final : EngineHub::Client {
     juce::String id = "bundled", failed;
     std::atomic<int> prepared{0};
@@ -332,6 +387,9 @@ int main(int argc, char** argv) {
     swapCases();
     storeCases(juce::File(argv[1]), juce::File(argv[2]), juce::File(argv[3]), argv[4], argv[5]);
     hubCases(juce::File(argv[1]), juce::File(argv[2]), argv[4], argv[5]);
+#if JUCE_LINUX
+    fullDiskCases(juce::File(argv[1]), juce::File(argv[2]));
+#endif
     std::cout << (failures ? "engine swap checks FAILED\n" : "engine swap checks passed: continuity, crossfade, delay waits for stop, idle swap, re-prepare, threaded offers, shared-lib store, hub\n");
     return failures ? 1 : 0;
 }

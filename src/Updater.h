@@ -553,7 +553,7 @@ private:
 
     void runInstaller(const juce::MemoryBlock& package, const Release& r) {
         const auto file = opt.downloads.getChildFile("Spectral-Temper-" + r.version.text + "-setup.exe");
-        if (!file.replaceWithData(package.getData(), package.getSize())) return fail("Cannot save the installer");
+        if (!writeWhole(file, package.getData(), package.getSize())) return fail("Cannot save the installer");
         if (opt.launchInstaller && !file.startAsProcess()) return fail("Cannot open the installer");
         set(State::installed, "Installer opened. It asks to close " + opt.host + ", then restart it");
         const juce::ScopedLock guard(lock);

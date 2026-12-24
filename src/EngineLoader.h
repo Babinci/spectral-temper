@@ -28,6 +28,22 @@ inline juce::String engineLibFilename(const juce::String& version) {
     return "engine-" + version.replaceCharacter('+', '_') + engineLibExt();
 }
 
+// File::replaceWithData reports success when the disk is full. A cut library crashes the host as soon as it is opened,
+// so nothing is opened or named in the manifest unless every byte is in the file.
+inline bool writeWhole(const juce::File& file, const void* data, size_t size) {
+    bool ok = false;
+    {
+        juce::FileOutputStream out(file);
+        if (out.openedOk() && out.setPosition(0) && out.truncate().wasOk() && out.write(data, size)) {
+            out.flush();
+            ok = out.getStatus().wasOk();
+        }
+    }
+    ok = ok && file.getSize() == (juce::int64)size;
+    if (!ok) file.deleteFile();
+    return ok;
+}
+
 struct ProbedEngine {
     uint32_t shimAbi = 0;
     uint32_t paramCount = 0;
@@ -148,7 +164,7 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         return {};
     }
     const auto tmp = cacheDir.getChildFile(name + "." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-    if (!tmp.replaceWithData(raw.getData(), raw.getSize())) {
+    if (!writeWhole(tmp, raw.getData(), raw.getSize())) {
         if (why) *why = "cannot write bundled engine";
         return {};
     }

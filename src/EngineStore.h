@@ -104,8 +104,8 @@ public:
         }
         const auto ext = engineExtFor(os);
         const auto tmp = dir.getChildFile("probe-" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ext);
-        if (!tmp.replaceWithData(data.getData(), data.getSize())) {
-            out.result = juce::Result::fail("Cannot write temporary engine file");
+        if (!writeWhole(tmp, data.getData(), data.getSize())) {
+            out.result = juce::Result::fail("Cannot write the engine file. Is the disk full?");
             return out;
         }
         tmp.setExecutePermission(true);
@@ -177,7 +177,7 @@ public:
         m->setProperty("file", safeVer + "/" + libName);
         const auto jsonText = juce::JSON::toString(juce::var(m));
         const auto tmpManifest = dir.getChildFile("current.json." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-        if (!tmpManifest.replaceWithText(jsonText) || !tmpManifest.moveFileTo(manifest())) {
+        if (!writeWhole(tmpManifest, jsonText.toRawUTF8(), jsonText.getNumBytesAsUTF8()) || !tmpManifest.moveFileTo(manifest())) {
             tmpManifest.deleteFile();
             out.result = juce::Result::fail("Cannot write the engine manifest");
             return out;

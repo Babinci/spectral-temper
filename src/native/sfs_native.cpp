@@ -1014,6 +1014,24 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
   EEL_F *P_lp=nullptr,*P_lc=nullptr,*P_rp=nullptr,*P_rc=nullptr;
   auto banks=[&]{ P_lp=e.ram(*e.lp); P_lc=e.ram(*e.lc); P_rp=e.ram(*e.rp); P_rc=e.ram(*e.rc); };
   if(t_(*e.live)) banks();
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(SFS_NO_CLONES)
+  auto linkedTaps=[&](int pos,int op,int size,bool morph,double& wet_l,double& wet_r){
+    using Pair=double __attribute__((vector_size(16)));
+    Pair l={}, r={};
+    const int upto=op&15;
+    if(morph){
+      for(int j=0;j<=upto;++j){
+        const int ix=((int)pos-j)&MASK;
+        const Pair v={ring_l[ix],ring_r[ix]}; l+=v*P_lc[j]; r+=v*P_lp[j];
+      }
+      l=r+fade[(size==16384?2048:0)+op]*(l-r);
+    } else for(int j=0;j<=upto;++j){
+      const int ix=((int)pos-j)&MASK;
+      const Pair v={ring_l[ix],ring_r[ix]}; l+=v*P_lc[j];
+    }
+    wet_l=out_l[op]+2*l[0]; wet_r=out_r[op]+2*l[1];
+  };
+#endif
   // Per-point Mid/Side stage (Live): rings, accumulators and the latched banks.
   EEL_F *ms_a=e.ram(*e.ms_ring_a),*ms_b=e.ram(*e.ms_ring_b),*ms_acc_m=e.ram(*e.ms_acc_m),*ms_acc_s=e.ram(*e.ms_acc_s);
   EEL_F *P_mp=nullptr,*P_mc=nullptr,*P_sp=nullptr,*P_sc=nullptr;
@@ -1052,7 +1070,16 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
     // The sample at each hop boundary still uses the general path. This loop
     // consumes one prepared tile, or Heron's finished Efficient hop, without crossing a hop.
     const bool ready=available>0;
-    const bool heron=!t_(*e.live) && !e.ft.active_ft && !e.ft.target_ft && !e.ft.xfade_pos
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(SFS_NO_CLONES)
+    // The boundary sample latches both banks. A linked stereo hop can
+    // then run in spans until its final sample, retaining all history.
+    const bool linked=t_(*e.live) && *e.dsp_out_position>0 && !t_(*e.live_fresh)
+                      && t_(*e.live_share) && !t_(*e.live_ms) && !t_(*e.live_mono)
+                      && !t_(*e.live_zs) && !t_(*e.ms_live) && !t_(*e.ms_rings);
+#else
+    const bool linked=false;
+#endif
+    const bool heron=(!t_(*e.live) || linked) && !e.ft.active_ft && !e.ft.target_ft && !e.ft.xfade_pos
                      && t_(*e.rel_run) && !t_(*e.ms_merge) && *e.pad_n<=0 && *e.res_bridge<=0;
     if(!dsOn && !spOn && (ready || heron) && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
        && (*e.slider4<=0 || heron) && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
@@ -1072,6 +1099,10 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         const bool tilt=*e.slider4>0;
         const double k=*e.dsp_shelf_k, aGain=*e.dsp_shelf_A, inv=*e.dsp_shelf_invA;
         double sl=*e.dsp_shelf_state_l, sr=*e.dsp_shelf_state_r;
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(SFS_NO_CLONES)
+        const int size=(int)*e.filter_fft_size, hop=(int)*e.dsp_hop;
+        const bool morph=*e.dsp_response_changed_l!=0;
+#endif
         for(int j=0;j<span;++j){
           const double a=ins[0][i+j], b=ins[1][i+j];
           const double c=num_ins==4?ins[2][i+j]:0., d=num_ins==4?ins[3][i+j]:0.;
@@ -1087,6 +1118,16 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
           const double dl=ready?xl[index+j]:ring_l[(pos-delay)&MASK];
           const double dr=ready?xr[index+j]:ring_r[(pos-delay)&MASK];
           double wl=ready?yl[index+j]:out_l[op], wr=ready?yr[index+j]:out_r[op];
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(SFS_NO_CLONES)
+          if(heron && live){
+            smid[pos]=.5*(a+b); sside[pos]=.5*(a-b);
+            if(op&15) linkedTaps(pos,op,size,morph,wl,wr);
+            else {
+              wl=stream_ptr(ring_l,pos,op,hop,size,P_lp,P_lc,morph,out_l,fade);
+              wr=stream_ptr(ring_r,pos,op,hop,size,P_lp,P_lc,morph,out_r,fade);
+            }
+          }
+#endif
           if(tilt && blend>0){
             const double vl=(wl-sl)*k, lpl=vl+sl; sl=lpl+vl;
             const double vr=(wr-sr)*k, lpr=vr+sr; sr=lpr+vr;
@@ -1165,20 +1206,7 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
       const int h=(int)*e.dsp_hop, size=(int)*e.filter_fft_size, op=(int)*e.dsp_out_position;
 #if defined(__GNUC__) && defined(__x86_64__) && !defined(SFS_NO_CLONES)
         if((op&15) && !ms && t_(*e.live_share) && !t_(*e.live_mono) && !t_(*e.live_zs)){
-          using Pair=double __attribute__((vector_size(16)));
-          Pair l={}, r={};
-          const int upto=op&15;
-          if(*e.dsp_response_changed_l!=0){
-            for(int j=0;j<=upto;++j){
-              const int ix=((int)pos-j)&MASK;
-              const Pair v={ring_l[ix],ring_r[ix]}; l+=v*P_lc[j]; r+=v*P_lp[j];
-            }
-            l=r+fade[(size==16384?2048:0)+op]*(l-r);
-          } else for(int j=0;j<=upto;++j){
-            const int ix=((int)pos-j)&MASK;
-            const Pair v={ring_l[ix],ring_r[ix]}; l+=v*P_lc[j];
-          }
-          wet_l=out_l[op]+2*l[0]; wet_r=out_r[op]+2*l[1];
+          linkedTaps((int)pos,op,size,*e.dsp_response_changed_l!=0,wet_l,wet_r);
         } else
 #endif
         if(op&15){

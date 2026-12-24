@@ -112,3 +112,18 @@ add_test(NAME update_e2e COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE
     "$<TARGET_FILE:sfs_update>" "$<TARGET_FILE:sfs_host>" "$<TARGET_FILE_DIR:Shaper>"
     "$<TARGET_FILE:SfsEngineTestNew>" "$<TARGET_FILE:SfsEngineTestBadAbi>" "${SFS_TEST_NEW_VER}")
 add_subdirectory(e2e)
+# Crashes, races, bad input, damaged states and forbidden work on the audio thread. See crash/crash.cpp.
+# Not in e2e: the gate builds that folder against older versions too, which have no such test.
+add_executable(sfs_crash crash/crash.cpp)
+set_target_properties(sfs_crash PROPERTIES ENABLE_EXPORTS ON)
+target_compile_definitions(sfs_crash PRIVATE $<TARGET_PROPERTY:Shaper,COMPILE_DEFINITIONS>)
+target_include_directories(sfs_crash PRIVATE $<TARGET_PROPERTY:Shaper,INCLUDE_DIRECTORIES>)
+target_link_libraries(sfs_crash PRIVATE Shaper ysfx::ysfx)
+add_test(NAME crash_drive COMMAND sfs_crash drive 1 20)
+add_test(NAME crash_many COMMAND sfs_crash many 1 25 32)
+add_test(NAME crash_bad_input COMMAND sfs_crash bad 1 11)
+add_test(NAME crash_state COMMAND sfs_crash state 1 1000)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME crash_play_start COMMAND sfs_crash playstart 1 4)
+    add_test(NAME crash_no_engine COMMAND sfs_crash noengine)
+endif()

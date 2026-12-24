@@ -44,6 +44,12 @@ inline bool writeWhole(const juce::File& file, const void* data, size_t size) {
     return ok;
 }
 
+// File::createDirectory fails when another host makes the same folder at the same moment.
+inline bool makeFolder(const juce::File& folder) {
+    for (int i = 0; i < 5 && !folder.isDirectory(); ++i) folder.createDirectory();
+    return folder.isDirectory();
+}
+
 // Replaces `target` in one step, so another instance always finds the old file or the new one.
 // File::moveFileTo deletes the target first.
 inline bool replaceInOneStep(const juce::File& from, const juce::File& target) {
@@ -162,8 +168,7 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         return {};
     }
     // Another copy may be making the same folders right now.
-    for (int i = 0; i < 5 && !cacheDir.isDirectory(); ++i) cacheDir.createDirectory();
-    if (!cacheDir.isDirectory()) {
+    if (!makeFolder(cacheDir)) {
         if (why) *why = "cannot create bundled engine cache folder";
         return {};
     }

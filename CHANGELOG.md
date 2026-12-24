@@ -16,7 +16,7 @@
 
 **A full disk no longer closes the host.** This could happen during an update, and when the CLAP started for the first time. With a full disk or a settings folder it cannot write to, the CLAP now opens, passes the sound through, keeps the settings and says what is wrong.
 
-**Two rare faults with many copies open are gone.** One copy could miss its engine during an update. A copy deleted at the wrong moment could stay on an internal list.
+**Three rare faults with many copies open are gone.** One copy could miss its engine during an update. When two hosts updated at the same moment, one could say that the update failed. A copy deleted at the wrong moment could stay on an internal list.
 
 **The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart.
 

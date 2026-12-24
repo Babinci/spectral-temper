@@ -227,7 +227,7 @@ public:
     }
 
     static juce::Result write(const juce::File& target, juce::InputStream& in, juce::int64 size, int mode) {
-        if (!target.getParentDirectory().createDirectory()) return juce::Result::fail("Cannot create folder");
+        if (!makeFolder(target.getParentDirectory())) return juce::Result::fail("Cannot create folder");
         juce::FileOutputStream out(target);
         if (out.failedToOpen() || !out.setPosition(0) || !out.truncate().wasOk())
             return juce::Result::fail("Cannot write " + target.getFileName());
@@ -472,7 +472,7 @@ public:
         if (list.empty()) return juce::Result::fail("No installed copy found");
         for (auto& s : list) {
             s.incoming().deleteRecursively();
-            if (!s.live.getParentDirectory().createDirectory()) return juce::Result::fail("Cannot create plug-in folder");
+            if (!makeFolder(s.live.getParentDirectory())) return juce::Result::fail("Cannot create plug-in folder");
         }
         Unpacker unpack(list);
         auto r = opt.os == Os::Mac ? unpack.zip(package) : unpack.tarGz(package);

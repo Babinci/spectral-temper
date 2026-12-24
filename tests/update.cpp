@@ -6,6 +6,9 @@
 #include "Updater.h"
 #include "sfs_shell.h"
 #include <iostream>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 using namespace sfs;
 static int failures = 0;
@@ -212,6 +215,24 @@ static int unit() {
     }
 
     std::cout << (failures ? "unit checks FAILED\n" : "unit checks passed: version compare, release pick, normal releases only, SHA256SUMS, URL policy, Windows/macOS paths, archive paths, macOS zip, opt-in, settings of older versions, feedback URL builder\n");
+    // Several hosts install the same version at the same moment, and all need its folder.
+    {
+        const auto top = juce::File::createTempFile("folders");
+        std::atomic<int> refused{0};
+        for (int round = 0; round < 200; ++round) {
+            std::atomic<int> ready{0};
+            std::vector<std::thread> hosts;
+            for (int h = 0; h < 6; ++h)
+                hosts.emplace_back([&] {
+                    const auto folder = top.getChildFile(juce::String(round)).getChildFile("engines");
+                    for (++ready; ready < 6;) {}
+                    if (!makeFolder(folder)) ++refused;
+                });
+            for (auto& h : hosts) h.join();
+        }
+        top.deleteRecursively();
+        EXPECT(refused == 0);
+    }
     return failures ? 1 : 0;
 }
 

@@ -98,7 +98,7 @@ public:
             out.result = juce::Result::fail("Engine checksum mismatch");
             return out;
         }
-        if (!dir.createDirectory()) {
+        if (!makeFolder(dir)) {
             out.result = juce::Result::fail("Cannot create the engine folder");
             return out;
         }
@@ -150,7 +150,7 @@ public:
         const auto safeVer = ver->text.replaceCharacter('+', '_');
         const auto previous = juce::JSON::parse(manifest())["file"].toString().upToFirstOccurrenceOf("/", false, false);
         const auto versionDir = dir.getChildFile(safeVer);
-        if (!versionDir.createDirectory()) {
+        if (!makeFolder(versionDir)) {
             tmp.deleteFile();
             out.result = juce::Result::fail("Cannot create the engine version folder");
             return out;

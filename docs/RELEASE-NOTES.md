@@ -19,7 +19,7 @@ This version repairs Heron, the default filter. **Sharpness** now does what its 
 
 **Shelves follow Sharpness as well.** Point **Sharp** at 0% moves the whole side together. Around 50% the shelf follows the main Sharpness. Higher up it goes after the peaks.
 
-**Efficient has more delay.** It is about 21 ms at 48 kHz, up from 3 ms. Your DAW lines the track up. Live still adds none, so use Live for tracking.
+**Efficient has more delay.** It is about 21 ms at 48 kHz, up from 3 ms, because Heron now listens to a longer stretch of sound before it cuts. Your DAW lines the track up. Live still adds none, so use Live for tracking.
 
 ## Good to know
 

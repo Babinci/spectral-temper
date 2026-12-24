@@ -30,7 +30,7 @@ CLAIMED = {
         "packaging/check-release.py", "packaging/public_text.py", "packaging/check-win-imports.py", "packaging/setup.iss",
         "packaging/engine-version.rc.in", "packaging/stage.py", "tools/release", "tests/attest_test.py", "tests/public_text_test.py",
         "tests/reuse_test.py", "tests/help.py", "tests/e2e/portability.py",
-        "tests/e2e/contract.cpp", "tests/e2e/contract.txt", "tests/e2e/contract_rules.py", "tests/e2e/contract-decisions.txt", "tests/e2e/removed.txt",
+        "tests/e2e/contract.cpp", "tests/e2e/drag.cpp", "tests/e2e/contract.txt", "tests/e2e/contract_rules.py", "tests/e2e/contract-decisions.txt", "tests/e2e/removed.txt",
         "tests/e2e/filter-reference.txt", "tools/filter_lock.py", "gate/filter-changes.txt"),
     "hashed by the parts that read them": (
         "tests/swap_host.py", "tests/update.py", "tests/e2e/regressions.txt", "tests/e2e/known.txt", "tests/e2e/baseline.txt",

@@ -265,6 +265,7 @@ class Gate:
         jobs += [(3, (kind, "controls"), (tool, "controls", lines, fx), self.env) for kind, fx in fxs.items()]
         stored = self.source / "tests/e2e/filter-reference.txt"   # how each filter cuts in the last public version
         jobs += [(6, (kind, f"curves {i}"), (tool, "curves", stored, fx, f"{i}/{n}"), self.env) for kind, fx in fxs.items() for i in range(n)]
+        jobs += [(2, (kind, "drag"), (self.tool("drag"), fx, "check"), self.env) for kind, fx in fxs.items()]
         pairs = []
         if self.source == ROOT:
             pairs = self.quiet_commits()
@@ -635,7 +636,7 @@ class Gate:
         """One line per filter. A known fault is still a fault, so green alone would say too much."""
         found = {}
         for kind, d in self.contract_lines:
-            if m := re.match(r"(?:cut|least|narrows|drawn|limit|same|still|moves|controls) (\w+) .*?(?= \((?:js|native)\) \|)", d):
+            if m := re.match(r"(?:cut|least|narrows|drawn|limit|same|still|moves|controls|drag) (\w+) .*?(?= \((?:js|native)\) \|)", d):
                 found.setdefault(m[1], {}).setdefault(kind, set()).add(m[0])
         total = 0
         if found:
@@ -676,7 +677,7 @@ class Gate:
     def go(self, stages, source=ROOT, needed=None, sweeps=(), parts=(), plan=""):
         self.source, self.sweeps, self.parts, self.contract_lines = Path(source), sweeps, parts, []
         self.started = time.monotonic()
-        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_contract"] * ("contract" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
+        self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_contract", "sfs_drag"] * ("contract" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
         self.env["SFS_KNOWN"] = str(E2E / "known.txt")
         # Phase 1: build alone; abort immediately if it fails.
         self.run_stage("build", self.do_build)

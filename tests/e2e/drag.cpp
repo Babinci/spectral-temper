@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linux offline test. Fork at each edit for a sample-exact "held control"
 // reference including the noise, tracker history and current detector state.
-// sfs_drag SCRIPT [test|still|bench] [optional raw output] [filter index]
+// sfs_drag SCRIPT [test|check|still|bench] [optional raw output] [filter index]
+// check is the gate's: Swallow only, one PASS or FAIL line for each control, signal and timing.
 // Columns: filter, timing, signal, control, hits above -60 dBFS, largest
 // onset dBFS, max step, RMS change, delay samples, process CPU ms.
 // Control order: frequency, global Depth, Q, point threshold, point Depth.
@@ -39,7 +40,7 @@ void held(Fx& f,Block& b){
 int main(int argc,char** argv){
     require(argc>=2,"drag script [bench|still]");
     string mode=argc>2?argv[2]:"test";
-    bool bench=mode=="bench",still=mode=="still";
+    bool bench=mode=="bench",still=mode=="still",check=mode=="check";
     FILE* dump=argc>3 && *argv[3]?fopen(argv[3],"wb"):nullptr;
     if(argc>3 && *argv[3])require(dump,"open dump");
     int failures=0;
@@ -58,7 +59,7 @@ int main(int argc,char** argv){
             double voice=.15*sin(v)+.08*sin(2*v)+.19*sin(3*v)+.05*sin(6*v)+.03*sin(11*v);
             input[i/N].l[i%N]=input[i/N].r[i%N]=sig==0?.4*sin(417*t):sig==1?voice:pink;
         }
-        for(int ft=bench?2:0;ft<3;ft++)for(int md=0;md<2;md++)for(int a=0;a<(bench?2:still?1:5);a++){
+        for(int ft=bench||check?2:0;ft<3;ft++)for(int md=0;md<2;md++)for(int a=0;a<(bench?2:still?1:5);a++){
             if(argc>4 && ft!=atoi(argv[4]))continue;
             Fx f(argv[1]); f.start(rate,256);
             for(int i=0;i<32;i++)f.set(24+i*4,i==0);
@@ -92,6 +93,14 @@ int main(int argc,char** argv){
                 peak=max(peak,onset);hits+=onset>.001;
             }
             if(still){fwrite(&ft,sizeof ft,1,stdout);int delay=f.delay();fwrite(&delay,sizeof delay,1,stdout);continue;}
+            if(check){
+                const char* control[]={"Freq","Depth","Q","Threshold","point Depth"};
+                const char* signal[]={"tone","voice","pink noise"};
+                bool ok=!hits && energy>1e-10 && f.delay()==0;
+                printf("%s drag Swallow %s, %s, %s | %d of 24 moves jump by more than -60 dBFS, the largest by %.1f dBFS, delay %d\n",
+                    ok?"PASS":"FAIL",md?"Efficient":"Live",control[a],signal[sig],hits,20*log10(peak+1e-15),f.delay());
+                fflush(stdout); failures+=!ok; continue;
+            }
             printf("%d %d %d %d %d %.2f %.6f %.6f %d %.3f\n",ft,md,sig,a,hits,20*log10(peak+1e-15),step,sqrt(energy/(24*N)),f.delay(),1000.*cpu/CLOCKS_PER_SEC);
             fflush(stdout);
             if(!bench && ft==2){

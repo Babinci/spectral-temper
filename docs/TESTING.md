@@ -86,6 +86,10 @@ Use `working.native.jsfx` for the native engine. The contract stage runs the scr
 
 All five run in Live and Efficient, the last three with every filter. They set the values directly, so they do not check mouse, menus or automation from REAPER.
 
+## Moving a Swallow point
+
+`sfs_drag SCRIPT check` changes Freq, Q, Threshold and both Depths of one Swallow point 24 times each during sound, and compares every change with a copy that keeps the old value. No change may jump by more than -60 dBFS at its first sample. It is part of the contract stage. It does not cover a point that is switched off or gets another Channel: that still jumps.
+
 ## Set up once
 
 You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv](https://docs.astral.sh/uv/), REAPER, Xvfb, `xdotool` and `xwd`. If a tool is not on your `PATH`, name it in `~/.config/sfs-gate.env`:

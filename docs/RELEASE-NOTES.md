@@ -23,9 +23,9 @@ This version repairs Heron, the default filter. **Sharpness** now does what its 
 
 ## Good to know
 
-In the bass Heron can’t cut as narrow as higher up. Below about 200 Hz the curve can be off by 1 to 3 dB, and a cut can go up to 6 dB past a high **Max cut**.
+In the bass Heron can’t cut as narrow as higher up. Below about 200 Hz the curve can be off by 1 to 3 dB, and a cut can go deeper than **Max cut**: by up to 6 dB at 18 dB, and by up to 15 dB at 24 dB. At 3 dB it stays within 1 dB.
 
-With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to **Max cut**, so together they can go twice as deep, and a bit more in the bass. At 100% the limit holds.
+With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to **Max cut**, so together they can go twice as deep, and a bit more in the bass.
 
 Swallow still cuts only at a point, and Sharpness does not change its width. Its curve now shows exactly that.
 

@@ -6,7 +6,7 @@ The gold line sets where a frequency starts to trigger gain reduction. A point c
 
 Heron works out one gain curve for the whole spectrum and plays it as a single minimum-phase filter. **Sharpness** sets how wide that curve is around each peak: at 0% a cut is about 1.7 octaves wide at half its depth, at 100% less than a tenth of one. It needs no point. **Threshold** alone is enough.
 
-The filter has a step of about 12 Hz at 48 kHz. That is plenty for a whistle at 3 kHz and coarse for a bass note. Below about 200 Hz a cut lands up to 3 dB off the coral curve, and with a high Max cut it can go up to 6 dB past the limit there.
+The filter has a step of about 12 Hz at 48 kHz. That is plenty for a whistle at 3 kHz and coarse for a bass note. Below about 200 Hz a cut lands up to 3 dB off the coral curve, and with a high Max cut it can pass the limit there: by up to 6 dB at 18 dB and by up to 15 dB at 24 dB.
 
 Live and Efficient cut the same. Live adds no delay. Efficient collects a block first, which costs less processor and adds 1,024 samples at 48 kHz.
 

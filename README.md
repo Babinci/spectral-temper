@@ -45,7 +45,7 @@ A point is a bell on the gold line. It reacts to how far a frequency sticks out 
 
 **Move several points together.** Draw a box around them and change Freq, Threshold, Q or Steepness once. They keep their proportions. If one point is twice as narrow as another, it stays twice as narrow. When the first one reaches its limit, they all stop.
 
-**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**, so together they never cut deeper than it. Shelves don’t add up. The deepest one wins. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to Max cut, so together they can go twice as deep.
+**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**. Only in the bass can a cut still go deeper. Shelves don’t add up. The deepest one wins. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to Max cut, so together they can go twice as deep.
 
 ## Shelves that move with the song
 

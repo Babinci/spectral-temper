@@ -10,7 +10,9 @@
 
 **The curve for Swallow shows what it really cuts.** Without a point that is nothing.
 
-**With Link left/right below 100%, Threshold and a Mid or Side point can each cut up to Max cut**, so together they can go twice as deep. At 100% the limit holds.
+**With Link left/right below 100%, Threshold and a Mid or Side point can each cut up to Max cut**, so together they can go twice as deep.
+
+**In the bass, Heron can cut deeper than Max cut.** Below about 300 Hz it can pass a Max cut of 18 dB by up to 6 dB, and one of 24 dB by up to 15 dB. At 3 dB it stays within 1 dB.
 
 **The Updates window offers normal releases only**, and the Filter menu shows just the names. [Release notes](docs/RELEASE-NOTES.md)
 

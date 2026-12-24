@@ -6,7 +6,7 @@
 
 - **A new copy can cut much deeper from the start.** If it takes too much, lower **Max cut** first. I’d try 3–6 dB on a mix and 6–12 dB on a vocal.
 - **Existing projects stay as they are.** A project keeps the Max cut it was saved with, also when you never touched it, so one that stood at 3 dB still opens at 3 dB.
-- **Restart your DAW once after Update**, before you add another copy of the plug-in.
+- **Restart your DAW once after Update**, before you add another copy of the plug-in. Take care with this if you come from 1.4.0: a VST3 copy added before the restart can close REAPER.
 - **Coming from 1.6.1 or older?** Projects that use Heron will sound different, because 1.6.2 repaired that filter. [What changed in 1.6.2](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.2)
 - **A VST3 or CLAP project saved here needs 1.6.1 or newer.** 1.5.0 and older open the plug-in with its starting values.
 - **The REAPER script updates in ReaPack**, not with the Update button.

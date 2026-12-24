@@ -49,6 +49,8 @@ The test REAPER is separate from yours. It has its own invisible screen, setting
 
 The test REAPERs work in memory, because a busy disk holds them up so long that mouse moves get lost and starts time out. Without room in memory they use the build folder, and the gate stops right after the build if that disk is busy.
 
+While sound plays, the three editors are compared by the average of twelve pictures, because each one draws at its own moment. Labels, handles and the trigger line are also checked one by one. These checks do not see a fault that shows for a moment only, or a curve that moves right but a little late.
+
 ## Set up once
 
 You need Linux, the [build dependencies](../.github/workflows/release.yml), [uv](https://docs.astral.sh/uv/), REAPER, Xvfb, `xdotool` and `xwd`. If a tool is not on your `PATH`, name it in `~/.config/sfs-gate.env`:

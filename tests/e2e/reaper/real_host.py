@@ -74,6 +74,43 @@ def db(x):
     return 20 * np.log10(x) if x > 0 else -999.0
 
 
+# ------------------------------------------------------------------ pictures
+def box(x, h, w):
+    """The mean of every h x w window."""
+    c = np.pad(x, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    return (c[h:, w:] - c[:-h, w:] - c[h:, :-w] + c[:-h, :-w]) / (h * w)
+
+
+def least_detail(a, b):
+    """How much of any text, button or handle outside the plot the other picture has too: (share, x, y).
+
+    The fonts differ a little in width, so the detail may sit up to 16 pixels aside and 2 up or down."""
+    maps = []
+    for x in (a, b):
+        x = x.mean(2).copy()
+        x[78:600, 40:1060] = x[50:80, 990:] = x[:48, 30:228] = 0   # the plot, the reduction readout, the title
+        maps.append(box(np.abs(np.diff(x, axis=1, prepend=x[:, :1])), 16, 48))
+    found = []
+    for p, q in (maps, maps[::-1]):
+        near = p.copy()
+        for d in range(1, 17):
+            near[:, d:] = np.maximum(near[:, d:], p[:, :-d])
+            near[:, :-d] = np.maximum(near[:, :-d], p[:, d:])
+        near = np.max([np.roll(near, d, 0) for d in range(-2, 3)], 0)
+        share = np.where(q > 5, near / np.maximum(q, 1e-9), 1)
+        y, x = np.unravel_index(share.argmin(), share.shape)
+        found.append((float(share.min()), int(x), int(y)))
+    return min(found)
+
+
+def gold_line(a):
+    """The height of the trigger line in every column of the plot, NaN where it is hidden."""
+    gold = np.clip(a[92:574, 47:1059, 1] - a[92:574, 47:1059, 2], 0, None)
+    gold[gold < 40] = 0
+    weight = gold.sum(0)
+    return np.where(weight > 60, (gold * np.arange(92, 574)[:, None]).sum(0) / np.maximum(weight, 1), np.nan)
+
+
 # ------------------------------------------------------------------ the project
 LIB = """
 local names = {"JS:Spectral Temper","VST3:Spectral Temper (Babinci)","CLAP:Spectral Temper (Babinci)"}
@@ -164,6 +201,16 @@ class Gate:
             a[574:576, 47:1060] = 0   # the resting analyzer line may round to either pixel row
         return pictures
 
+    def moving(self):
+        """While sound plays: one picture of each editor, and the average of twelve.
+
+        Every editor draws at its own moment, so single pictures show different sound. The averages agree, and all
+        that stands still counts in full. The sound loops, so a slow computer never photographs the silence after it."""
+        self.lua("reaper.GetSet_LoopTimeRange(true, true, 0.5, 2.0, false) reaper.GetSetRepeat(1)")
+        pictures = [self.shots() for _ in range(12)]
+        self.lua("reaper.GetSetRepeat(0) reaper.GetSet_LoopTimeRange(true, true, 0, 0, false)")
+        return pictures[0], [np.mean([p[k] for p in pictures], 0) for k in range(3)]
+
     def keep(self, name, **pictures):
         for k, a in pictures.items():
             Image.fromarray(a.astype(np.uint8)).save(self.pictures / f"{name}-{k}.png")
@@ -225,7 +272,7 @@ class Gate:
             life()
             self.play()
             self.until(1.5)
-            moving = self.shots()
+            moving, average = self.moving()
             self.until(9.5)
             old = self.shots()
             self.stop()
@@ -252,18 +299,20 @@ class Gate:
                     self.keep(f"{f}-{title}-playing", old=moving[k], new=moving_new[k])
             for k in (1, 2):
                 self.alike(f"{FORMATS[k]} looks like the JSFX {title}", new[k], new[0])
-                self.alike(f"{FORMATS[k]} looks like the JSFX during playback {title}", moving[k], moving[0])
+                self.alike(f"{FORMATS[k]} looks like the JSFX during playback {title}", average[k], average[0])
+                share, x, y = least_detail(average[k], average[0])
+                off = np.abs(gold_line(average[k]) - gold_line(average[0]))
+                seen = int((~np.isnan(off)).sum())
+                wrong = int((off > 1).sum())
+                if not (check(f"{FORMATS[k]} has every label and control during playback {title}", share > .4, f"at least {share:.2f} of the detail of the other format, at {x},{y}")
+                        & check(f"{FORMATS[k]} draws the trigger line where the JSFX does {title}", seen > 900 and wrong <= 20, f"{wrong} of {seen} columns are more than 1 pixel off, at most {np.nanmax(off, initial=0):.1f}")):
+                    self.keep(f"{FORMATS[k]}-average-{title}".replace(" ", "-"), native=average[k], jsfx=average[0])
 
     def alike(self, name, a, b):
         """Two renderers draw the same layout. Their fonts differ a little: measured 45 at most and 0.9 on average."""
-        def soft(x):
-            x = x.mean(2)
-            c = np.pad(x, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
-            n = 16
-            return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / n**2
         mask = np.ones(a.shape[:2], bool)
         mask[:48, 30:228] = False       # the title, see known.txt
-        d = np.abs(soft(a * mask[:, :, None]) - soft(b * mask[:, :, None]))
+        d = np.abs(box((a * mask[:, :, None]).mean(2), 16, 16) - box((b * mask[:, :, None]).mean(2), 16, 16))
         y, x = np.unravel_index(d.argmax(), d.shape)
         if not check(name, d.max() < 60 and d.mean() < 1.5, f"largest local difference {d.max():.1f} of 255 at {x},{y}, mean {d.mean():.2f}"):
             self.keep(name.replace(" ", "-"), native=a, jsfx=b)

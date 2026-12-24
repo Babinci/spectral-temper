@@ -1,6 +1,6 @@
 # Spectral Temper v1.6.4
 
-**Swallow points no longer click when you move them, and no longer jump when you switch them.** The old setting fades into the new one in at most 3 ms.
+**Swallow points no longer click when you move them, and no longer jump when you switch them.** When you move a point, change its **Q** or shape, or switch it, the old setting fades into the new one in at most 3 ms. **Threshold** and **Depth** glide to their new value.
 
 ## What changed
 
@@ -24,6 +24,6 @@
 
 **In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, as it is in a new copy, and the curve does not show it. If the bass gets thin, lower **Max cut** or raise **Low edge** in **Advanced**.
 
-**Canopy can also pass Max cut** when **Sharpness**, or the **Sharp** of a point, is near 100%.
+**Canopy can also pass Max cut** when **Sharpness**, or the **Sharp** of a point, is near 100%. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can together cut up to 8.6 dB more than **Max cut** in the bass.
 
 [Choosing a filter](https://github.com/Babinci/spectral-temper/blob/v1.6.4/docs/WHY-THE-FILTERS.md) · [Filter design](https://github.com/Babinci/spectral-temper/blob/v1.6.4/docs/FILTER-DESIGN.md) · [Controls by ear](https://github.com/Babinci/spectral-temper/blob/v1.6.4/docs/GLOSSARY.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.6.4/docs/INSTALL.md)

@@ -30,7 +30,7 @@ Heron's numbers in F7 come from the original filter, before the Filter menu exis
 
 Canopy and Swallow break some of these promises, and did so in 1.6.1. Their sound does not change without a decision, so the gate lists each fault as an exception instead:
 
-- **Canopy** passes **Max cut** by up to 16.3 dB at high Sharpness, its curve can show 5.4 dB less than it cuts, and **Resolution** Low sounds like High on low notes.
+- **Canopy** passes **Max cut** by up to 16.3 dB at high Sharpness, its curve can show 5.4 dB less than it cuts, and **Resolution** Low sounds like High on low notes. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can together cut up to 8.6 dB more than **Max cut** in the bass.
 - **Swallow** cuts only at a point, less beside it, and **Sharpness** does not narrow the cut. Several controls change nothing there.
 
 Every exception names one line, its measured size and a ceiling 0.1 above it. The gate prints them on every run as KNOWN. A fault that grows is red. A fault that is repaired is red too, until its exception is deleted. Heron has two accepted exceptions, both from the original filter. Below about 300 Hz a cut can go much deeper than Max cut when Max cut is high, and the curve does not show it. The line at 100 Hz misses by 0.8 dB, and other notes and settings miss by far more. The `bass` sweep compares Heron with the original filter at seven notes from 35 to 290 Hz, with Max cut at 3, 18 and 24 dB, with and without a point, so the excess can’t grow. With **Link left/right** below 100%, Threshold and a Mid or Side point add up. The lines for that miss by 18.3 dB at 1 kHz and 28.3 dB at 100 Hz with a Max cut of 18, and by 3.1 dB at 500 Hz and 4.4 dB at 63 Hz with a Max cut of 3.

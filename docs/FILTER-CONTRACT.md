@@ -18,11 +18,24 @@ Between 1.0 and 1.6.1 the gate compared each version with the one before it. A f
 | F6 | let every control move the sound | a least change in dB between two ends of each control | `moves` |
 | F7 | keep its sound from release to release | within 0.1 dB of stored numbers | `cut` |
 
-Heron has one more, `same`: a shelf line at a level must cut like **Threshold** at that level.
+Heron has one more, `same`: a shelf that puts the line at a level must cut like **Threshold** at that level without a point, within 1 dB, at Sharpness 0, 50 and 100%.
+
+**Lookahead** needs delay, and Live adds none. So in Live the promise is the reverse (`still`): the control stores its value and leaves the sound alone.
 
 All of it runs in Live and in Efficient, in the script and in the native engine. The scenes include several points, no point, two shelves, a Mid and a Side point, a new copy as it opens, and 44.1 and 96 kHz.
 
-Heron's numbers in F7 come from the original filter, before the Filter menu existed. Canopy's and Swallow's come from 1.6.1, faults included, so a repair of one of them changes its numbers and needs a decision.
+Heron's numbers in F7 come from the original filter, before the Filter menu existed. Its shelf numbers come from the repaired filter, because the shelf was a part of the fault. Canopy's and Swallow's come from 1.6.1, faults included, so a repair of one of them changes its numbers and needs a decision.
+
+## Known faults
+
+Canopy and Swallow break some of these promises, and did so in 1.6.1. Their sound does not change without a decision, so the gate lists each fault as an exception instead:
+
+- **Canopy** passes **Max cut** by up to 16.3 dB at high Sharpness, its curve can show 5.4 dB less than it cuts, and **Resolution** Low sounds like High on low notes.
+- **Swallow** cuts only at a point, less beside it, and **Sharpness** does not narrow the cut. Several controls change nothing there.
+
+Every exception names one line, its measured size and a ceiling 0.1 above it. The gate prints them on every run as KNOWN. A fault that grows is red. A fault that is repaired is red too, until its exception is deleted. Heron has one accepted exception, near 100 Hz, where the original filter passes Max cut by up to 0.8 dB.
+
+The run ends with one line per filter, for example `Heron: all promises kept` and `Canopy: 38 known faults`. Live and Efficient count separately. With known faults left, the verdict says so next to GREEN.
 
 ## New filters and new controls
 
@@ -33,7 +46,7 @@ If a control cannot work in a filter, hide it there or do not ship the filter. A
 ## Changing the contract
 
 - A changed number, a wider tolerance, a removed line and every exception need a row in [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt): the date, the line, what changes and why. The gate compares with the last release tag and is red without the row.
-- An exception holds only up to the size it names. It shows as Known in the table.
+- An exception holds only up to the size it names. It shows as KNOWN and in the count at the end.
 - A check that leaves the gate needs a row in [`removed.txt`](../tests/e2e/removed.txt) with what replaces it.
 
 ## Working with it

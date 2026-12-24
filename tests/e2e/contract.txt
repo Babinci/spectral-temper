@@ -11,10 +11,11 @@
 # drawn     filter | engine | scene | name | settings, step, by, step | dB the curve may be off at and beside the peak
 # limit     filter | engine | scene | name | settings | Max cut | tolerance
 # same      filter | engine | scene | name | settings | settings that must sound the same | dB they may differ
+# still     filter | engine | scene | control, one end to the other | settings | settings | dB the sound may change by
 # moves     filter | engine | scene | control, one end to the other | settings | settings | dB the sound must change by
 # silent    control | why no line of its own is needed
 # A line that ends in new is about something the original filter did not have yet.
-# except    filter | line | how much it may miss by | why. It shows as KNOWN and needs a row in contract-decisions.txt.
+# except    filter | line | how much it may miss by | why. A larger miss is red, and so is an exception no longer needed. It shows as KNOWN and needs a row in contract-decisions.txt.
 
 base | 1=100 2=18 3=50 4=0 5=100 6=0 7=85 8=50 9=12 10=70 11=60 12=60 13=6 14=18 15=100 16=0 17=0 18=1 19=800 20=250 21=20 22=20000 23=0 153=0 186=0
 filters | Heron, Canopy, Swallow
@@ -37,6 +38,8 @@ scene | a loud key | tone=2000 where=key | 24=1 25=2000 26=-6 27=0.8
 scene | highs cut | tone=6000 noise=0.06 | 2=6 24=1 25=5000 26=-30 27=0.5 28=1 29=10000 30=-30 31=0.5 8=0
 scene | highs come and go | tone=6000 noise=0.06 gate=250 | 2=6 24=1 25=5000 26=-30 27=0.5 28=1 29=10000 30=-30 31=0.5 8=0 9=1 10=20
 scene | two low notes | tone=80 extra=100 | 24=1 25=90 26=-24 27=0.8 8=75
+scene | a low shelf | tone=2000 | 24=1 25=8000 26=-24 27=0.8 187=1.481112 2001=0
+scene | a high shelf | tone=2000 | 24=1 25=500 26=-24 27=0.8 187=2.481112 2001=0
 scene | a Mid point | tone=2000 | 24=1 25=2000 26=-24 27=0.8 1001=1
 scene | a Side point | tone=2000 where=sides | 24=1 25=2000 26=-24 27=0.8 1001=2
 scene | a note at 100 Hz | tone=100 | 24=1 25=100 26=-24 27=0.8
@@ -107,8 +110,21 @@ drawn | * | * | a Side point | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 
 same | Heron | * | two shelves | shelf line and Threshold, Sharpness 0% | 8=0% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=0% 2=1.3 24=0 28=0 | 1 | new
 same | Heron | * | two shelves | shelf line and Threshold, Sharpness 50% | 8=50% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=50% 2=1.3 24=0 28=0 | 1 | new
 same | Heron | * | two shelves | shelf line and Threshold, Sharpness 100% | 8=100% 26=-24.3 30=-24.3 2001=0 2002=0 | 8=100% 2=1.3 24=0 28=0 | 1 | new
+same | Heron | * | a low shelf | shelf line at -6 and Threshold at -6, Sharpness 0% | 8=0% | 8=0% 2=-6 24=0 | 1 | new
+same | Heron | * | a low shelf | shelf line at -6 and Threshold at -6, Sharpness 50% | 8=50% | 8=50% 2=-6 24=0 | 1 | new
+same | Heron | * | a low shelf | shelf line at -6 and Threshold at -6, Sharpness 100% | 8=100% | 8=100% 2=-6 24=0 | 1 | new
+least | Heron | * | a low shelf | at Sharpness 100% | 8=100% | -16.2 | new
+narrows | Heron | * | a low shelf | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5 | new
+drawn | Heron | * | a low shelf | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5 | new
+same | Heron | * | a high shelf | shelf line at -6 and Threshold at -6, Sharpness 0% | 8=0% | 8=0% 2=-6 24=0 | 1 | new
+same | Heron | * | a high shelf | shelf line at -6 and Threshold at -6, Sharpness 50% | 8=50% | 8=50% 2=-6 24=0 | 1 | new
+same | Heron | * | a high shelf | shelf line at -6 and Threshold at -6, Sharpness 100% | 8=100% | 8=100% 2=-6 24=0 | 1 | new
+least | Heron | * | a high shelf | at Sharpness 100% | 8=100% | -16.2 | new
+narrows | Heron | * | a high shelf | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 0.2 | 1.5 | new
+drawn | Heron | * | a high shelf | Sharpness 0 to 100% | 8=0%, 8=17%, 8=33%, 8=50%, 8=67%, 8=83%, 8=100% | 1.5 | new
 
-# F6 every control moves the sound.
+# F6 every control moves the sound. Lookahead needs delay, and Live has none.
+still | * | Live | a note comes and goes | Lookahead ms, 0 to 20 | 186=0 | 186=20 | 0.05 | new
 moves | * | * | on the point | Depth, 30 to 100% | 1=30 | 1=100 | 3
 moves | * | * | no point | Threshold dB, 20 to -6 | 2=20 | 2=-6 | 3
 moves | * | * | a note comes and goes | Speed, 0 to 100% | 3=0 | 3=100 | 2
@@ -138,7 +154,7 @@ moves | * | * | on the point | Low edge Hz, 20 to 4000 | 21=20 | 21=4000 | 3
 moves | * | * | on the point | High edge Hz, 20000 to 1000 | 22=20000 | 22=1000 | 3
 moves | * | * | on the point | Points, on to bypassed | 23=0 | 23=1 | 3
 moves | * | * | on the point | Delta, off to on | 153=0 | 153=1 | 3
-moves | * | * | a note comes and goes | Lookahead ms, 0 to 20 | 186=0 | 186=20 | 1
+moves | * | Efficient | a note comes and goes | Lookahead ms, 0 to 20 | 186=0 | 186=20 | 1
 moves | * | * | on the point | Point On, on to off | 24=1 | 24=2 | 3
 moves | * | * | on the point | Point Freq, 2 kHz to 6 kHz | 25=2000 | 25=6000 | 3
 moves | * | * | on the point | Point Threshold, -2 to -30 | 26=-2 | 26=-30 | 3
@@ -154,8 +170,94 @@ moves | * | * | on the point | Point Threshold below -36 dB, 0 to 24 | 26=-2 300
 moves | * | * | beside the point | Point Listens to oct, 0 to 3 | 219=0 27=8 | 219=3 27=8 | 1
 silent | Engine | every line above runs in Live and in Efficient
 silent | Filter type | every line above runs in every filter
-# Exceptions. Each one is measured in the original filter and named in contract-decisions.txt.
+# Exceptions. Each one has a ceiling and a row in contract-decisions.txt.
 except | Heron | limit*a note at 100 Hz* | 0.9 | the original filter passes Max cut by up to 0.8 dB in the lows
+# Known faults of Canopy and Swallow, as 1.6.1 shipped them. They are not promises kept. Each may not get worse, and its
+# line must go when it is repaired. None of them covers Heron.
+except | Canopy | drawn Canopy Efficient, a Mid point: Sharpness 0 to 100% | 1.66 | in 1.6.1 already, measured 2026-12-24: misses by 1.56; waiting for a decision
+except | Canopy | drawn Canopy Efficient, a Side point: Sharpness 0 to 100% | 1.66 | in 1.6.1 already, measured 2026-12-24: misses by 1.56; waiting for a decision
+except | Canopy | drawn Canopy Efficient, beside the point: Sharpness 0 to 100% | 2.15 | in 1.6.1 already, measured 2026-12-24: misses by 2.04; waiting for a decision
+except | Canopy | drawn Canopy Efficient, no point: Sharpness 0 to 100% | 2.28 | in 1.6.1 already, measured 2026-12-24: misses by 2.18; waiting for a decision
+except | Canopy | drawn Canopy Efficient, on the point: Sharpness 0 to 100% | 1.64 | in 1.6.1 already, measured 2026-12-24: misses by 1.54; waiting for a decision
+except | Canopy | drawn Canopy Efficient, three points: Sharpness 0 to 100% | 5.46 | in 1.6.1 already, measured 2026-12-24: misses by 5.37; waiting for a decision
+except | Canopy | drawn Canopy Live, a Mid point: Sharpness 0 to 100% | 1.66 | in 1.6.1 already, measured 2026-12-24: misses by 1.56; waiting for a decision
+except | Canopy | drawn Canopy Live, a Side point: Sharpness 0 to 100% | 1.66 | in 1.6.1 already, measured 2026-12-24: misses by 1.56; waiting for a decision
+except | Canopy | drawn Canopy Live, beside the point: Sharpness 0 to 100% | 2.15 | in 1.6.1 already, measured 2026-12-24: misses by 2.04; waiting for a decision
+except | Canopy | drawn Canopy Live, no point: Sharpness 0 to 100% | 2.28 | in 1.6.1 already, measured 2026-12-24: misses by 2.18; waiting for a decision
+except | Canopy | drawn Canopy Live, on the point: Sharpness 0 to 100% | 1.64 | in 1.6.1 already, measured 2026-12-24: misses by 1.54; waiting for a decision
+except | Canopy | drawn Canopy Live, three points: Sharpness 0 to 100% | 5.46 | in 1.6.1 already, measured 2026-12-24: misses by 5.37; waiting for a decision
+except | Swallow | least Swallow Efficient, beside the point: at Sharpness 100% | 15.32 | in 1.6.1 already, measured 2026-12-24: misses by 15.22; waiting for a decision
+except | Swallow | least Swallow Efficient, beside the point: at Sharpness 33% | 8.56 | in 1.6.1 already, measured 2026-12-24: misses by 8.46; waiting for a decision
+except | Swallow | least Swallow Efficient, beside the point: at Sharpness 67% | 9.56 | in 1.6.1 already, measured 2026-12-24: misses by 9.46; waiting for a decision
+except | Swallow | least Swallow Efficient, no point: at Sharpness 100% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Swallow | least Swallow Efficient, no point: at Sharpness 33% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Swallow | least Swallow Efficient, no point: at Sharpness 67% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Swallow | least Swallow Live, beside the point: at Sharpness 100% | 15.32 | in 1.6.1 already, measured 2026-12-24: misses by 15.22; waiting for a decision
+except | Swallow | least Swallow Live, beside the point: at Sharpness 33% | 8.56 | in 1.6.1 already, measured 2026-12-24: misses by 8.46; waiting for a decision
+except | Swallow | least Swallow Live, beside the point: at Sharpness 67% | 9.56 | in 1.6.1 already, measured 2026-12-24: misses by 9.46; waiting for a decision
+except | Swallow | least Swallow Live, no point: at Sharpness 100% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Swallow | least Swallow Live, no point: at Sharpness 33% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Swallow | least Swallow Live, no point: at Sharpness 67% | 16.3 | in 1.6.1 already, measured 2026-12-24: misses by 16.20; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 100 Hz: Sharpness 100% | 1.77 | in 1.6.1 already, measured 2026-12-24: misses by 1.67; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 100 Hz: point Sharp 100% | 1.46 | in 1.6.1 already, measured 2026-12-24: misses by 1.36; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 12000 Hz: Sharpness 100% | 11.78 | in 1.6.1 already, measured 2026-12-24: misses by 11.68; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 12000 Hz: point Sharp 100% | 4.93 | in 1.6.1 already, measured 2026-12-24: misses by 4.83; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 3000 Hz: Sharpness 100% | 6.75 | in 1.6.1 already, measured 2026-12-24: misses by 6.65; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 3000 Hz: Sharpness 33% | 0.61 | in 1.6.1 already, measured 2026-12-24: misses by 0.51; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 3000 Hz: point Sharp 100% | 16.39 | in 1.6.1 already, measured 2026-12-24: misses by 16.29; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 315 Hz: Sharpness 100% | 2.08 | in 1.6.1 already, measured 2026-12-24: misses by 1.98; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 315 Hz: Sharpness 33% | 1.26 | in 1.6.1 already, measured 2026-12-24: misses by 1.16; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 315 Hz: point Sharp 100% | 4.21 | in 1.6.1 already, measured 2026-12-24: misses by 4.11; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 8000 Hz: Sharpness 100% | 9.3 | in 1.6.1 already, measured 2026-12-24: misses by 9.20; waiting for a decision
+except | Canopy | limit Canopy Efficient, a note at 8000 Hz: point Sharp 100% | 13.29 | in 1.6.1 already, measured 2026-12-24: misses by 13.19; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 100 Hz: Sharpness 100% | 1.77 | in 1.6.1 already, measured 2026-12-24: misses by 1.67; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 100 Hz: point Sharp 100% | 1.46 | in 1.6.1 already, measured 2026-12-24: misses by 1.36; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 12000 Hz: Sharpness 100% | 11.78 | in 1.6.1 already, measured 2026-12-24: misses by 11.68; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 12000 Hz: point Sharp 100% | 4.93 | in 1.6.1 already, measured 2026-12-24: misses by 4.83; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 3000 Hz: Sharpness 100% | 6.75 | in 1.6.1 already, measured 2026-12-24: misses by 6.65; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 3000 Hz: Sharpness 33% | 0.61 | in 1.6.1 already, measured 2026-12-24: misses by 0.51; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 3000 Hz: point Sharp 100% | 16.39 | in 1.6.1 already, measured 2026-12-24: misses by 16.29; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 315 Hz: Sharpness 100% | 2.08 | in 1.6.1 already, measured 2026-12-24: misses by 1.98; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 315 Hz: Sharpness 33% | 1.26 | in 1.6.1 already, measured 2026-12-24: misses by 1.16; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 315 Hz: point Sharp 100% | 4.21 | in 1.6.1 already, measured 2026-12-24: misses by 4.11; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 8000 Hz: Sharpness 100% | 9.3 | in 1.6.1 already, measured 2026-12-24: misses by 9.20; waiting for a decision
+except | Canopy | limit Canopy Live, a note at 8000 Hz: point Sharp 100% | 13.29 | in 1.6.1 already, measured 2026-12-24: misses by 13.19; waiting for a decision
+except | Canopy | moves Canopy Efficient, two low notes: Resolution, Low to High | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Canopy | moves Canopy Live, two low notes: Resolution, Low to High | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, a note on the sides: Mid or side, -100 to 100 | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, no point: Peaks vs broad, 0 to 100% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, no point: Threshold dB, 20 to -6 | 3.1 | in 1.6.1 already, measured 2026-12-24: misses by 3.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, on the point: Peaks vs broad, 0 to 100% on a point | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, on the point: Point Shape & channel, Sharp 0 to 50% of a bell | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, on the point: Point Shape & channel, Sharp 50 to 100% of a bell | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, on the point: Sharpness, 33 to 67% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, on the point: Sharpness, 67 to 100% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Efficient, two low notes: Resolution, Low to High | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, a note on the sides: Mid or side, -100 to 100 | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, no point: Peaks vs broad, 0 to 100% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, no point: Threshold dB, 20 to -6 | 3.1 | in 1.6.1 already, measured 2026-12-24: misses by 3.00; waiting for a decision
+except | Swallow | moves Swallow Live, on the point: Peaks vs broad, 0 to 100% on a point | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, on the point: Point Shape & channel, Sharp 0 to 50% of a bell | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, on the point: Point Shape & channel, Sharp 50 to 100% of a bell | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, on the point: Sharpness, 33 to 67% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, on the point: Sharpness, 67 to 100% | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | moves Swallow Live, two low notes: Resolution, Low to High | 1.1 | in 1.6.1 already, measured 2026-12-24: misses by 1.00; waiting for a decision
+except | Swallow | narrows Swallow Efficient, a Mid point: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Efficient, a Side point: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Efficient, beside the point: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
+except | Swallow | narrows Swallow Efficient, no point: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
+except | Swallow | narrows Swallow Efficient, on the point, 44.1 kHz: Sharpness 0 to 100% | 0.52 | in 1.6.1 already, measured 2026-12-24: misses by 0.42; waiting for a decision
+except | Swallow | narrows Swallow Efficient, on the point, 96 kHz: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Efficient, on the point: Sharpness 0 to 100% | 0.52 | in 1.6.1 already, measured 2026-12-24: misses by 0.42; waiting for a decision
+except | Swallow | narrows Swallow Efficient, three points: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
+except | Swallow | narrows Swallow Live, a Mid point: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Live, a Side point: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Live, beside the point: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
+except | Swallow | narrows Swallow Live, no point: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
+except | Swallow | narrows Swallow Live, on the point, 44.1 kHz: Sharpness 0 to 100% | 0.52 | in 1.6.1 already, measured 2026-12-24: misses by 0.42; waiting for a decision
+except | Swallow | narrows Swallow Live, on the point, 96 kHz: Sharpness 0 to 100% | 0.48 | in 1.6.1 already, measured 2026-12-24: misses by 0.38; waiting for a decision
+except | Swallow | narrows Swallow Live, on the point: Sharpness 0 to 100% | 0.52 | in 1.6.1 already, measured 2026-12-24: misses by 0.42; waiting for a decision
+except | Swallow | narrows Swallow Live, three points: Sharpness 0 to 100% | 99 | in 1.6.1 already, measured 2026-12-24: there is no cut to measure; waiting for a decision
 
 
 # F7 the numbers of each filter. Heron: the original filter. Canopy and Swallow: version 1.6.1.
@@ -179,10 +281,10 @@ cut | Heron | Efficient | no point, light | Sharpness 0% | 8=0% | -2.85 -3.03 -3
 cut | Heron | Efficient | no point, light | Sharpness 33% | 8=33% | -2.66 -5.33 -2.52 | 0.1
 cut | Heron | Efficient | no point, light | Sharpness 67% | 8=67% | -2.30 -5.76 -2.08 | 0.1
 cut | Heron | Efficient | no point, light | Sharpness 100% | 8=100% | -0.71 -5.46 -0.63 | 0.1
-cut | Heron | Efficient | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
-cut | Heron | Efficient | two shelves | Sharpness 33% | 8=33% | -0.77 -2.85 -0.78 | 0.1 | new
-cut | Heron | Efficient | two shelves | Sharpness 67% | 8=67% | -0.77 -2.98 -0.80 | 0.1 | new
-cut | Heron | Efficient | two shelves | Sharpness 100% | 8=100% | -0.65 -2.87 -0.69 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 0% | 8=0% | -0.51 -0.58 -0.59 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 33% | 8=33% | -0.05 -15.85 -0.04 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 67% | 8=67% | -0.03 -16.66 0.01 | 0.1 | new
+cut | Heron | Efficient | two shelves | Sharpness 100% | 8=100% | -0.05 -16.06 0.08 | 0.1 | new
 cut | Heron | Efficient | a new copy | as it opens | 5=100 | 0.00 -2.62 0.01 | 0.1
 cut | Heron | Live | on the point | Sharpness 0% | 8=0% | -6.14 -6.76 -6.21 | 0.1
 cut | Heron | Live | on the point | Sharpness 33% | 8=33% | -5.89 -18.00 -6.16 | 0.1
@@ -204,10 +306,10 @@ cut | Heron | Live | no point, light | Sharpness 0% | 8=0% | -2.85 -3.03 -3.11 |
 cut | Heron | Live | no point, light | Sharpness 33% | 8=33% | -2.66 -5.33 -2.52 | 0.1
 cut | Heron | Live | no point, light | Sharpness 67% | 8=67% | -2.30 -5.76 -2.08 | 0.1
 cut | Heron | Live | no point, light | Sharpness 100% | 8=100% | -0.71 -5.46 -0.63 | 0.1
-cut | Heron | Live | two shelves | Sharpness 0% | 8=0% | -0.13 -0.25 -0.13 | 0.1 | new
-cut | Heron | Live | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 | 0.1 | new
-cut | Heron | Live | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
-cut | Heron | Live | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 0% | 8=0% | -0.51 -0.58 -0.59 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 33% | 8=33% | -0.05 -15.85 -0.04 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 67% | 8=67% | -0.03 -16.66 0.01 | 0.1 | new
+cut | Heron | Live | two shelves | Sharpness 100% | 8=100% | -0.05 -16.06 0.08 | 0.1 | new
 cut | Heron | Live | a new copy | as it opens | 5=100 | 0.00 -2.62 0.01 | 0.1
 cut | Canopy | Efficient | on the point | Sharpness 0% | 8=0% | -6.09 -6.58 -6.20 | 0.1
 cut | Canopy | Efficient | on the point | Sharpness 33% | 8=33% | -5.78 -17.04 -6.01 | 0.1

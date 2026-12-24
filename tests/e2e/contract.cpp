@@ -4,6 +4,7 @@
 // (dsp_cut_l) is never read, because a filter may ignore it.
 //   sfs_contract run      <contract.txt> <fx.jsfx> <shard/shards>   one line per promise, PASS, FAIL or KNOWN
 //   sfs_contract original <contract.txt> <fx.jsfx> <shard/shards>   the same for a script from before the Filter menu, as Heron
+//   sfs_contract misses   <contract.txt> <fx.jsfx> <shard/shards>   how far each broken promise misses, without the exceptions
 //   sfs_contract lists    <contract.txt> <fx.jsfx>                  every filter and every control has its promise
 //   sfs_contract show     <contract.txt> <fx.jsfx> <shard/shards>   the measured numbers, to write a new line
 #include "cases.h"
@@ -112,11 +113,12 @@ struct Bench {
     for(int ch:{0,1}) m=std::max(m,std::abs(a.heard(0,ch)-b.heard(0,ch))); return m; }
 };
 
-int failures=0;
+int failures=0; bool misses=false;
 void say(const Contract& c,const std::string& name,const std::string& filter,bool ok,double miss,const std::string& text){
-  const char* word="PASS"; std::string why;
+  if(misses){ if(!ok) std::printf("%s | %.3f\n",name.c_str(),miss); return; }
+  const char* word="PASS"; std::string why; const bool kept=ok;
   // An exception is worth only what it says: a larger miss stays red, and one that is no longer needed must go.
-  for(auto& x:c.excepts) if(like(x.filter,filter) && like(x.line,name)){ if(ok){} else if(miss<=x.limit){ word="KNOWN"; ok=true; why=" ("+x.why+")"; } }
+  for(auto& x:c.excepts) if(like(x.filter,filter) && like(x.line,name)){ if(kept){ if(x.line==name){ ok=false; why=" (this promise is kept now: delete its exception from contract.txt)"; } } else if(miss<=x.limit){ word="KNOWN"; ok=true; why=" ("+x.why+")"; } }
   if(!ok) word="FAIL";
   std::printf("%s %s | %s%s\n",word,name.c_str(),text.c_str(),why.c_str()); std::fflush(stdout); failures+=!ok; }
 template<class... A> std::string text(const char* f,A... a){ char b[400]; std::snprintf(b,sizeof b,f,a...); return b; }
@@ -127,7 +129,7 @@ void run(Bench& b,int index,int count,bool show){
     const auto& f=b.filters[fi]; const std::string eng=eff?"Efficient":"Live";
     if(!like(l.filter,f) || !like(l.engine,eng)) continue;
     const auto& s=b.c.scenes.at(l.scene); if(b.original && (s.settings=="as it opens" || l.rest.back()=="new")) continue;
-    const auto group=f+eng+l.scene+(l.kind=="moves"||l.kind=="limit"?l.name+l.rest[0]:"");
+    const auto group=f+eng+l.scene+(l.kind=="moves"||l.kind=="limit"||l.kind=="still"?l.name+l.rest[0]:"");
     const int mine=groups.emplace(group,(int)groups.size()).first->second; if(mine%count!=index) continue;
     const std::string name=l.kind+" "+f+" "+eng+", "+l.scene+": "+l.name;
     const auto number=[&](size_t i){ require(i<l.rest.size(),"too few numbers in the line "+name); return std::stod(l.rest[i]); };
@@ -149,6 +151,8 @@ void run(Bench& b,int index,int count,bool show){
     else if(l.kind=="same"){ // two settings that must sound alike | tolerance
       const auto &x=b.play(fi,eff,l.scene,l.rest[0]),&y=b.play(fi,eff,l.scene,l.rest[1]); double off=0; for(double o:{-1/3.,0.,1/3.}) off=std::max(off,std::abs(x.heard(o)-y.heard(o)));
       say(b.c,name,f,off<=number(2),off,text("%.1f and %.1f dB at the peak, up to %.1f dB apart, wanted within %s",x.heard(0),y.heard(0),off,l.rest[2].c_str())); }
+    else if(l.kind=="still"){ // settings at one end | at the other | dB the sound may change by
+      const double m=b.moved(b.play(fi,eff,l.scene,l.rest[0]),b.play(fi,eff,l.scene,l.rest[1]),s); say(b.c,name,f,m<=number(2),m,text("the sound changes by %.2f dB, at most %s allowed",m,l.rest[2].c_str())); }
     else if(l.kind=="moves"){ // settings at one end | at the other | least change in dB
       const double m=b.moved(b.play(fi,eff,l.scene,l.rest[0]),b.play(fi,eff,l.scene,l.rest[1]),s); say(b.c,name,f,m>=number(2),number(2)-m,text("the sound changes by %.1f dB, wanted at least %s",m,l.rest[2].c_str())); }
     else require(false,"unknown kind "+l.kind); } }
@@ -158,7 +162,9 @@ void lists(Bench& b){
   std::set<std::string> golden; for(auto& l:b.c.lines) if(l.kind=="cut") golden.insert(l.filter);
   for(auto& f:b.filters){ const bool ok=b.c.filters.count(f) && golden.count(f); say(b.c,"the filter "+f,f,ok,99,ok?"has its own numbers":"has no numbers of its own in contract.txt: a new filter needs them before anyone hears it"); }
   for(auto& f:b.c.filters) if(!b.original) { const bool ok=std::count(b.filters.begin(),b.filters.end(),f)>0; say(b.c,"the promised filter "+f,f,ok,99,ok?"is in the menu":"is gone from the menu"); }
-  std::set<std::string> have,seen; for(auto& l:b.c.lines) if(l.kind=="moves" && l.filter=="*" && l.engine=="*") have.insert(l.name.substr(0,l.name.find(',')));
+  // Both engines need the promise. In one of them it may say that the control leaves the sound alone ("still").
+  std::set<std::string> have,seen,in[2]; for(auto& l:b.c.lines) if((l.kind=="moves"||l.kind=="still") && l.filter=="*") for(int k:{0,1}) if(like(l.engine,k?"Efficient":"Live")) in[k].insert(l.name.substr(0,l.name.find(',')));
+  for(auto& n:in[1]) if(in[0].count(n)) have.insert(n);
   Fx e(b.fx); for(uint32_t i=0;i<ysfx_max_sliders;i++) if(ysfx_slider_exists(e.p,i)){ std::string n=ysfx_slider_get_name(e.p,i); while(!n.empty() && n[0]=='-') n.erase(0,1);
     if(n.size()>4 && n[0]=='P' && std::isdigit(n[1]) && std::isdigit(n[2])) n="Point "+trim(n.substr(3));
     if(!seen.insert(n).second) continue;
@@ -167,9 +173,9 @@ void lists(Bench& b){
 }
 
 int main(int argc,char** argv) try {
-  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
+  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
   Bench b(argv[2],argv[3],cmd.find("original")!=std::string::npos);
-  if(cmd=="lists") lists(b);
+  misses=cmd=="misses"; if(cmd=="lists") lists(b);
   else { const std::string sh=argc>4?argv[4]:"0/1"; run(b,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1)),cmd.rfind("show",0)==0); }
   return failures?1:0;
 } catch(const std::exception& e){ std::printf("FAIL contract | %s\n",e.what()); return 2; }

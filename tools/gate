@@ -368,6 +368,25 @@ class Gate:
     STAGES = {"build": "It compiles", "release": "Versions and public text", "portability": "Windows and macOS compile", "ctest": "Unit tests and the updater",
               "twin": "Any life ends like a new instance", "shell": "The same for the VST3/CLAP shell", "contract": "Every filter keeps its promises", "sound": "Sound sweeps", "reaper": "Real REAPER: JSFX, VST3, CLAP", "update": "Update button, from older versions"}
 
+    def promises(self):
+        """One line per filter. A known fault is still a fault, so green alone would say too much."""
+        found = {}
+        for kind, d in self.contract_lines:
+            if m := re.match(r"(?:cut|least|narrows|drawn|limit|same|still|moves) (\w+) .*?(?= \((?:js|native)\) \|)", d):
+                found.setdefault(m[1], {}).setdefault(kind, set()).add(m[0])
+        total = 0
+        if found:
+            print()
+        for name, kinds in found.items():
+            red, known = len(kinds.get("FAIL", ())), kinds.get("KNOWN", set())
+            inherited = {x for x in known if name == "Heron"}   # the original filter does it
+            total += len(known - inherited)
+            print(f"{name}: " + ", ".join(filter(None, [
+                f"{red} promises broken" if red else "" if known - inherited else "all promises kept",
+                f"{len(known - inherited)} known faults" if known - inherited else "",
+                f"{len(inherited)} accepted exceptions of the original filter" if inherited else ""])))
+        return total
+
     def record_stage(self, stage, elapsed):
         checks = [(k, d) for k, d in self.stage_lines if k in ("PASS", "FAIL")]
         if not checks:
@@ -387,7 +406,7 @@ class Gate:
         self.record_stage(stage, time.monotonic() - t)
 
     def go(self, stages, source=ROOT, needed=None, sweeps=(), parts=()):
-        self.source, self.sweeps, self.parts = Path(source), sweeps, parts
+        self.source, self.sweeps, self.parts, self.contract_lines = Path(source), sweeps, parts, []
         self.started = time.monotonic()
         self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_contract"] * ("contract" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
         self.env["SFS_KNOWN"] = str(E2E / "known.txt")
@@ -511,6 +530,7 @@ class Gate:
                 for tag, text in sorted(results["contract"], key=lambda r: str(r[0])):
                     kind = tag[0] if isinstance(tag, tuple) else ""
                     self.take(re.sub(r"^(PASS|FAIL|KNOWN) (.*?) \| ", rf"\1 \2 ({kind}) | ", text, flags=re.M) if kind else text)
+            self.contract_lines = list(self.stage_lines)
             self.record_stage("contract", t_last["contract"] - t_first["contract"] if "contract" in t_first else 0.0)
 
         if "sound" in stages:
@@ -572,7 +592,8 @@ class Gate:
             print(f"  {stage}: {d[:260]}")
         if len(self.failed) > 12:
             print(f"  and {len(self.failed) - 12} more in {self.lab / 'gate.log'}")
-        verdict = "RED" if self.failed else "PARTIAL: some stages were left out" if partial else "GREEN"
+        faults = self.promises()
+        verdict = "RED" if self.failed else "PARTIAL: some stages were left out" if partial else f"GREEN, with {faults} known faults" if faults else "GREEN"
         print(f"\n{self.tier} gate: {verdict}   ({(time.monotonic() - self.started) / 60:.1f} min, log {self.lab / 'gate.log'})", flush=True)
 
 

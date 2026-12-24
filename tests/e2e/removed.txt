@@ -5,3 +5,5 @@ seeded Beta releases finds no test version | the seeded bugs "A test version is 
 seeded Stable releases offers a test version | the seeded bugs "A test version is offered" and "A public version is never offered" | the choice between release channels is gone
 seeded Every check on Stable releases fails | the seeded bugs "A test version is offered" and "A public version is never offered" | the choice between release channels is gone
 seeded The Channel list jumps back before a choice is saved (1.6.0) | nothing, the list is gone | the choice between release channels is gone
+render Eff Heron PDC 144 at 48k | the same check with the delay Heron has now, 1024 samples at 48 kHz | Heron plays the original filter again, and that needs more delay in Efficient
+render Eff Heron PDC returns to 144 | the same check with 1024 samples | the delay changed, as above

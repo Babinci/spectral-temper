@@ -227,7 +227,9 @@ void shelf_feel(const std::string& js,const std::string& native,Shard shard){
     const auto [least,most]=std::minmax({part[0],part[1],part[2],part[3]});
     bool grows=true; for(auto& e:end) grows&=e[1]>e[0]+2 && e[2]>e[1]+2;
     char nm[96]; std::snprintf(nm,sizeof nm,"shelf feel %s %s %s %d",high?"high":"low",filter==0?"Heron":filter==1?"Canopy":"Swallow",eng?"Eff":"Live",rate);
-    report(ok && least>.08 && most<(filter?.4:.6) && grows && drift<1,nm,
+    // Heron is there at 50%, where Sharp follows the main Sharpness. The upper half makes the peak itself narrower.
+    const bool even=filter ? least>.08 && most<.4 : part[0]>.2 && part[1]>.2 && most<.55 && least>-.02;
+    report(ok && even && grows && drift<1,nm,
       "quarters of Sharp %.0f %.0f %.0f %.0f %%, Edge 0/50/100 at the far end %.1f %.1f %.1f dB at Sharp 70 and %.1f %.1f %.1f dB at Sharp 100, between the peaks within %.2f dB",
       100*part[0],100*part[1],100*part[2],100*part[3],end[0][0],end[0][1],end[0][2],end[1][0],end[1][1],end[1][2],drift);
   }

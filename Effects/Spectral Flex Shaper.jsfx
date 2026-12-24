@@ -1242,6 +1242,8 @@ sp_running=0; sp_clock=0; sp_n=0; sf_own_on=0;
 sp_bank=ft_res(16*320); sp_list=ft_res(16); memset(sp_bank,0,16*320);
 sf_claim=ft_res(960); sf_target=ft_res(960); sf_g=ft_res(64); sf_d=ft_res(64);
 sf_shown=ft_res(480); sf_fit=ft_res(64); sf_kernel=ft_res(64*64); sf_sr=0;
+// One retiring Swallow state per point. The fade ends within one hop.
+fl_prev=ft_res(32*32); fl_left=ft_res(32); fl_q=ft_res(32);
 function sp_slot(i) (sp_bank+i*320;);
 // Warp bandwidth as well as frequency. Cache the exact dB response
 // of a 6 dB section for the fit. Two guards beyond each end.
@@ -1357,7 +1359,7 @@ function ft_bank_reset() (
   memset(ft_db0_r,0,72); memset(ft_db1_r,0,72);
 );
 function fl_reset_all() (
-  memset(fl_base,0,1024); memset(fl_act,0,32); memset(fl_sc,0,32); memset(fl_ss,0,32);
+  memset(fl_left,0,32); memset(fl_base,0,1024); memset(fl_act,0,32); memset(fl_sc,0,32); memset(fl_ss,0,32);
   fl_tick=0;
 );
 function fl_prepare(sr) (
@@ -1396,6 +1398,13 @@ function fl_update_hop(cut_l,cut_r,hop_len) local(invh,pi,u,fci,qi,chi,jmp,dbl,d
       fci=max(60,min(ft_sr*0.45,exp(dsp_point_log_freq[pi])));
       qi=max(0.3,min(40,dsp_point_q[pi]));
       chi=max(0,min(2,floor(point_channel[pi]+.5)));
+      fl_left[pi]=0;
+      fl_act[pi] && fl_ch[pi]==chi && (abs(fl_fc[pi]-fci)>0.000001 || abs(fl_q[pi]-qi)>0.000001) ? (
+        memcpy(fl_prev+pi*32,u,32);
+        fl_prev[pi*32+29]=fl_sc[pi];
+        fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));
+      );
+      fl_q[pi]=qi;
       jmp=!fl_act[pi] || abs(fl_fc[pi]-fci)/max(60,fci)>0.15 || fl_ch[pi]!=chi;
       fl_act[pi]=1; fl_ch[pi]=chi; fl_fc[pi]=fci;
       fl_set(u,fci,qi,-6);
@@ -1451,24 +1460,36 @@ function fl_run_pair(u,str) local(en,g,v,b,c,k,p,h,q,j,st,keep,x,y,a,t,r,s,co,si
     );
   );
 );
-function fl_step_sample(il,ir) local(pi,u,chi,m,sd,is2) (
+function fl_apply(u,str,chi,is2) local(m,sd) (
+  str>=0.0000001 || u[14]>=0.0000001 ? (
+    chi==0 ? (
+      fl_l=fl_cl; fl_r=fl_cr; fl_run_pair(u,str); fl_cl=fl_l; fl_cr=fl_r;
+    ) : (
+      m=(fl_cl+fl_cr)*is2; sd=(fl_cl-fl_cr)*is2;
+      chi==1 ? (fl_l=m; fl_r=0; fl_run_pair(u,str); m=fl_l;)
+             : (fl_l=sd; fl_r=0; fl_run_pair(u,str); sd=fl_l;);
+      fl_cl=(m+sd)*is2; fl_cr=(m-sd)*is2;
+    );
+  );
+);
+function fl_step_sample(il,ir) local(pi,u,chi,pl,pr,x,prev,is2) (
   is2=0.7071067811865475;
   fl_cl=il; fl_cr=ir; pi=0;
   loop(32,
     fl_act[pi] ? (
       u=fl_base+pi*32;
       fl_sc[pi]+=fl_ss[pi];
-      fl_sc[pi]>=0.0000001 || u[14]>=0.0000001 ? (
-        chi=fl_ch[pi];
-        chi==0 ? (
-          fl_l=fl_cl; fl_r=fl_cr; fl_run_pair(u,fl_sc[pi]); fl_cl=fl_l; fl_cr=fl_r;
-        ) : (
-          m=(fl_cl+fl_cr)*is2; sd=(fl_cl-fl_cr)*is2;
-          chi==1 ? (fl_l=m; fl_r=0; fl_run_pair(u,fl_sc[pi]); m=fl_l;)
-                 : (fl_l=sd; fl_r=0; fl_run_pair(u,fl_sc[pi]); sd=fl_l;);
-          fl_cl=(m+sd)*is2; fl_cr=(m-sd)*is2;
-        );
-      );
+      chi=fl_ch[pi];
+      fl_left[pi]>0 ? (
+        pl=fl_cl; pr=fl_cr; prev=fl_prev+pi*32;
+        fl_apply(prev,prev[29],chi,is2);
+        x=fl_cl; fl_cl=pl; pl=x;
+        x=fl_cr; fl_cr=pr; pr=x;
+        fl_apply(u,fl_sc[pi],chi,is2);
+        fl_left[pi]-=1;
+        x=fl_left[pi]/fl_len; x=x*x*(3-2*x);
+        fl_cl+=x*(pl-fl_cl); fl_cr+=x*(pr-fl_cr);
+      ) : fl_apply(u,fl_sc[pi],chi,is2);
     );
     pi+=1;
   );

@@ -700,7 +700,8 @@ struct FollowState {
     double sr = 48000.0;
     double fast = 0.0, atk = 0.0, rel = 0.0;
     int tick = 0, count = 0, order[kMaxPoints]{};
-    std::array<FollowSlot, kMaxPoints> slots;
+    std::array<FollowSlot, kMaxPoints> slots, previous;
+    int left[kMaxPoints]{}, fadeLength = 1;
 
     void prepare(double sample_rate) {
         sr = std::max(8000.0, sample_rate);
@@ -711,6 +712,7 @@ struct FollowState {
     }
     void reset() {
         count = tick = 0;
+        std::fill_n(left, kMaxPoints, 0);
         for (auto& s : slots) { s.active = 0; s.reset_state(); }
     }
     void update_hop(const double* cut_l, const double* cut_r,
@@ -728,6 +730,13 @@ struct FollowState {
             double fc = std::max(60.0, std::min(sr * 0.45, pt_freq[p]));
             double q = std::max(0.3, std::min(40.0, pt_q[p]));
             int ch = std::max(0, std::min(2, (int)(pt_chan[p] + 0.5)));
+            // Retire the old filter on the same input before the next hop.
+            left[p] = 0;
+            if (s.active && s.chan == ch && (std::abs(s.fc-fc)>1e-6 || std::abs(s.q-q)>1e-6)) {
+                previous[p] = s;
+                fadeLength = std::min(hop_len, std::max(1, int(.003 * sr)));
+                left[p] = fadeLength;
+            }
             bool jump = !s.active || std::fabs(s.fc - fc) / std::max(60.0, fc) > 0.15 || s.chan != ch;
             if (!s.active || s.fc!=fc || s.q!=q) s.configure(sr,fc,q);
             order[count++]=p;
@@ -805,25 +814,38 @@ struct FollowState {
             }
         }
     }
+    inline void apply(FollowSlot& s, double& rl, double& rr, int cur_tick) {
+        if (s.str_cur < 1e-7 && s.g_sm < 1e-7) return;
+        if (s.chan == 0) {
+            run_pair(s, rl, rr, atk, rel, fast, cur_tick);
+        } else {
+            const double invs2 = 0.70710678118654752440;
+            double m = (rl + rr) * invs2;
+            double sd = (rl - rr) * invs2;
+            double zero = 0.0;
+            if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
+            else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
+            rl = (m + sd) * invs2;
+            rr = (m - sd) * invs2;
+        }
+    }
+    inline void advance(int p, double& l, double& r, int phase) {
+        auto& s = slots[p];
+        s.str_cur += s.str_step;
+        if (!left[p]) return apply(s, l, r, phase);
+        double pl = l, pr = r;
+        apply(previous[p], pl, pr, phase);
+        apply(s, l, r, phase);
+        double x = double(--left[p]) / fadeLength;
+        x = x*x*(3-2*x);
+        l += x*(pl-l);
+        r += x*(pr-r);
+    }
     inline void step(double in_l, double in_r, double& wet_l, double& wet_r) {
         double rl = in_l, rr = in_r;
         const int cur_tick = tick;
         for (int i = 0; i < count; ++i) {
-            FollowSlot& s = slots[order[i]];
-            s.str_cur += s.str_step;
-            if (s.str_cur < 1e-7 && s.g_sm < 1e-7) continue;
-            if (s.chan == 0) {
-                run_pair(s, rl, rr, atk, rel, fast, cur_tick);
-            } else {
-                const double invs2 = 0.70710678118654752440;
-                double m = (rl + rr) * invs2;
-                double sd = (rl - rr) * invs2;
-                double zero = 0.0;
-                if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
-                else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
-                rl = (m + sd) * invs2;
-                rr = (m - sd) * invs2;
-            }
+            advance(order[i], rl, rr, cur_tick);
         }
         tick = (tick + 1) & 15;
         wet_l = clean_scalar(rl);
@@ -964,13 +986,13 @@ struct FollowState {
         for(int k=0;k<n;++k){yl[k]=xl[k];yr[k]=xr[k];}
         for(int i=0;i<count;++i){
             FollowSlot& s=slots[order[i]];
-            if(s.str_cur==0. && s.str_step==0. && s.g_sm<1e-7) continue;
+            if(!left[order[i]] && s.str_cur==0. && s.str_step==0. && s.g_sm<1e-7) continue;
 #if defined(__GNUC__) && defined(__x86_64__) && defined(__ELF__) && !defined(SFS_NO_CLONES)
             if (i+3<count && __builtin_cpu_supports("avx2")) {
                 bool ok=true, same=!std::memcmp(yl,yr,n*8);
                 for(int l=0;l<4;++l) {
                     const FollowSlot& u=slots[order[i+l]];
-                    if(u.chan!=0) ok=false;
+                    if(u.chan!=0 || left[order[i+l]]) ok=false;
                     if(same && (std::memcmp(&u.p,&u.qq,8) || std::memcmp(&u.h,&u.j,8))) same=false;
                 }
                 if(ok){
@@ -982,22 +1004,7 @@ struct FollowState {
             }
 #endif
             for(int k=0;k<n;++k){
-                const int cur_tick=(tick+k)&15;
-                double &rl=yl[k], &rr=yr[k];
-                s.str_cur += s.str_step;
-                if (s.str_cur < 1e-7 && s.g_sm < 1e-7) continue;
-                if (s.chan == 0) {
-                    run_pair(s, rl, rr, atk, rel, fast, cur_tick);
-                } else {
-                    const double invs2 = 0.70710678118654752440;
-                    double m = (rl + rr) * invs2;
-                    double sd = (rl - rr) * invs2;
-                    double zero = 0.0;
-                    if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
-                    else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
-                    rl = (m + sd) * invs2;
-                    rr = (m - sd) * invs2;
-                }
+                advance(order[i], yl[k], yr[k], (tick+k)&15);
             }
         }
         for(int k=0;k<n;++k){

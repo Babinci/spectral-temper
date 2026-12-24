@@ -202,14 +202,15 @@ class Gate:
         return pictures
 
     def moving(self):
-        """While sound plays: one picture of each editor, and the average of twelve.
+        """While sound plays: one picture of each editor, the average of twelve, and how much each plot moves.
 
         Every editor draws at its own moment, so single pictures show different sound. The averages agree, and all
         that stands still counts in full. The sound loops, so a slow computer never photographs the silence after it."""
         self.lua("reaper.GetSet_LoopTimeRange(true, true, 0.5, 2.0, false) reaper.GetSetRepeat(1)")
         pictures = [self.shots() for _ in range(12)]
         self.lua("reaper.GetSetRepeat(0) reaper.GetSet_LoopTimeRange(true, true, 0, 0, false)")
-        return pictures[0], [np.mean([p[k] for p in pictures], 0) for k in range(3)]
+        motion = [float(np.std([p[k][92:574, 47:1059].mean(2) for p in pictures], 0).mean()) for k in range(3)]
+        return pictures[0], [np.mean([p[k] for p in pictures], 0) for k in range(3)], motion
 
     def keep(self, name, **pictures):
         for k, a in pictures.items():
@@ -272,7 +273,7 @@ class Gate:
             life()
             self.play()
             self.until(1.5)
-            moving, average = self.moving()
+            moving, average, motion = self.moving()
             self.until(9.5)
             old = self.shots()
             self.stop()
@@ -297,6 +298,7 @@ class Gate:
                 bad = int(((moving[k] != moving_new[k]).any(2) & still).sum())
                 if not check(f"{f} controls during playback {title}", bad == 0, f"{bad} pixels differ outside the plot"):
                     self.keep(f"{f}-{title}-playing", old=moving[k], new=moving_new[k])
+            check(f"the editors show moving sound {title}", min(motion) > 1, "brightness moves by " + ", ".join(f"{f} {m:.2f}" for f, m in zip(FORMATS, motion)) + " of 255")
             for k in (1, 2):
                 self.alike(f"{FORMATS[k]} looks like the JSFX {title}", new[k], new[0])
                 self.alike(f"{FORMATS[k]} looks like the JSFX during playback {title}", average[k], average[0])

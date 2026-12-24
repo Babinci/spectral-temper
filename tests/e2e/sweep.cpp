@@ -12,6 +12,7 @@
 //   sfs_sweep bells     <script.jsfx> <native.jsfx> <shard/shards>        Heron bells that overlap or move: Max cut, curve = sound, no click
 //   sfs_sweep hand      <script.jsfx> <native.jsfx> <shard/shards>        Sharpness on two shelves, controls that move while sound plays, Link 0%
 //   sfs_sweep null      <script.jsfx> <native.jsfx> <shard/shards>        native kernels equal the JSFX
+//   sfs_sweep bits      <fx> <shard/shards>    a fingerprint of every sample, cut and delay, to compare two builds of the native engine
 //   sfs_sweep isolation <fx> <shard/shards>    a Mid point leaves the side alone, a Side point the mid
 //   sfs_sweep other     <fx> <shard/shards>    removing a Mid or Side point never changes the other half
 //   sfs_sweep clicks    <fx> <shard/shards>    live channel, point and frequency switching on extreme settings
@@ -83,6 +84,18 @@ void null(const std::string& a,const std::string& b,Shard s){
     if(timing) for(size_t k=0;k<x.gr.size();k++) gr=std::max(gr,std::abs(x.gr[k]-y.gr[k]));
     const double peak=db(peakdiff(x.out,y.out,c.sig->n,0));
     report(finite(y.out) && timing && peak<-140 && gr<1e-3,c.name,"%.1f dBFS, cut difference %.3g dB",peak,gr); } }
+
+// One line per case: the same line from two builds means the same bits. Host blocks of several sizes, because the
+// native engine takes other paths in long blocks. "still" cases never move a control.
+void bits(const std::string& fx,Shard s){
+  const char* names[]={"Heron","Canopy","Swallow"}; const int blocks[]={64,512,48,1024}; int k=0;
+  const int choice=ysfx_slider_exists(Fx(fx).p,282)?283:251;  // the native layout keeps a point's Max cut at 251
+  for(const auto& one:all_cases()) for(int filter:{0,1,2}){ const int block=blocks[k++/3%4]; if(!s.mine()) continue;
+    Case c=one; c.block=block; c.ev[0][choice]=filter; c.ev[0].emplace(14,18); const auto x=render(fx,c);
+    uint64_t h=14695981039346656037ull; bool sane=true;
+    const auto add=[&](double v){ uint64_t u; std::memcpy(&u,&v,8); h=(h^u)*1099511628211ull; h^=h>>29; sane&=std::isfinite(v); };
+    add(x.pdc); for(double v:x.out) add(v); for(double v:x.gr) add(v);
+    std::printf("BITS %s %s %s, blocks of %d | %016llx%s\n",names[filter],c.ev.size()>1 || c.hook?"moving":"still",c.name.c_str(),block,(unsigned long long)h,sane?"":" not finite"); std::fflush(stdout); } }
 
 // Compare the saved Off shape with the two bends on a coherent pair of tones.
 // Leave point Max cut at its implicit 3 dB in both parameter layouts.
@@ -886,6 +899,7 @@ int main(int argc,char** argv) try {
   else if(cmd=="several") several(argv[2],argv[3],s);
   else if(cmd=="bells") bells(argv[2],argv[3],s);
   else if(cmd=="null") null(argv[2],argv[3],s);
+  else if(cmd=="bits") bits(argv[2],s);
   else if(cmd=="isolation") isolation(argv[2],s);
   else if(cmd=="other") other(argv[2],s);
   else if(cmd=="clicks") clicks(argv[2],s);

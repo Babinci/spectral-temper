@@ -72,6 +72,8 @@ BUGS = [
     {"name": "CLAP renders late after an engine change (beta.6)", "stage": "reaper", "needed": PLUGINS, "parts": ("audio",), "expect": r"^first render after",
      "edits": [("src/Plugin.cpp", "            lastReportedLatency = c->latency();\n            setLatencySamples(lastReportedLatency);", "            lastReportedLatency = c->latency();\n            if (!is_clap) setLatencySamples(lastReportedLatency);"),
                ("src/Plugin.cpp", "if (getLatencySamples() != delay) setLatencySamples(delay);", "if (!is_clap && getLatencySamples() != delay) setLatencySamples(delay);")]},
+    {"name": "A faster native engine changes the last bits of Heron", "stage": "sound", "sweeps": ("bits",), "expect": r"^bits Heron .*differs",
+     "edits": [("src/native/sfs_native.cpp", "wet_l=out_l[op]+2*l[0]; wet_r", "wet_l=out_l[op]+2*l[0]*(1+1e-14); wet_r")]},
     {"name": "Native engine 0.001 dB louder than the JSFX", "stage": "sound", "sweeps": ("null",), "expect": r"dBFS, cut difference",
      "edits": [("src/native/sfs_native.cpp", "spl[0]*=*e.dsp_out_gain; spl[1]*=*e.dsp_out_gain;", "spl[0]*=1.0001*(*e.dsp_out_gain); spl[1]*=1.0001*(*e.dsp_out_gain);")]},
     {"name": "Filter changes without a crossfade", "stage": "sound", "sweeps": ("switch",), "expect": r"^tone ",

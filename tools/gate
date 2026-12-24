@@ -325,6 +325,9 @@ class Gate:
             "hand": [(6, ("hand", s), (tool, "hand", js, native, s), self.env) for s in shard],
             "bells": [(2, ("bells", s), (tool, "bells", js, native, s), self.env) for s in wide],
         }
+        if self.tier == "full" or "bits" in self.sweeps:
+            before, script = self.reference_engine(reference)
+            sweeps["bits"] = [(8, ("bits", kind, s), (t, "bits", fx, s), self.env) for kind, t, fx in (("was", before, script), ("now", tool, native)) for s in (f"{i}/{WORKERS * 16}" for i in range(WORKERS))]
         jobs = []
         for name, items in sweeps.items():
             if self.sweeps and name not in self.sweeps:
@@ -332,6 +335,41 @@ class Gate:
             for w, tag, cmd, env in items:
                 jobs.append((w, (name, tag), cmd, env))
         return rules, early, jobs
+
+    def reference_engine(self, tag):
+        """Today's sweeps, built on the native engine of the reference release: (program, its script)."""
+        place = self.build / "reference"
+        stamp, now = place / "stamp", tag + hashlib.sha256(b"".join(f.read_bytes() for f in sorted(E2E.glob("*.*")) if f.suffix in (".cpp", ".h", ".py", ".txt"))).hexdigest()
+        made = place / "build/tests/e2e/sfs_sweep", place / "lab/working.native.jsfx"
+        if not (stamp.exists() and stamp.read_text() == now):
+            shutil.rmtree(place, ignore_errors=True)
+            copy_tree(tag, place / "src")
+            deps = self.deps or self.build / "_deps"
+            for cmd in (["cmake", "-S", place / "src", "-B", place / "build", "-DCMAKE_BUILD_TYPE=Release", "-DSFS_TESTS=ON", *(f"-DFETCHCONTENT_SOURCE_DIR_{n}={deps}/{n.lower()}-src" for n in ("JUCE", "CLAPEXT", "PFFFT"))],
+                        ["cmake", "--build", place / "build", "--parallel", WORKERS, "--target", "sfs_sweep"],
+                        [sys.executable, place / "src/tests/e2e/scripts.py", place / "src" / EFFECT, place / "lab"]):
+                p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, env=self.env)
+                if p.returncode:
+                    raise RuntimeError(f"the engine of {tag} does not build: " + " ".join((p.stdout + p.stderr).split())[-600:])
+            stamp.write_text(now)
+        return made
+
+    def same_bits(self, items, rules):
+        """The native engine against the reference release, bit for bit."""
+        was, now = ({k: v for (_, kind, _), text in items if kind == which for k, v in re.findall(r"^BITS (.*?) \| (.*)$", text, re.M)} for which in ("was", "now"))
+        out = [line for _, text in items for line in text.splitlines() if line.startswith("FAIL")]
+        if not was or was.keys() != now.keys():
+            out.append(f"FAIL bits | {len(was)} cases of the reference, {len(now)} of this version")
+        filters = {f: {k.split(" ", 1)[1]: v for k, v in now.items() if k.startswith(f + " ")} for f in ("Heron", "Canopy", "Swallow")}
+        for one, two in (("Heron", "Canopy"), ("Heron", "Swallow"), ("Canopy", "Swallow")):  # else the choice of filter never arrived
+            both = filters[one].keys() & filters[two].keys()
+            apart = sum(filters[one][k] != filters[two][k] for k in both)
+            out.append(f"{'PASS' if apart else 'FAIL'} bits {one} and {two} are two filters | {apart} of {len(both)} cases differ")
+        for name in sorted(was.keys() & now.keys()):
+            why = next((r[2] for r in rules if r[0] == "bits changed" and name.startswith(r[1])), None)
+            same = was[name] == now[name] and "not finite" not in now[name]
+            out.append(f"{'PASS' if same or why else 'FAIL'} bits {name} | " + ("the same" if same else f"differs from the reference{': ' + why if why else ''}"))
+        return "\n".join(out) + "\n"
 
     def allow(self, text, rules):
         """Intended sound changes since the reference, each with the largest difference it may make."""
@@ -618,7 +656,7 @@ class Gate:
                 by_sweep = {}
                 for (name, tag), text in results["sound"]:
                     by_sweep.setdefault(name, []).append((tag, text))
-                for name in ("original", "bass", "identity", "fresh", "null", "steepness", "edge", "shelf", "several", "bells", "hand", "isolation", "other", "clicks", "switch", "upgrade"):
+                for name in ("original", "bass", "identity", "fresh", "null", "bits", "steepness", "edge", "shelf", "several", "bells", "hand", "isolation", "other", "clicks", "switch", "upgrade"):
                     if name not in by_sweep:
                         continue
                     before = len(self.stage_lines)
@@ -628,7 +666,7 @@ class Gate:
                             projects = re.findall(r"^(?:PASS|FAIL) ((?:Heron )?project \d+) from ", text, re.M)
                             if projects != [f"{kind}project {i}" for kind in ("", "Heron ") for i in range(1, 7)]:
                                 self.take(f"FAIL upgrade {source.name} to {dest.name} | expected twelve project results, got {projects}\n")
-                    text = "".join(t for _, t in items)
+                    text = self.same_bits(items, sound_rules) if name == "bits" else "".join(t for _, t in items)
                     if name in ("identity", "fresh"):
                         text = self.allow(text, sound_rules)
                     self.take(text)

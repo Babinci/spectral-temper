@@ -179,6 +179,11 @@ def check(ok, what, detail=""):
     failures += not ok
 
 
+def attest_green(clone):
+    stages = "[{'stage': s, 'checks': 3, 'failed': 0, 'known': 0, 'seconds': 1} for s in attest.FULL_STAGES]"
+    run(sys.executable, "-c", f"import sys; sys.path.insert(0, 'tools'); import attest; attest.write({stages}, 'full', '')", cwd=clone)
+
+
 def prepare(base):
     """HOME with the old version public on main, and a clone with the tested new version committed."""
     hub = PretendGitHub(base / "github"); clone = base / "clone"; hub.home.mkdir()
@@ -208,8 +213,7 @@ def prepare(base):
     for f, text in new.items():
         (clone / f).write_text(text)
     git("commit", "-qam", f"Version {VERSION}")
-    stages = "[{'stage': s, 'checks': 3, 'failed': 0, 'known': 0, 'seconds': 1} for s in attest.FULL_STAGES]"
-    run(sys.executable, "-c", f"import sys; sys.path.insert(0, 'tools'); import attest; attest.write({stages}, 'full', '')", cwd=clone)
+    attest_green(clone)
     return hub, clone
 
 
@@ -250,6 +254,13 @@ with tempfile.TemporaryDirectory() as d:
     hub, tool, before = scenario(template, "dry", base)
     code, text = tool(VERSION, "--dry-run")
     check(code == 0 and not hub.events() and f"release/{VERSION}" in text, "a dry run pushes nothing and names the branch", text[-300:])
+
+    hub, tool, before = scenario(template, "workflow", base); clone = base / "workflow/clone"
+    with (clone / ".github/workflows/release.yml").open("a") as f:
+        f.write("# changed\n")
+    run("git", "-C", clone, "commit", "-qam", "Change a workflow"); attest_green(clone)
+    code, text = tool(VERSION, "--dry-run")
+    check(code != 0 and not hub.events() and "release.yml" in text, "a workflow file that main does not have yet: refused before the push", text[-300:])
 
     hub, tool, before = scenario(template, "mac", base); hub.set_fault("no mac")
     code, text = tool(VERSION)

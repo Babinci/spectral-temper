@@ -247,6 +247,10 @@ def main():
         commit_attestation(version)
         if bad := attest.problems("HEAD", version) + attest.release_problems("HEAD"):
             refuse(bad)
+    # GitHub lets no release run make a tag on a commit whose workflow files differ from those on main.
+    if ahead := git("diff", "--name-only", "origin/main", "HEAD", "--", ".github/workflows").stdout.split():
+        refuse([f"main does not have these workflow files yet: {', '.join(ahead)}",
+                "GitHub would refuse the tag at the end of the release run. Push the commit that changes them to main first"])
     push([f"HEAD:refs/heads/release/{version}"], dry_run)
     commit = git("rev-parse", "HEAD").stdout.strip()
     wait_until_public(version, commit)

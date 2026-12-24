@@ -5,6 +5,7 @@
 //   sfs_contract run      <contract.txt> <fx.jsfx> <shard/shards>   one line per promise, PASS, FAIL or KNOWN
 //   sfs_contract original <contract.txt> <fx.jsfx> <shard/shards>   the same for a script from before the Filter menu, as Heron
 //   sfs_contract misses   <contract.txt> <fx.jsfx> <shard/shards>   how far each broken promise misses, without the exceptions
+//   sfs_contract steady   <contract.txt> <before.jsfx> <after.jsfx> <shard/shards>   is every steady scene the same, sample by sample
 //   sfs_contract lists    <contract.txt> <fx.jsfx>                  every filter and every control has its promise
 //   sfs_contract show     <contract.txt> <fx.jsfx> <shard/shards>   the measured numbers, to write a new line
 #include "cases.h"
@@ -73,7 +74,7 @@ struct Got { V in[2],out[2],env,line; bool good=true; double tone; int rate;
 
 struct Bench {
   Contract c; std::string fx; bool original=false,native=false; Words filters; std::map<std::string,Got> done; std::set<std::string> controls;
-  int filter_slider=251;
+  int filter_slider=251; V* tail=nullptr;   // steady(): the output after the start, both channels
   Bench(const std::string& file,const std::string& script,bool old):c(load(file)),fx(script),original(old){
     Fx e(fx); native=ysfx_slider_exists(e.p,282); filter_slider=native?283:251;
     if(ysfx_slider_exists(e.p,filter_slider-1)) for(uint32_t i=0;i<ysfx_slider_get_enum_names(e.p,filter_slider-1,nullptr,0);i++) filters.push_back(ysfx_slider_get_enum_name(e.p,filter_slider-1,i));
@@ -99,6 +100,7 @@ struct Bench {
       if(i/512%look==look-1){ if(i>=from+lag){ for(int k=0;k<240;k++) g.line[k]+=line[k]; looks++; } std::fill_n(line,240,0.); } }
     for(double& v:g.line) v/=std::max(1L,looks);
     for(double v:y) g.good&=std::isfinite(v);
+    if(tail){ tail->clear(); for(int k=0;k<2;k++) tail->insert(tail->end(),y.data()+k*len+lag+from,y.data()+k*len+lag+n); }
     for(int k=0;k<2;k++){ g.in[k]=power(in.x.data()+k*n,from,n); g.out[k]=power(y.data()+k*len+lag,from,n); }
     if(s.gate){ // the level of the tone, every 5 ms of the half second, averaged
       const int step=s.rate/200; g.env.assign(100,0.); int turns=0;
@@ -151,11 +153,23 @@ void run(Bench& b,int index,int count,bool show){
     else if(l.kind=="same"){ // two settings that must sound alike | tolerance
       const auto &x=b.play(fi,eff,l.scene,l.rest[0]),&y=b.play(fi,eff,l.scene,l.rest[1]); double off=0; for(double o:{-1/3.,0.,1/3.}) off=std::max(off,std::abs(x.heard(o)-y.heard(o)));
       say(b.c,name,f,off<=number(2),off,text("%.1f and %.1f dB at the peak, up to %.1f dB apart, wanted within %s",x.heard(0),y.heard(0),off,l.rest[2].c_str())); }
+    else if(l.kind=="shrinks"){ // steps of settings, comma | dB a step may go back
+      double last[2]={99,99},first=0,back=0; std::string at; for(auto& step:split(l.rest[0],',')){ const auto& g=b.play(fi,eff,l.scene,step); for(int k:{0,1}){ const double cut=-g.heard(k?1/3.:-1/3.); if(cut-last[k]>back){ back=cut-last[k]; at=" at "+step; } last[k]=cut; if(first==0) first=cut; } }
+      say(b.c,name,f,back<=number(1),back,text("beside the peak the cut goes from %.1f to %.1f and %.1f dB, and grows by up to %.2f dB in one step%s",first,last[0],last[1],back,at.c_str())); }
     else if(l.kind=="still"){ // settings at one end | at the other | dB the sound may change by
       const double m=b.moved(b.play(fi,eff,l.scene,l.rest[0]),b.play(fi,eff,l.scene,l.rest[1]),s); say(b.c,name,f,m<=number(2),m,text("the sound changes by %.2f dB, at most %s allowed",m,l.rest[2].c_str())); }
     else if(l.kind=="moves"){ // settings at one end | at the other | least change in dB
       const double m=b.moved(b.play(fi,eff,l.scene,l.rest[0]),b.play(fi,eff,l.scene,l.rest[1]),s); say(b.c,name,f,m>=number(2),number(2)-m,text("the sound changes by %.1f dB, wanted at least %s",m,l.rest[2].c_str())); }
     else require(false,"unknown kind "+l.kind); } }
+
+// A repair of clicks or switching has no business in a steady sound. The contract's tolerance would let a small change through.
+void steady(Bench& a,Bench& b,int index,int count){
+  V x,y; a.tail=&x; b.tail=&y; int turn=0;
+  for(size_t i=0;i<b.filters.size();i++){ const auto was=std::find(a.filters.begin(),a.filters.end(),b.filters[i]); if(was==a.filters.end()) continue;
+    for(auto& [scene,s]:b.c.scenes) for(int eff:{1,0}){ if(s.gate || turn++%count!=index) continue;
+      double top=0; std::string at; for(const char* set:{"8=0%","8=33%","8=100%"}){ a.done.clear(); b.done.clear(); a.play(int(was-a.filters.begin()),eff,scene,set); b.play((int)i,eff,scene,set);
+        for(size_t k=0;k<x.size();k++) if(!(std::abs(x[k]-y[k])<=top)){ top=std::abs(x[k]-y[k]); at=set; } }
+      const bool ok=top<1e-6; say(b.c,"steady "+b.filters[i]+(eff?" Efficient, ":" Live, ")+scene,"",ok,99,ok?"the same as before":text("differs by %.1f dBFS at %s",20*std::log10(top),at.c_str())); } } }
 
 // The lists come from the plug-in, not from the test. A new filter or control without a promise is red on its first day.
 void lists(Bench& b){
@@ -173,9 +187,10 @@ void lists(Bench& b){
 }
 
 int main(int argc,char** argv) try {
-  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
+  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="steady"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
   Bench b(argv[2],argv[3],cmd.find("original")!=std::string::npos);
   misses=cmd=="misses"; if(cmd=="lists") lists(b);
+  else if(cmd=="steady"){ require(argc>5,"steady needs two scripts and a shard"); Bench now(argv[2],argv[4],false); const std::string sh=argv[5]; steady(b,now,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1))); }
   else { const std::string sh=argc>4?argv[4]:"0/1"; run(b,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1)),cmd.rfind("show",0)==0); }
   return failures?1:0;
 } catch(const std::exception& e){ std::printf("FAIL contract | %s\n",e.what()); return 2; }

@@ -205,9 +205,34 @@ class Gate:
         n = max(16, WORKERS)
         jobs = [(6, (kind, i), (tool, "run", lines, fx, f"{i}/{n}"), self.env) for kind, fx in fxs.items() for i in range(n)]
         jobs += [(1, (kind, "lists"), (tool, "lists", lines, fx), self.env) for kind, fx in fxs.items()]
+        pairs = []
+        if self.source == ROOT:
+            pairs = self.quiet_commits()
+        elif self.tier == "prove":
+            pairs = [("before", (ROOT / EFFECT).read_bytes(), self.lab / "working.jsfx")]
+        for name, before, after in pairs:
+            was = self.script(f"{name}-was", before)
+            now = after if isinstance(after, Path) else self.script(f"{name}-now", after)
+            jobs += [(4, (name, i), (tool, "steady", lines, was, now, f"{i}/{n}"), self.env) for i in range(n)]
         if self.source == ROOT:   # a copy has no history to compare with
             jobs.append((1, "rules", (sys.executable, E2E / "contract_rules.py", ROOT), self.env))
         return jobs
+
+    def script(self, name, text):
+        source = self.lab / f"{name}.src"
+        source.write_bytes(text)
+        subprocess.run([sys.executable, E2E / "scripts.py", source, self.lab, name], check=True)
+        return self.lab / f"{name}.jsfx"
+
+    def quiet_commits(self):
+        """Commits that touch the script and do not say that they change a steady sound, since this check exists."""
+        git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, check=True).stdout
+        born = git("log", "--reverse", "--format=%H", "-S", "def quiet_commits(self):", "--", "tools/gate").decode().split()
+        if not born:
+            return []
+        commits = git("log", "--no-merges", "--format=%H", f"{born[0]}..HEAD", "--", EFFECT).decode().split()
+        said = lambda c: re.search(r"^Steady sound: \S", git("log", "-1", "--format=%B", c).decode(), re.M)
+        return [(c[:9], git("show", f"{c}~:{EFFECT}"), git("show", f"{c}:{EFFECT}")) for c in commits if not said(c)]
 
     def sound_setup(self):
         tool, js, native = self.tool("sweep"), self.lab / "working.jsfx", self.lab / "working.native.jsfx"

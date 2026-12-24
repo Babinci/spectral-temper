@@ -18,7 +18,7 @@ Between 1.0 and 1.6.1 the gate compared each version with the one before it. A f
 | F6 | let every control move the sound | a least change in dB between two ends of each control | `moves` |
 | F7 | keep its sound from release to release | within 0.1 dB of stored numbers | `cut` |
 
-Heron has one more, `same`: a shelf that puts the line at a level must cut like **Threshold** at that level without a point, within 1 dB, at Sharpness 0, 50 and 100%.
+Heron has one more, `same`: a shelf that puts the line at a level must cut like **Threshold** at that level without a point, within 0.5 dB, on the peak and beside it. In a dense setting with two shelves this holds at Sharpness 0, 50 and 100%. On a single tone it holds at 100%. Towards 0% the shelf may cut deeper, because there the whole side moves together. On the way to 100% the cut beside the peak must shrink, and no step may add more than 0.2 dB (`shrinks`).
 
 **Lookahead** needs delay, and Live adds none. So in Live the promise is the reverse (`still`): the control stores its value and leaves the sound alone.
 
@@ -48,6 +48,18 @@ If a control cannot work in a filter, hide it there or do not ship the filter. A
 - A changed number, a wider tolerance, a removed line and every exception need a row in [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt): the date, the line, what changes and why. The gate compares with the last release tag and is red without the row.
 - An exception holds only up to the size it names. It shows as KNOWN and in the count at the end.
 - A check that leaves the gate needs a row in [`removed.txt`](../tests/e2e/removed.txt) with what replaces it.
+
+## A steady sound stays the same
+
+A repair of a click or of switching must not change a steady tone, not even inside the tolerances above. So each commit that touches the engine script is played against the commit before it. Every steady scene must stay below -120 dBFS of difference.
+
+A commit that means to change the sound says so with a line in its message:
+
+```
+Steady sound: Heron cuts beside a point as deeply as on it
+```
+
+Work that is not committed yet is not compared.
 
 ## Working with it
 

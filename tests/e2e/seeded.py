@@ -107,6 +107,8 @@ BUGS = [
      "edits": [(JSFX, "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n", "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n      slider8>149 ? band_s14*=1.5;\n")]},
     {"name": "A known fault of Canopy gets worse", **CONTRACT, "expect": r"^limit Canopy .*Sharpness 100%",
      "edits": [(JSFX, "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n", "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n      ft_val()==4 ? band_s14*=1.1;\n")]},
+    {"name": "A repair changes a steady sound by a hair (24 December)", **CONTRACT, "expect": r"^steady Heron .*differs by",
+     "edits": [(JSFX, "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n", "      band_s14=zcap_cur[dsp_i]<slider14 ? zcap_cur[dsp_i] : slider14;\n      ft_val()==0 ? band_s14=max(0,band_s14-.02);\n")]},
     {"name": "A new filter arrives without a promise (20 December)", **CONTRACT, "expect": r"^the filter Crane .*no numbers",
      "edits": [(JSFX, "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type", "slider251:0<0,3,1{Heron,Canopy,Swallow,Crane}>-Filter type"),
                ("src/native_embed.py", 'mc_anchor = "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\\n"', 'mc_anchor = "slider251:0<0,3,1{Heron,Canopy,Swallow,Crane}>-Filter type\\n"')]},

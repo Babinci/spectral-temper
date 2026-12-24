@@ -43,6 +43,19 @@ The list of filters and the list of controls are read from the plug-in itself. A
 
 If a control cannot work in a filter, hide it there or do not ship the filter. A sentence in the help is not a repair.
 
+## The filters stay as they are
+
+A release must not change Heron, Canopy or Swallow by accident. [`filter-reference.txt`](../tests/e2e/filter-reference.txt) holds how each filter cut in 1.6.2: fixed test signals, with and without points, at low, middle and full **Sharpness**, at three **Max cut** values, in Live and Efficient. The gate measures the script and the native engine again. A curve that is more than 0.1 dB off at any place is red. The check sets every control itself, so a new start value changes nothing here.
+
+The stored curves must equal those of the last public version. `tools/release` checks that too, and refuses.
+
+To change a filter on purpose:
+
+1. Add a line to [`filter-changes.txt`](../gate/filter-changes.txt): the version, the filter, the date with the time and the words of the decision in quotes, as in `1.7.0 | Heron | 2027-01-05 14:20 | "..."`. It covers one filter in one version.
+2. Measure only that filter again: `tools/filter_lock.py measure build-gate/tests/e2e/sfs_contract build-gate/lab/working.jsfx Heron`.
+
+There is no other switch.
+
 ## Changing the contract
 
 - A changed number, a wider tolerance, a removed line and every exception need a row in [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt): the date, the line, what changes and why. The gate compares with the last release tag and is red without the row.

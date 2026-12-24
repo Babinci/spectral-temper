@@ -420,6 +420,15 @@ def run_case(args, case):
                 if wait:
                     time.sleep(wait)
 
+            def click_opens(idx, x, y, place, wait):
+                """Click and wait until something opens at this place. A busy computer can draw it late, and the next
+                click would then hit what is under it. What never opens is not waited for longer: the next check fails."""
+                def look():
+                    return rig.shot(g.ids[idx])[-H:, :W][place].astype(int)
+                rest = look()
+                click(idx, x, y, wait)
+                wait_until(lambda: (np.abs(look() - rest).max(2) > 2).sum() > 200, 3)
+
             def panel(idx):
                 """What the window shows: is there a gold Update button, is the line about the restart gold?"""
                 img = rig.shot(g.ids[idx])[-H:, :W].astype(int)
@@ -449,7 +458,7 @@ def run_case(args, case):
                 g.editors(True)
                 rig.xdo("windowraise", g.ids[idx])
                 time.sleep(0.15)
-                click(idx, *CHIP, 0.45)
+                click_opens(idx, *CHIP, np.s_[90:166, 640:1060], 0.45)
 
             def check_now(idx):
                 clear_seen()
@@ -463,7 +472,7 @@ def run_case(args, case):
                 """Choose a channel with the mouse in an older version. Up to 1.6.0 the window could put the old one back before the choice was stored."""
                 for i in range(1, tries + 1):
                     time.sleep(0.007 * (i % 5))
-                    click(idx, *CHANNEL, 0.25)
+                    click_opens(idx, *CHANNEL, np.s_[242:290, 700:886], 0.25)
                     click(idx, CHANNEL[0], ROWS[key], 0.1)
                     if wait_until(lambda: read_settings(settings).get("channel") == key, 0.4):
                         return i

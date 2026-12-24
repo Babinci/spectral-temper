@@ -8,6 +8,9 @@
 //   sfs_contract misses   <contract.txt> <fx.jsfx> <shard/shards>   how far each broken promise misses, without the exceptions
 //   sfs_contract steady   <contract.txt> <before.jsfx> <after.jsfx> <shard/shards>   is every steady scene the same, sample by sample
 //   sfs_contract lists    <contract.txt> <fx.jsfx>                  every filter and every control has its promise
+//   sfs_contract curves   <filter-reference.txt> <fx.jsfx> <shard/shards>   does every filter cut like the stored curves
+//   sfs_contract measure  <filter-reference.txt> <fx.jsfx> <shard/shards>   the same curves, to write the file (tools/filter_lock.py)
+//   sfs_contract starts   <contract.txt> <fx.jsfx>                  the start value of every control up to 250
 //   sfs_contract show     <contract.txt> <fx.jsfx> <shard/shards>   the measured numbers, to write a new line
 #include "cases.h"
 #include <cstdio>
@@ -26,7 +29,7 @@ bool like(const std::string& pattern,const std::string& s){ return fnmatch(patte
 struct Scene { double tone=2000,level=.15,noise=.03,floor=1; V extra; int gate=0,hit=0,rate=48000; std::string where="both"; std::string settings; };
 struct Line { std::string kind,filter,engine,scene,name; Words rest; };
 struct Except { std::string filter,line; double limit; std::string why; };
-struct Contract { std::string base; std::map<std::string,Scene> scenes; std::vector<Line> lines; std::vector<Except> excepts; std::set<std::string> filters; std::map<std::string,std::string> silent; };
+struct Contract { std::string base; Words sharp,cuts; double tolerance=0; std::map<std::string,V> curves; std::map<std::string,Scene> scenes; std::vector<Line> lines; std::vector<Except> excepts; std::set<std::string> filters; std::map<std::string,std::string> silent; };
 
 Contract load(const std::string& path){
   Contract c; std::ifstream in(path); require(bool(in),"cannot read "+path); int number=0;
@@ -35,6 +38,9 @@ Contract load(const std::string& path){
     const auto need=[&](size_t n){ require(w.size()>=n,"contract line "+std::to_string(number)+" is too short"); };
     need(2); const auto kind=w[0];
     if(kind=="base") c.base=w[1];
+    else if(kind=="grid"){ need(3); c.sharp=split(w[1],' '); c.cuts=split(w[2],' '); }
+    else if(kind=="tolerance") c.tolerance=std::stod(w[1]);
+    else if(kind=="curve"){ need(7); auto& v=c.curves[w[1]+" | "+w[2]+" | "+w[3]+" | "+w[4]+" | "+w[5]]; for(auto& x:split(w[6],' ')) v.push_back(std::stod(x)); }
     else if(kind=="filters"){ for(auto& f:split(w[1],',')) c.filters.insert(f); }
     else if(kind=="silent"){ need(3); c.silent[w[1]]=w[2]; }
     else if(kind=="except"){ need(5); c.excepts.push_back({w[1],w[2],std::stod(w[3]),w[4]}); }
@@ -320,11 +326,37 @@ void lists(Bench& b){
 }
 }
 
+// One curve: the level over time when the tone comes and goes. Else the gain every sixth of an octave from 40 Hz, and every
+// twelfth of an octave around the tone.
+V curve(const Got& g,const Scene& s){
+  if(s.gate) return g.env;
+  V v; for(int k=0;k<=52;k++) v.push_back(g.band(40*std::pow(2,k/6.),0,.083)); for(int k=-6;k<=6;k++) v.push_back(g.heard(k/12.)); return v; }
+std::string place(const Scene& s,int i){ char t[60];
+  if(s.gate) std::snprintf(t,60,"%d ms",i*5); else std::snprintf(t,60,"%.0f Hz",i<=52?40*std::pow(2,i/6.):s.tone*std::pow(2,(i-59)/12.)); return t; }
+void curves(Bench& b,int shard,int shards,bool write){
+  const auto& c=b.c; require(!c.base.empty() && !c.sharp.empty() && !c.cuts.empty() && (write || c.tolerance>0),"the reference file is not complete"); int n=0;
+  for(auto& name:c.filters) for(int eff:{0,1}) for(auto& [scene,s]:c.scenes){ if(n++%shards!=shard) continue;
+    const auto who=name+" | "+(eff?"Efficient":"Live")+" | "+scene; const auto at=std::find(b.filters.begin(),b.filters.end(),name);
+    double worst=0; std::string text="the same within",missing=at==b.filters.end()?"this filter is not in the menu":""; int seen=0;
+    for(auto& sharp:c.sharp) for(auto& cut:c.cuts){ if(!missing.empty()) continue;
+      const auto key=who+" | "+sharp+" | "+cut; const auto& g=b.play(at-b.filters.begin(),eff,scene,"8="+sharp+" 14="+cut); const V v=curve(g,s);
+      if(write){ std::printf("curve | %s |",key.c_str()); for(double x:v) std::printf(" %.2f",x); std::printf("\n"); continue; }
+      const auto old=c.curves.find(key); if(!g.good || old==c.curves.end() || old->second.size()!=v.size()){ missing=g.good?"no stored curve for "+key:"not a number at "+key; continue; }
+      seen++; for(size_t i=0;i<v.size();i++){ const double was=old->second[i]; if(s.gate && std::max(was,v[i])<-50) continue;
+        if(const double d=std::abs(v[i]-was);d>worst){ worst=d; char t[200]; std::snprintf(t,200,"%.2f dB instead of %.2f at %s, Sharpness %s, Max cut %s;",v[i],was,place(s,(int)i).c_str(),sharp.c_str(),cut.c_str()); text=t; } } }
+    if(write) { require(missing.empty(),missing); continue; }
+    const bool ok=missing.empty() && worst<=c.tolerance; failures+=!ok;
+    if(missing.empty()) std::printf("%s curves %s %s, %s | %s largest difference %.2f dB in %d curves, at most %.2f\n",ok?"PASS":"FAIL",name.c_str(),eff?"Efficient":"Live",scene.c_str(),text.c_str(),worst,seen,c.tolerance);
+    else std::printf("FAIL curves %s %s, %s | %s\n",name.c_str(),eff?"Efficient":"Live",scene.c_str(),missing.c_str());
+    std::fflush(stdout); } }
+
 int main(int argc,char** argv) try {
-  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="controls"||cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="steady"||cmd=="show"||cmd=="show-original","unknown command "+cmd);
+  require(argc>=4,"usage: see the top of contract.cpp"); const std::string cmd=argv[1]; require(cmd=="controls"||cmd=="run"||cmd=="original"||cmd=="lists"||cmd=="misses"||cmd=="steady"||cmd=="show"||cmd=="show-original"||cmd=="curves"||cmd=="measure"||cmd=="starts","unknown command "+cmd);
   Bench b(argv[2],argv[3],cmd.find("original")!=std::string::npos);
   misses=cmd=="misses"; if(cmd=="lists") lists(b);
   else if(cmd=="controls") controls(b);
+  else if(cmd=="starts"){ Fx e(b.fx); for(int id=1;id<=250;id++) if(ysfx_slider_exists(e.p,id-1)) std::printf("%d=%.10g ",id,ysfx_slider_get_value(e.p,id-1)); std::printf("\n"); }
+  else if(cmd=="curves"||cmd=="measure"){ const std::string sh=argc>4?argv[4]:"0/1"; curves(b,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1)),cmd=="measure"); }
   else if(cmd=="steady"){ require(argc>5,"steady needs two scripts and a shard"); Bench now(argv[2],argv[4],false); const std::string sh=argv[5]; steady(b,now,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1))); }
   else { const std::string sh=argc>4?argv[4]:"0/1"; run(b,std::stoi(sh),std::stoi(sh.substr(sh.find('/')+1)),cmd.rfind("show",0)==0); }
   return failures?1:0;

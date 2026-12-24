@@ -18,10 +18,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PATH = "gate/attestation.json"
 SCHEMA = 1
+ISO = "%Y-%m-%dT%H:%M:%SZ"
 # Every stage a full run has; an attestation that misses one is not a full run.
 FULL_STAGES = ["build", "release", "portability", "ctest", "twin", "shell", "contract", "sound", "reaper", "update"]
 
-sys.path.insert(0, str(ROOT / "packaging"))
+sys.path[:0] = [str(ROOT / "packaging"), str(ROOT / "tools")]
+import filter_lock  # noqa: E402
 try:
     import public_text  # noqa: E402
 except ImportError:
@@ -60,7 +62,7 @@ def write(stages, tier, reaper, root=ROOT):
         "gate": tier,
         "verdict": "GREEN" if all(s["failed"] == 0 for s in stages) else "RED",
         "stages": [dict(s, passed=s["failed"] == 0) for s in stages],
-        "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "time": datetime.now(timezone.utc).strftime(ISO),
         # The host is described, not named: the repository is public.
         "host": f"{platform.system()} {platform.machine()}, {os.cpu_count()} threads",
         "reaper": reaper_version(reaper),
@@ -108,6 +110,8 @@ def problems(rev="HEAD", version=None, root=ROOT):
     for name, s in stages.items():
         if s.get("failed") != 0 or not s.get("passed") or not s.get("checks"):
             bad.append(f"stage {name}: {s.get('failed')} of {s.get('checks')} checks failed")
+        if "reused" in s:
+            bad.append(f"stage {name}: takes over results of an earlier run, a release needs a full run")
     if record.get("verdict") != "GREEN":
         bad.append(f"verdict {record.get('verdict')}")
     file_version = git("show", f"{rev}:version.txt", root=root).strip()
@@ -137,6 +141,7 @@ def release_problems(rev="HEAD", root=ROOT):
         bad.append(f"CHANGELOG.md has no '## {v}' section")
     if re.search(r"^## Unreleased\s*$", changelog, re.M):
         bad.append("CHANGELOG.md still has an Unreleased section: move it under the version")
+    bad += filter_lock.problems(rev, root)
     return bad
 
 

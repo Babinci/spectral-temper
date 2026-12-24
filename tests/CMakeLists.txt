@@ -30,6 +30,7 @@ add_test(NAME resize COMMAND sfs_resize "${PROJECT_SOURCE_DIR}/Effects/Spectral 
 add_test(NAME help COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/help.py")
 # Release gate: the attested tree, and what tools/release and auto-release.yml refuse.
 add_test(NAME attest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/attest_test.py")
+add_test(NAME reuse COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/reuse_test.py")
 add_test(NAME public_text COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/public_text_test.py")
 add_test(NAME win_imports_selftest COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/packaging/check-win-imports.py" --selftest)
 add_executable(sfs_hover hover.cpp)

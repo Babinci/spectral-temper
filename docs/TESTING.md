@@ -6,12 +6,31 @@ One command tests the whole plug-in on your own computer, from the sound engine 
 
 ```sh
 tools/gate quick     # before a commit: about a minute, plus the build
+tools/gate changed   # daily work: shows which parts your change needs and why, then runs them
 tools/gate full      # before every push to main: adds a real REAPER (about 19 min on 20 threads)
 ```
 
 `tools/gate full` leaves 3 threads free (or takes the worker count from `PC_SHARE_WORKERS`; `--mode fast|normal|gentle` sets it through `pc-share`), runs the CPU-heavy stages (`twin`, `shell`, `contract`, `sound`, and the unit tests that do not check wall-clock timing) together from one queue at `nice 10`, runs `reaper` and `update` across up to four private REAPER instances (waiting until at least 8 GB of memory is available before each launch), and runs `engine_swap`, `engine_swap_host`, and `update_e2e` alone at the end.
 
+Start a run that must be green when nothing else is running. `reaper` and `update` click like a person does: on a computer that is short of processor time a click comes late and these stages fail although the plug-in is fine.
+
 It ends with one table and one word. **GREEN** means every check passed. **RED** lists what failed and where the pictures are. **PARTIAL** means you left stages out, so it does not count.
+
+## Only what a change can affect
+
+`changed` does not repeat a test when nothing it reads has changed. `full`, `check` and `nightly` always run every part, and a release refuses an attestation with results from an earlier run. This is not a guess from file names. After the build, every slow part gets a fingerprint: a hash of the programs, scripts and data files it is started with, the libraries those load, the gate itself, the compiler, the dependencies, REAPER, the settings and this computer. If an earlier GREEN run here had the same fingerprint, its result is taken over. The plan and the table name every such part with the commit and the time of that run.
+
+- **Runs every time:** the build, the version and text checks, the Windows and macOS compile, the quick unit tests, and all filter tests: the width that is heard, the drawn curve against the sound, Sharpness, Edge and the golden numbers. A new sweep always runs too, until `REUSABLE` in [`tools/gate`](../tools/gate) names it.
+- **Runs when in doubt:** a new, renamed or deleted source file, a file no test claims, a changed gate, test helper, compiler or dependency makes everything run.
+- **Never taken over:** a result without one passed check, a result older than 7 days, and a test that failed even once with the same inputs.
+- **The window and the sound:** the sound sweeps never open the window, so they get a script without `@gfx`. A change of the window cannot reach them. The random lives and REAPER see both.
+- **The version number:** the random lives and the sweeps get a script with `0.0.0` in its place. The listed lives, the unit tests, `shell`, `reaper` and `update` get the real number and run for every release.
+
+`tools/gate changed --plan` only shows the choice. `tools/gate changed --fresh` runs everything. When a run fails where an earlier green one had the same fingerprint, the table says FINGERPRINT: either that test is unsteady, or [`tools/reuse.py`](../tools/reuse.py) misses something the test reads.
+
+`tools/gate reads` starts a piece of every part under `strace` and lists each file it opens that its fingerprint lacks. Run it after adding a test or an input. `nightly` does it too.
+
+`tools/gate prove` tests the choice too. With each old bug put back, the part that catches it must be among those that run.
 
 ## The idea
 
@@ -35,8 +54,8 @@ That question cannot find a filter that has always been wrong. The stage `contra
 | release | Version numbers agree and public text passes privacy and author-voice checks | yes | yes | yes |
 | portability | Our sources compile for Windows and macOS. The Windows pass hides names that Microsoft’s compiler does not have | yes | yes | yes |
 | ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
-| twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
-| shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
+| twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 900 and 12,000 new ones |
+| shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 300 and 3,000 new ones |
 | contract | Every filter keeps [its promises](FILTER-CONTRACT.md): it cuts without a point, follows Sharpness, stays inside Max cut, draws what you hear, and every control moves the sound. No promise and no check left since the last release without a written reason | the script | with the native engine | with the native engine |
 | sound | More than a thousand renders: today’s sound equals the last release, in old projects and in a new copy as it opens, Heron equals the filter it was made from, also in projects from 1.4.0 on and in the bass, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, bells that overlap stay inside Max cut and match the curve, a dragged bell does not click, older projects open with the same sound. | a sample | all | all |
 | reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo (one step for each action), freeze, save and restart, offline renders at three sample rates | no | yes | yes |
@@ -109,6 +128,7 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 
 - **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
 - **A start value changes on purpose.** Add it to `new_starts` in [`sweep.cpp`](../tests/e2e/sweep.cpp). The reference then gets the new value by hand, and everything else in a new copy must still sound the same.
+- **A filter cuts differently on purpose.** It needs a line in [`filter-changes.txt`](../gate/filter-changes.txt) and new curves, see [the filters stay as they are](FILTER-CONTRACT.md#the-filters-stay-as-they-are). Without the line the gate and the release refuse.
 - **A promise of a filter changes, or a check leaves.** Add a row to [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt) or [`removed.txt`](../tests/e2e/removed.txt). The gate is red without it.
 - **The look changes on purpose.** Do nothing. No pictures are stored.
 - **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible. A rounding difference in the sound can be listed too, for one exact list of steps and only below -200 dBFS.

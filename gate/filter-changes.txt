@@ -1,0 +1,2 @@
+# A filter changes its sound only with a line here. tools/filter_lock.py explains it.
+# version | filter (Heron, Canopy or Swallow) | date and time, as 2026-12-24 08:30 | "the decision, word for word"

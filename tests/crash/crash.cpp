@@ -7,6 +7,7 @@
 //   sfs_crash state <seed> <count>           cut, empty, long, foreign and random saved states
 //   sfs_crash rt    <seed> <count>           calls the audio thread must not make (not in sanitizer builds)
 //   sfs_crash hash  <seed> <count>           a hash of the sound, to compare two builds
+//   sfs_crash noengine                      the first start with a full disk; run it with an empty home folder
 //   sfs_crash playstart <seed> <count>     time of the first block after play starts
 //   sfs_crash plant <overrun|race|alloc|nan> proves that the detectors see a planted fault
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -27,7 +28,9 @@ namespace rt {
 thread_local bool audio = false;
 }
 #if !SFS_SANITIZED && defined(__linux__)
+#include <csignal>
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include <execinfo.h>
 #include <map>
 #include <pthread.h>
@@ -542,6 +545,30 @@ int realtime(uint32_t first, int count, bool plant) {
 }
 #endif
 
+#if defined(__linux__) && !SFS_SANITIZED
+// The first start with a full disk (a file-size limit stands in for it): the engine cannot be unpacked. Needs an empty home folder.
+int noEngine() {
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit most{};
+    getrlimit(RLIMIT_FSIZE, &most);
+    most.rlim_cur = 100000;
+    setrlimit(RLIMIT_FSIZE, &most);
+    Host h;   // an exception here ends the host
+    Buffer b(h.channels(), 512), same;
+    h.sound.fill(b, 48000, 0, 512);
+    same.makeCopyOf(b);
+    h.process(b);
+    bool ok = true;
+    for (int c = 0; c < 2; ++c) ok = ok && std::memcmp(b.getReadPointer(c), same.getReadPointer(c), 512 * sizeof(float)) == 0;
+    const char project[] = "the settings of a project";
+    h.load(project, sizeof project);
+    ok = ok && h.save() == juce::MemoryBlock(project, sizeof project);
+    h.open();
+    h.editor->createComponentSnapshot(h.editor->getLocalBounds());
+    std::printf("%s noengine | sound passes, the project keeps its settings, the window opens\n", ok ? "PASS" : "FAIL");
+    return !ok;
+}
+#endif
 int plant(const juce::String& what) {
     if (what == "overrun") { std::vector<float> v(8); volatile int i = 8; v.data()[i] = 1; std::printf("wrote past the end: %f\n", v.data()[i]); return 0; }
     if (what == "race") { int shared = 0; std::thread a([&] { for (int i = 0; i < 100000; ++i) ++shared; }), b([&] { for (int i = 0; i < 100000; ++i) ++shared; }); a.join(); b.join(); std::printf("raced: %d\n", shared); return 0; }
@@ -566,6 +593,7 @@ int main(int argc, char** argv) {
     if (mode == "plant") return plant(argc > 2 ? argv[2] : "");
 #if !SFS_SANITIZED && defined(__linux__)
     if (mode == "playstart") return playstart((uint32_t)num(2, 1), (int)num(3, 12));
+    if (mode == "noengine") return noEngine();
     if (mode == "rt") return realtime((uint32_t)num(2, 1), (int)num(3, 6), false);
 #endif
     std::puts("FAIL usage: see the top of crash.cpp");

@@ -1048,5 +1048,62 @@ public:
 };
 juce::AudioProcessorEditor* Shaper::createEditor() { return new Editor(*this); }
 
+// Stands in when no engine can be loaded (a full disk or a read-only settings folder at the first start): an exception
+// from createPluginFilter would end the host. Sound passes unchanged and the project keeps the settings it came with.
+class WithoutEngine final : public juce::AudioProcessor {
+public:
+    explicit WithoutEngine(juce::String reason) : AudioProcessor(BusesProperties()
+          .withInput("Input", juce::AudioChannelSet::stereo(), true)
+          .withInput("Key", juce::AudioChannelSet::stereo(), false)
+          .withOutput("Output", juce::AudioChannelSet::stereo(), true)), why(std::move(reason)) {}
+
+    const juce::String getName() const override { return "Spectral Temper"; }
+    bool isBusesLayoutSupported(const BusesLayout& l) const override {
+        const auto stereo = juce::AudioChannelSet::stereo();
+        return l.getMainInputChannelSet() == stereo && l.getMainOutputChannelSet() == stereo
+            && (l.inputBuses.size() < 2 || l.inputBuses[1].isDisabled() || l.inputBuses[1] == stereo);
+    }
+    void prepareToPlay(double, int) override {}
+    void releaseResources() override {}
+    bool supportsDoublePrecisionProcessing() const override { return true; }
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    void processBlock(juce::AudioBuffer<double>&, juce::MidiBuffer&) override {}
+    bool hasEditor() const override { return true; }
+    juce::AudioProcessorEditor* createEditor() override {
+        struct Message final : juce::AudioProcessorEditor {
+            juce::String text;
+            Message(juce::AudioProcessor& p, juce::String t) : AudioProcessorEditor(p), text(std::move(t)) { setSize(560, 200); }
+            void paint(juce::Graphics& g) override {
+                g.fillAll(juce::Colours::black);
+                g.setColour(juce::Colours::white);
+                g.drawFittedText(text, getLocalBounds().reduced(24), juce::Justification::centred, 8);
+            }
+        };
+        return new Message(*this, "Spectral Temper could not start its engine, so the sound passes unchanged. The settings of this project are kept.\n\n"
+                                  "Make room on the disk, check that your settings folder can be written, and restart the host.\n\n" + why);
+    }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return "Init"; }
+    void changeProgramName(int, const juce::String&) override {}
+    void getStateInformation(juce::MemoryBlock& block) override { block = kept; }
+    void setStateInformation(const void* data, int bytes) override { kept.replaceAll(data, (size_t)bytes); }
+
+private:
+    juce::String why;
+    juce::MemoryBlock kept;
+};
+
 }  // namespace
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Shaper(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    try {
+        return new Shaper();
+    } catch (const std::exception& e) {
+        log(juce::String::fromUTF8(e.what()));
+        return new WithoutEngine(juce::String::fromUTF8(e.what()));
+    }
+}

@@ -535,6 +535,8 @@ def run_case(args, case):
 
             # Found case step 1: save project and keep baseline values and render.
             g.put(BUSY)
+            # Heron sounds different since 1.6.2 on purpose. Canopy must not change with an update.
+            rig.lua("local idx={250,282,282} for k=1,3 do reaper.TrackFX_SetParamNormalized(reaper.GetTrack(0,k),0,idx[k],0.5) end")
             g.save()
             old_values = values_250(rig)
             old_params = param_counts(rig)

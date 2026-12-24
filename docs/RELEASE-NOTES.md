@@ -11,7 +11,7 @@ This version repairs Heron, the default filter. **Sharpness** now does what its 
 
 ## Heron
 
-**Sharpness goes from wide to narrow.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. From 1.0 to 1.6.1 the slider did almost nothing here, and the curve in the window hid that. That was my mistake.
+**Sharpness goes from wide to narrow.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. From 1.0 to 1.6.1 the slider changed how deep Heron cut, not how wide. That was my mistake.
 
 **It needs no point.** Pull **Threshold** down and Heron cuts what sticks out above the line.
 

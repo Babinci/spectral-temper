@@ -2,7 +2,7 @@
 
 ## 1.6.2
 
-**Heron follows Sharpness.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. It also cuts without a point: pull **Threshold** down and it works. Since 1.0 Sharpness did almost nothing in Heron, and without a point it stayed silent. That was my mistake.
+**Heron follows Sharpness.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. It also cuts without a point: pull **Threshold** down and it works. Since 1.0 Sharpness in Heron changed how deep it cut, not how wide, and without a point Heron did nothing. That was my mistake.
 
 **Projects that use Heron will sound different**, in every version from 1.0 to 1.6.1. Heron is the default filter, so check them before you render. Canopy and Swallow sound the same as in 1.6.1.
 

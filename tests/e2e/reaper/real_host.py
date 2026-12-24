@@ -928,7 +928,7 @@ class Gate:
         # CLAP applies the new delay at reactivation. Rendering before that
         # compared a 322-sample detector lead with zero in the other formats.
         # Require the correct delay, then run the same single render and limits.
-        expected = 144 if self.lua("return reaper.TrackFX_GetParamNormalized(track(3), 0, 282)") < 0.25 else 0
+        expected = 1024 if self.lua("return reaper.TrackFX_GetParamNormalized(track(3), 0, 282)") < 0.25 else 0
         deadline = time.monotonic() + 1.0
         while True:
             pdc = self.lua('local ok, v = reaper.TrackFX_GetNamedConfigParm(track(3), 0, "pdc") return ok and tonumber(v) or -1')

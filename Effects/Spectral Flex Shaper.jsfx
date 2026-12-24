@@ -1388,22 +1388,27 @@ function fl_set(u,f,q,db) local(w,bw,b,k,c,stp,alp,tau_fast) (
   u[27]=max(8,floor(0.75*ft_sr/max(60,f)));
   u[28]=max(8,floor(0.50*ft_sr/max(60,f)));
 );
-function fl_update_hop(cut_l,cut_r,hop_len) local(invh,pi,u,fci,qi,chi,jmp,dbl,dbr,str) (
+function fl_update_hop(cut_l,cut_r,hop_len) local(on,invh,pi,u,fci,qi,chi,jmp,dbl,dbr,str) (
   invh=1/max(1,hop_len); pi=0;
   loop(32,
     u=fl_base+pi*32;
-    dsp_point_filter[pi]<0.5 ? (
-      fl_act[pi]=0; fl_sc[pi]=fl_ss[pi]=0;
-    ) : (
+    fl_left[pi]=0;
+    on=dsp_point_filter[pi]>=0.5;
+    on ? (
       fci=max(60,min(ft_sr*0.45,exp(dsp_point_log_freq[pi])));
       qi=max(0.3,min(40,dsp_point_q[pi]));
       chi=max(0,min(2,floor(point_channel[pi]+.5)));
-      fl_left[pi]=0;
-      fl_act[pi] && fl_ch[pi]==chi && (abs(fl_fc[pi]-fci)>0.000001 || abs(fl_q[pi]-qi)>0.000001) ? (
-        memcpy(fl_prev+pi*32,u,32);
-        fl_prev[pi*32+29]=fl_sc[pi];
-        fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));
-      );
+    );
+    // Retire in place in the cascade, on the original channel.
+    fl_act[pi] && (!on || fl_ch[pi]!=chi || abs(fl_fc[pi]-fci)>0.000001 || abs(fl_q[pi]-qi)>0.000001) ? (
+      memcpy(fl_prev+pi*32,u,32);
+      fl_prev[pi*32+29]=fl_sc[pi];
+      fl_prev[pi*32+30]=fl_ch[pi];
+      fl_left[pi]=fl_len=min(hop_len,max(1,floor(.003*ft_sr)));
+    );
+    !on ? (
+      fl_act[pi]=0; fl_sc[pi]=fl_ss[pi]=0;
+    ) : (
       fl_q[pi]=qi;
       jmp=!fl_act[pi] || abs(fl_fc[pi]-fci)/max(60,fci)>0.15 || fl_ch[pi]!=chi;
       fl_act[pi]=1; fl_ch[pi]=chi; fl_fc[pi]=fci;
@@ -1476,16 +1481,16 @@ function fl_step_sample(il,ir) local(pi,u,chi,pl,pr,x,prev,is2) (
   is2=0.7071067811865475;
   fl_cl=il; fl_cr=ir; pi=0;
   loop(32,
-    fl_act[pi] ? (
+    fl_act[pi] || fl_left[pi] ? (
       u=fl_base+pi*32;
       fl_sc[pi]+=fl_ss[pi];
       chi=fl_ch[pi];
       fl_left[pi]>0 ? (
         pl=fl_cl; pr=fl_cr; prev=fl_prev+pi*32;
-        fl_apply(prev,prev[29],chi,is2);
+        fl_apply(prev,prev[29],prev[30],is2);
         x=fl_cl; fl_cl=pl; pl=x;
         x=fl_cr; fl_cr=pr; pr=x;
-        fl_apply(u,fl_sc[pi],chi,is2);
+        fl_act[pi] ? fl_apply(u,fl_sc[pi],chi,is2);
         fl_left[pi]-=1;
         x=fl_left[pi]/fl_len; x=x*x*(3-2*x);
         fl_cl+=x*(pl-fl_cl); fl_cr+=x*(pr-fl_cr);

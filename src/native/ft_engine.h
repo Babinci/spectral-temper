@@ -722,20 +722,23 @@ struct FollowState {
         double inv_hop = 1.0 / std::max(1, hop_len);
         for (int p = 0; p < kMaxPoints; ++p) {
             FollowSlot& s = slots[p];
-            if (pt_on[p] < 0.5) {
-                s.active = 0;
-                s.str_cur = s.str_step = 0.0;
-                continue;
-            }
+            const bool on = pt_on[p] >= 0.5;
+            if (!on && !s.active) continue;
             double fc = std::max(60.0, std::min(sr * 0.45, pt_freq[p]));
             double q = std::max(0.3, std::min(40.0, pt_q[p]));
             int ch = std::max(0, std::min(2, (int)(pt_chan[p] + 0.5)));
-            // Retire the old filter on the same input before the next hop.
+            // Keep the retiring slot in cascade order, even after deletion.
             left[p] = 0;
-            if (s.active && s.chan == ch && (std::abs(s.fc-fc)>1e-6 || std::abs(s.q-q)>1e-6)) {
+            if (s.active && (!on || s.chan != ch || std::abs(s.fc-fc)>1e-6 || std::abs(s.q-q)>1e-6)) {
                 previous[p] = s;
                 fadeLength = std::min(hop_len, std::max(1, int(.003 * sr)));
                 left[p] = fadeLength;
+            }
+            if (!on) {
+                order[count++] = p;
+                s.active = 0;
+                s.reset_state();
+                continue;
             }
             bool jump = !s.active || std::fabs(s.fc - fc) / std::max(60.0, fc) > 0.15 || s.chan != ch;
             if (!s.active || s.fc!=fc || s.q!=q) s.configure(sr,fc,q);

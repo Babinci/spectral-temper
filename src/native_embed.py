@@ -205,6 +205,17 @@ extern "C" void sfs_bind_after_init(ysfx_t* fx)
 }
 
 """ + marker, 1)
+    # The host starting to play runs @init inside the audio callback. Without the binding, @block then
+    # prepares the script's own filter bank once, about 0.1 s of work that nothing uses.
+    start = "        if (fx->must_compute_init)\n            ysfx_init(fx);\n"
+    if start in s:
+        s = s.replace(start, """        if (fx->must_compute_init) {
+            ysfx_init(fx);
+            sfs_bind_after_init(fx);
+        }
+""", 1)
+    elif "ysfx_init(fx);\n            sfs_bind_after_init(fx);" not in s:
+        raise ValueError("Unexpected ysfx init at play start")
     cpp.write_text(s)
     hpp = root / "sources/ysfx.hpp"
     h = hpp.read_text()

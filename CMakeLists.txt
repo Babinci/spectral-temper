@@ -7,7 +7,7 @@ endif()
 # on a clean OS without a separate Visual C++ Redistributable install.
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(SpectralTemper VERSION 1.6.2 LANGUAGES C CXX)
+project(SpectralTemper VERSION 1.6.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(FetchContent)

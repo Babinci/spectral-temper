@@ -2,9 +2,9 @@
 
 **A free plug-in that turns harsh sound down while it sticks out, and backs off in between.**
 
-<img src="screenshots/first-opening.png" width="800" alt="Spectral Temper just after opening. A mix plays under the gold line with three example points, and the cut reads 0 dB">
+<img src="screenshots/first-opening.png" width="800" alt="Spectral Temper just after opening. A mix plays under the gold line with three example points, and hardly anything is cut">
 
-*This is how it opens. The gold line sits high, so only what clearly sticks out is cut, by about 3 dB until you raise **Max cut**. Pull **Threshold** down and more of the sound gets tamed. The three points are examples you can move or delete.*
+*This is how it opens. The gold line sits high, so only what clearly sticks out is cut. Pull **Threshold** down and more of the sound gets tamed. **Max cut** starts at 24 dB, the top of its range. Lower it when a cut goes too deep. The three points are examples you can move or delete.*
 
 <img src="screenshots/demos/voice-harsh.webp" width="800" alt="A sung voice playing in Spectral Temper. One point is dragged onto a harsh spot at 3.4 kHz, and the coral cut comes and goes with the singing">
 
@@ -16,9 +16,9 @@
 
 I pushed Heron, the default filter, to **18 dB of gain reduction** and it sounded natural to me, controlling what I wanted. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
 
-**1.6.2** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
+**1.6.3** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/SHA256SUMS)
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 

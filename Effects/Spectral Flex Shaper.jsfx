@@ -1,5 +1,5 @@
 desc:Spectral Temper
-version:1.6.2
+version:1.6.3
 author:Wojtek
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Wojtek and contributors
@@ -29,7 +29,7 @@ slider10:70<1,5000,0.1>-Release ms
 slider11:60<0,100,0.1>-Lows slower
 slider12:60<0,100,0.1>-Protect attacks
 slider13:6<0,24,0.1>-Knee dB
-slider14:3<0,24,0.1>-Maximum Cut dB
+slider14:24<0,24,0.1>-Maximum Cut dB
 slider15:100<0,100,0.1>-Link left/right
 slider16:0<-100,100,0.1>-Mid or side
 slider17:0<0,2,1{This track,Make room,Match}>-Key input
@@ -5221,7 +5221,7 @@ function describe(n) local(kind) (
   n==11 ? (#title="Lows slower"; reset=60;) :
   n==12 ? (#title="Protect attacks"; reset=60;) :
   n==13 || n==14 ? (
-    #title=n==13 ? "Knee" : "Max cut"; high=24; reset=n==13 && ft_val()==0 ? 6 : 3; step=.5; #unit=" dB";
+    #title=n==13 ? "Knee" : "Max cut"; high=24; reset=n==14 ? 24 : ft_val()==0 ? 6 : 3; step=.5; #unit=" dB";
   ) :
   n==15 ? (#title="Link left/right"; reset=100;) :
   n==16 ? (#title="Mid or side"; low=-100; reset=0;) :
@@ -5329,7 +5329,7 @@ function preset_pts_empty_from(start) local(i,ok) (
 );
 function check_preset_idx() local(i) (
   slider23>=.5 ? -1 :
-  abs(slider1-50)<.05 && ((abs(slider2-20)<.05 && abs(slider14-3)<.05) || (abs(slider2-22)<.05 && abs(slider14-18)<.05)) && abs(slider3-50)<.05 && abs(slider4-50)<.05 &&
+  abs(slider1-50)<.05 && ((abs(slider2-20)<.05 && (abs(slider14-24)<.05 || abs(slider14-3)<.05)) || (abs(slider2-22)<.05 && abs(slider14-18)<.05)) && abs(slider3-50)<.05 && abs(slider4-50)<.05 &&
   abs(slider5-100)<.05 && abs(slider6)<.05 && abs(slider7-85)<.05 && abs(slider8-50)<.05 &&
   abs(slider9-(speed_curve==1?15:12))<.05 && abs(slider10-70)<.05 && abs(slider11-60)<.05 && abs(slider12-60)<.05 &&
   abs(slider13-(ft_val()==0?6:3))<.05 && abs(slider15-100)<.05 && abs(slider16)<.05 &&
@@ -5739,7 +5739,7 @@ function guide_text(n) (
   n==11 ? guide_lines("Lows slower","Hear","Lets the bass move slowly while the top reacts quickly around 1 kHz.","Up","Steady bass notes, quick control of esses.","Down","Lows and highs move at the same speed.","Start","40-70%. Shown right on the Speed card.");
   n==12 ? guide_lines("Protect attacks","Hear","Keeps drum hits and consonants alive.","Up","Hits pass almost untouched, the tail is still tamed.","Down","The hit itself is tamed too. Good for a harsh snare or hat.","Start","60%.");
   n==13 ? guide_lines("Knee","Hear","Softens the start of the cut just above the gold line.","Higher","The cut builds over more dB.","Lower","The cut reaches full strength sooner.","Reset","6 dB for Heron, 3 dB for Canopy and Swallow.");
-  n==14 ? guide_lines("Max cut","Hear","The deepest cut, with Edge. With Link below 100%, a Mid or Side point can cut this much on top.","Up","Allows deep cuts. Heron can then cut bass much deeper than this. The curve does not show it.","Down","Stays natural even when Depth is high.","Start","3-6 dB on a mix, 6-12 dB on a vocal.");
+  n==14 ? guide_lines("Max cut","Hear","The deepest cut, with Edge. With Link below 100%, a Mid or Side point can cut this much on top.","Up","Allows deep cuts. Heron can then cut bass much deeper than this. The curve does not show it.","Down","Stays natural even when Depth is high.","Start","A new copy opens at 24 dB. Try 3-6 dB on a mix, 6-12 dB on a vocal.");
   n==15 ? guide_lines("Link left/right","Hear","Keeps the stereo picture still.","Up","Both sides get the same cut so the image stays centred.","Down","Each side is shaped alone. For harshness in one speaker only.","Start","100%.");
   n==16 ? guide_lines("Mid or side","Hear","Moves the work toward the centre or toward the edges.","Up","Works on the centre (lead, kick, bass), spares the sides.","Down","Works on the wide parts (hats, reverb), spares the centre.","Start","Even (0%): left and right together.");
   n==17 ? guide_lines("Key input","Hear","Which sound decides when to cut (route external key to ch 3-4).","This track","Reacts to its own balance and peaks. The normal choice.","Make room","This track dips where the other sound is strong.","Match","Cuts only where this track sticks out more than the other.");
@@ -5764,7 +5764,7 @@ function guide_text(n) (
   n==36 ? guide_lines("Delta","Hear","Only what is being taken away.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Mix and Output do not change it. Click again to leave.");
   n==37 ? (
     guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates are under the download icon beside ?. Click ? again to close.");
-    #guide_title="Help   -   Spectral Temper 1.6.2";
+    #guide_title="Help   -   Spectral Temper 1.6.3";
   );
   n==38 ? guide_lines("Tilt on / off","Hear","The result with and without the tone balance put back.","Note","Your Tilt amount is remembered when you turn it back on.","","","","");
   n==40 ? guide_lines("The gold line","Hear","Anything that sticks out above this line is tamed.","Down","Drag it down: more is tamed everywhere.","Up","Drag it up: only the strongest spikes are tamed.","Point","Double-click the line to bend it at one spot.");
@@ -5874,7 +5874,7 @@ function draw_help_card(n) local(rows,vis_rows,kw,maxw,max_tw,tw,th,w,h,x,y,rh,r
     format_value(n);
     label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,#value);
   ) : n==55 ? (
-    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.2");
+    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.3");
   );
   ink(c_hair,.65); gfx_rect(x+floor(14*k),y+floor(30*k),w-floor(28*k),1);
   ry=y+floor(36*k);
@@ -6046,7 +6046,7 @@ function apply_preset_idx(pidx) local(i) (
   pidx==0 ? (
     slider1=50;slider2=20;slider3=50;slider4=50;slider5=100;slider6=0;
     slider7=85;slider8=50;slider9=speed_curve==1?15:12;slider10=70;slider11=60;slider12=60;
-    slider13=ft_val()==0 ? 6 : 3;slider14=3;slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
+    slider13=ft_val()==0 ? 6 : 3;slider14=24;slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
     slider21=20;slider22=20000;slider186=0;
     preset_set_pt(0,200,-4,.8); preset_set_pt(1,3000,-5,1); preset_set_pt(2,5000,-5,1.2);
     #status="Init";

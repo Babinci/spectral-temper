@@ -1,5 +1,11 @@
 # Spectral Temper
 
+## 1.6.3
+
+**Max cut starts at 24 dB**, the top of its range, instead of 3 dB. A new copy can cut much deeper from the start. Lower **Max cut** when you want less. Double-click on it and the **Init** preset go to 24 dB too.
+
+**Existing projects stay as they are.** They keep their Max cut, also when you never touched it. The other presets have not changed. [Release notes](docs/RELEASE-NOTES.md)
+
 ## 1.6.2
 
 **Heron follows Sharpness.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. It also cuts without a point: pull **Threshold** down and it works. Since 1.0 Sharpness in Heron changed how deep it cut, not how wide, and without a point Heron did nothing. That was my mistake.

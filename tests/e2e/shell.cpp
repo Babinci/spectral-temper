@@ -119,6 +119,15 @@ int edits(){
     check(line.contains(want),"feedback names an old Dynamic Shelf's Edge",want+" missing in: "+line); }
   { Host h; auto* p=static_cast<juce::RangedAudioParameter*>(h.plug->getParameters()[283]); set(h,283,70); auto typed=[&](const char* t){ return p->convertFrom0to1(p->getValueForText(t)); };
     for(auto [t,v]:std::vector<std::pair<const char*,float>>{{"35",35},{"35 %",35},{"off",0},{"0",0},{"120",100},{"abc",70},{"",70}}) check(std::abs(typed(t)-v)<.01f,(std::string("typed Edge \"")+t+"\"").c_str(),juce::String(typed(t))); }
+  // A new copy starts with the script's values. A project from before 1.6.3 has Max cut at 3 dB when nobody touched it.
+  { Host h; auto* cfg=ysfx_config_new(); auto* fx=ysfx_new(cfg); ysfx_config_free(cfg); ysfx_load_file(fx,"names.jsfx",ysfx_load_ignoring_imports);
+    juce::String wrong_at; for(int i=0;i<347;i++){ ysfx_slider_range_t r; if(!ysfx_slider_get_range(fx,(uint32_t)i,&r) || std::abs(value(h,i)-(float)r.def)>1e-3f) wrong_at<<" "<<(i+1); } ysfx_free(fx);
+    check(wrong_at.isEmpty(),"a new copy has the start values of the script","parameters"+wrong_at);
+    check(std::abs(value(h,13)-24.0f)<1e-4f,"a new copy starts at Max cut 24 dB",juce::String(value(h,13))); }
+  for(int oldN:{283,347}){ Host h; juce::MemoryBlock b; { juce::MemoryOutputStream out(b,false); out.writeInt(1); for(int i=0;i<oldN;i++) out.writeFloat(i==13?3.0f:value(h,i));
+      out.write("SFSC",4); out.writeInt(3); out.writeInt(3); out.write("SFSD",4); out.writeInt(3); out.writeInt(0); }
+    h.plug->setStateInformation(b.getData(),(int)b.getSize()); h.open(); h.run(.3);
+    check(std::abs(value(h,13)-3.0f)<1e-4f,("a project with "+std::to_string(oldN)+" values keeps Max cut 3 dB").c_str(),juce::String(value(h,13))); }
   // Older projects: 1.5.0 has 283 values, an early 1.6.0 has 315, and the 1.6.0 test versions with Lift have 385.
   // Their 38 Lift values are skipped, everything before and after them is read.
   for (int oldN : {283, 315, 385}) {

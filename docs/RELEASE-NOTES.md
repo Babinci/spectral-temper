@@ -1,36 +1,22 @@
-# Spectral Temper v1.6.2
+# Spectral Temper v1.6.3
 
-This version repairs Heron, the default filter. **Sharpness** now does what its name says, and Heron works without a point.
+**Max cut** now starts at 24 dB, the top of its range, instead of 3 dB. Pull **Threshold** or a point down and the cut goes as deep as the sound asks for.
 
 ## Before you update
 
-- **Projects that use Heron will sound different.** That goes for every version from 1.0 to 1.6.1, and Heron is the default filter. Expect deeper cuts than in 1.6.1, also in the four Heron presets. If it is too much, raise **Threshold** or lower **Max cut**. Keep a copy of a project you have already finished, or render it first. Canopy and Swallow sound the same as in 1.6.1.
+- **A new copy can cut much deeper from the start.** If it takes too much, lower **Max cut** first. I’d try 3–6 dB on a mix and 6–12 dB on a vocal.
+- **Existing projects stay as they are.** A project keeps the Max cut it was saved with, also when you never touched it, so one that stood at 3 dB still opens at 3 dB.
 - **Restart your DAW once after Update**, before you add another copy of the plug-in.
+- **Coming from 1.6.1 or older?** Projects that use Heron will sound different, because 1.6.2 repaired that filter. [What changed in 1.6.2](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.2)
 - **A VST3 or CLAP project saved here needs 1.6.1 or newer.** 1.5.0 and older open the plug-in with its starting values.
 - **The REAPER script updates in ReaPack**, not with the Update button.
 
-## Heron
+## What else follows
 
-**Sharpness goes from wide to narrow.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. From 1.0 to 1.6.1 the slider changed how deep Heron cut, not how wide. That was my mistake.
-
-**It needs no point.** Pull **Threshold** down and Heron cuts what sticks out above the line.
-
-**A peak beside a point gets its cut too.** Before, Heron listened at the point only.
-
-**Shelves follow Sharpness as well.** Point **Sharp** at 0% moves the whole side together. Around 50% the shelf follows the main Sharpness. Higher up it goes after the peaks.
-
-**Efficient has more delay.** It is about 21 ms at 48 kHz, up from 3 ms, because Heron now listens to a longer stretch of sound before it cuts. Your DAW lines the track up. Live still adds none, so use Live for tracking.
+Double-click on **Max cut** and the **Init** preset both go to 24 dB. The other presets bring their own Max cut and have not changed. **Max cut** of a single point still starts at Off, so a point follows the main one until you set it.
 
 ## Good to know
 
-**In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, and the curve does not show it. With Max cut at 3 dB, where a new copy starts, the difference is small. Heron also can’t cut as narrow there as higher up.
+**In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, as it now is in a new copy, and the curve does not show it. If the bass gets thin, lower **Max cut** or raise **Low edge** in **Advanced**.
 
-**Canopy can go past Max cut too**, most of all with **Sharpness** near 100%, and its curve does not show it either. That is how it was in 1.6.1.
-
-With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to **Max cut**, so together they can go twice as deep, and deeper still in the bass.
-
-Swallow still cuts only at a point, and Sharpness does not change its width. Its curve now shows exactly that.
-
-The **Updates** window offers normal releases only. The Filter menu shows just the names.
-
-[Choosing a filter](https://github.com/Babinci/spectral-temper/blob/v1.6.2/docs/WHY-THE-FILTERS.md) · [Filter design](https://github.com/Babinci/spectral-temper/blob/v1.6.2/docs/FILTER-DESIGN.md) · [Controls by ear](https://github.com/Babinci/spectral-temper/blob/v1.6.2/docs/GLOSSARY.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.6.2/docs/INSTALL.md)
+[Choosing a filter](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/WHY-THE-FILTERS.md) · [Filter design](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/FILTER-DESIGN.md) · [Controls by ear](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/GLOSSARY.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.6.3/docs/INSTALL.md)

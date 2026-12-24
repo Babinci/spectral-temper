@@ -111,7 +111,7 @@ def build_cases(to_version):
     for start in read_starts()[0]:
         if parse_version(start["version"]) >= target:
             continue
-        for ch_label, ch_key in CHANNELS:
+        for ch_label, ch_key in CHANNELS if parse_version(start["version"]) < parse_version("1.6.2") else (("no Channel list", None),):
             cases.append({
                 **start,
                 "to_version": to_version,
@@ -534,7 +534,8 @@ def run_case(args, case):
             state["bad"] = False
 
             # Found case step 1: save project and keep baseline values and render.
-            g.put(BUSY)
+            # Max cut stays as the old version opened it: a new start value must not reach this project.
+            g.put({i: v for i, v in BUSY.items() if i != 13})
             # Heron sounds different since 1.6.2 on purpose. Canopy must not change with an update.
             rig.lua("local idx={250,282,282} for k=1,3 do reaper.TrackFX_SetParamNormalized(reaper.GetTrack(0,k),0,idx[k],0.5) end")
             time.sleep(0.5)   # CLAP takes a new filter only while REAPER processes it
@@ -670,7 +671,7 @@ def run_case(args, case):
                 click(other, *UPDATE, 0)
                 if wait_until(lambda: has_seen(lambda p: p.endswith("SHA256SUMS")), 2.0):
                     wait_until(lambda: has_finished(lambda p: p.endswith(PKG_ASSET)), 20)
-                    wait_until(lambda: (settings.stat().st_mtime_ns if settings.exists() else 0) != prev_mtime and no_temp_files(), 30)
+                    wait_until(lambda: (settings.stat().st_mtime_ns if settings.exists() else 0) != prev_mtime and no_temp_files(), 90)   # a busy disk took 39 s to unpack
                     time.sleep(0.4)
                 other_files = plugin_files(vst, clap)
                 no_prev = {a: b for a, b in other_files.items() if ".previous" not in a}
@@ -679,7 +680,7 @@ def run_case(args, case):
                 emit(
                     "other format update: still the package",
                     no_prev == want_pkg and has_prev and pending.get("version") == to_ver,
-                    f"files_match={no_prev == want_pkg} prev={has_prev} pending={pending.get('version')}",
+                    f"differ={sorted(a for a in {*no_prev, *want_pkg} if no_prev.get(a) != want_pkg.get(a))} prev={has_prev} pending={pending.get('version')}",
                 )
 
             # Step 8: restart and reopen the old project.
@@ -710,6 +711,10 @@ def run_case(args, case):
 
             diff_val = float(np.abs(values_250(rig) - old_values).max())
             emit("values kept", diff_val < 2e-3, f"max diff {diff_val:.2g}")
+
+            max_cuts = rig.lua(LIB + "local out = {} for k = 2, 3 do local t = track(k) local i = reaper.TrackFX_AddByName(t, names[k], false, -1) "
+                               "out[#out + 1] = reaper.TrackFX_GetParamNormalized(t, i, 13) * 24 reaper.TrackFX_Delete(t, i) end return out", 90)
+            emit("a new copy starts at Max cut 24 dB", all(abs(x - 24) < 1e-3 for x in max_cuts), f"VST3, CLAP {max_cuts}")
 
             new_sound = g.render(48000)
             for f in ("VST3", "CLAP"):

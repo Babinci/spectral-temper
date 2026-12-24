@@ -1095,7 +1095,7 @@ int main(int argc,char**) try {
         require(ysfx_load_file(fp,"test.jsfx",ysfx_load_ignoring_imports) && ysfx_compile(fp,0),"fresh JSFX");
         auto fv=[&](int n){ return float(ysfx_slider_get_value(fp,n-1)); };
 #endif
-        require(std::abs(fv(1)-50.f)<1e-4f && std::abs(fv(2)-20.f)<1e-4f && std::abs(fv(14)-3.f)<1e-4f,"fresh Depth=50, Threshold=+20 dB, Max cut=3 dB");
+        require(std::abs(fv(1)-50.f)<1e-4f && std::abs(fv(2)-20.f)<1e-4f && std::abs(fv(14)-24.f)<1e-4f,"fresh Depth=50, Threshold=+20 dB, Max cut=24 dB");
         require(fv(24)==1.f && std::abs(fv(25)-200.f)<1e-3f && std::abs(fv(26)+4.f)<1e-3f && std::abs(fv(27)-0.8f)<1e-3f,"fresh P01 200Hz");
         require(fv(28)==1.f && std::abs(fv(29)-3000.f)<1e-3f && std::abs(fv(30)+5.f)<1e-3f && std::abs(fv(31)-1.0f)<1e-3f,"fresh P02 3kHz");
         require(fv(32)==1.f && std::abs(fv(33)-5000.f)<1e-3f && std::abs(fv(34)+5.f)<1e-3f && std::abs(fv(35)-1.2f)<1e-3f,"fresh P03 5kHz");

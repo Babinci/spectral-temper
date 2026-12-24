@@ -66,12 +66,15 @@ void bass(const std::string& a,const std::string& b,Shard s){
       for(auto& [k,v]:defaults) p.emplace(k,v); const Case c{"",rate,512,&in,{{0,p}},{}}; const auto x=render(a,c,false).out,y=render(b,c,false,behaviour).out;
       const double u=cut(x)-cap,v=cut(y)-cap; was=std::max(was,u); now=std::max(now,v); grown=std::max(grown,v-u); peak=std::max(peak,peakdiff(x,y,n,0)); sane&=finite(y); }
     report(sane && grown<.01 && db(peak)<-140,"bass "+std::to_string(hz)+" Hz, Max cut "+std::to_string(cap)+", "+names[res],"%.2f dB past Max cut, the original %.2f, grown by %.3f, sound differs by %.1f dBFS",now,was,grown,db(peak)); } }
+// Start values changed on purpose since the reference. The reference gets them by hand, a new copy must have them by itself.
+const Params new_starts{{14,24}};
 // What a new copy sounds like, against a new copy of the reference. "identity" gives the new build the old project's
 // behaviour and start values, so it cannot see a change that only new copies get.
 void fresh(const std::string& a,const std::string& b,Shard s){
   long k=0; for(const auto& one:all_cases()) if(k++%9==0 && s.mine()){
     Case c=one; c.ev[0][251]=1+k/9%2;
-    const auto x=render(a,c),y=render(b,c); double gr=0; const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t i=0;i<x.gr.size();i++) gr=std::max(gr,std::abs(x.gr[i]-y.gr[i]));
+    Case was=c; for(auto& [i,v]:new_starts) was.ev[0].emplace(i,v);
+    const auto x=render(a,was),y=render(b,c); double gr=0; const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t i=0;i<x.gr.size();i++) gr=std::max(gr,std::abs(x.gr[i]-y.gr[i]));
     const double peak=peakdiff(x.out,y.out,c.sig->n,0);
     report(finite(y.out) && peak==0 && same && gr==0,"new copy, "+c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:999.,x.pdc,y.pdc); } }
 void null(const std::string& a,const std::string& b,Shard s){
@@ -814,6 +817,21 @@ void upgrade(const std::string& before,const std::string& now,const std::string&
     double peak=0; const long shift=std::max(da,db_); for(int c=0;c<2;c++) for(long i=0;i+shift<n-128;i++) peak=std::max(peak,std::abs(y[c*n+i+da]-z[c*n+i+db_]));
     report(wrong==0 && da==db_ && finite(y) && finite(z) && db(peak)<-120,(heron?"Heron project ":"project ")+std::to_string(project%6+1)+" from a "+std::to_string(old_count)+"-parameter version","%d settings differ, audio differs by %.1f dBFS, delay %d -> %d",wrong,db(peak),da,db_); } }
 
+// A new start value must not reach an old project: one whose Max cut nobody ever touched keeps the value and the sound it had.
+void untouched(const std::string& before,const std::string& now){
+  const ysfx_time_info_t stopped{120,0,0,0,{4,4}}, playing{120,1,0,0,{4,4}};
+  Fx a(before),b(now); for(auto* f:{&a,&b}){ ysfx_set_time_info(f->p,&stopped); f->start(48000,128); }
+  const bool shift=ysfx_slider_exists(b.p,282) && !ysfx_slider_exists(a.p,282);
+  a.set(2,-3); a.set(ysfx_slider_exists(a.p,282)?283:251,1);   // Canopy: Heron changed its sound in 1.6.2 on purpose
+  auto* st=ysfx_save_state(a.p); require(st,"save the old state");
+  if(shift) for(uint32_t j=0;j<st->slider_count;++j) if(st->sliders[j].index==250) st->sliders[j].index=282;
+  require(ysfx_load_state(b.p,st),"load the old state"); ysfx_state_free(st);
+  int wrong=0; for(int i=0;i<250;i++) wrong+=ysfx_slider_get_value(a.p,i)!=ysfx_slider_get_value(b.p,i);
+  const double was=ysfx_slider_get_value(a.p,13),is=ysfx_slider_get_value(b.p,13);
+  const auto play=[&](Fx& f){ ysfx_set_time_info(f.p,&playing); const Signal& x=signals().dense; Audio y(x.x); for(long i=0;i+128<=x.n;i+=128){ double* p[2]={y.data()+i,y.data()+x.n+i}; f.run(p,2,128); } return y; };
+  const auto x=play(a),y=play(b); const double apart=db(peakdiff(x,y,signals().dense.n,0));
+  report(!wrong && was==is && finite(y) && apart<-120,"an older project with an untouched Max cut","Max cut %.1f -> %.1f dB, %d settings differ, audio differs by %.1f dBFS",was,is,wrong,apart); }
+
 // Shape & channel as a lane that glides. On its way from one shape to the next it passes numbers that mean something
 // else since 1.6. A project of an earlier version must not hear that, a shelf made since must keep its sound.
 void glides(const std::string& before,const std::string& now){
@@ -872,7 +890,7 @@ int main(int argc,char** argv) try {
   else if(cmd=="other") other(argv[2],s);
   else if(cmd=="clicks") clicks(argv[2],s);
   else if(cmd=="switch") switching(argv[2],argv[3],s,grouped);
-  else if(cmd=="upgrade") upgrade(argv[2],argv[3],argv[4]),glides(argv[2],argv[3]);
+  else if(cmd=="upgrade") upgrade(argv[2],argv[3],argv[4]),untouched(argv[2],argv[3]),glides(argv[2],argv[3]);
   else require(false,"unknown command "+cmd);
   return failures?1:0;
 } catch(const std::exception& e){ std::printf("FAIL %s | stopped\n",e.what()); return 2; }

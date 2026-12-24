@@ -4,5 +4,5 @@
 # oldest project  every release from this one on must still open with the same sound
 # changed         an intended change since the reference: start of the case names | largest difference in dBFS | why
 # After a release with intended changes, move the reference to it and delete the "changed" lines.
-reference | v1.6.1
+reference | v1.6.2
 oldest project | v1.4.0

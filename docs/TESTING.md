@@ -87,6 +87,7 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 ## Intended changes
 
 - **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
+- **A start value changes on purpose.** Add it to `new_starts` in [`sweep.cpp`](../tests/e2e/sweep.cpp). The reference then gets the new value by hand, and everything else in a new copy must still sound the same.
 - **A promise of a filter changes, or a check leaves.** Add a row to [`contract-decisions.txt`](../tests/e2e/contract-decisions.txt) or [`removed.txt`](../tests/e2e/removed.txt). The gate is red without it.
 - **The look changes on purpose.** Do nothing. No pictures are stored.
 - **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible. A rounding difference in the sound can be listed too, for one exact list of steps and only below -200 dBFS.

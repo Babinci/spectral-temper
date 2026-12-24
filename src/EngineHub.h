@@ -102,6 +102,8 @@ public:
     // Queue `c` for a fresh build of the current target (a stale pre-roll, a new rate).
     void rebuild(Client* c) {
         const juce::ScopedLock guard(lock);
+        // The worker can ask for a plug-in that remove() has just taken off the list.
+        if (std::find(clients.begin(), clients.end(), c) == clients.end()) return;
         if (std::find(queue.begin(), queue.end(), c) == queue.end()) queue.push_back(c);
         notify();
     }

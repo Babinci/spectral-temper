@@ -321,6 +321,36 @@ static void fullDiskCases(const juce::File& baseLib, const juce::File& newLib) {
 }
 #endif
 
+// A plug-in is deleted while the worker prepares its engine and asks for another try.
+static void removedWhileBuilding() {
+    struct Slow final : EngineHub::Client {
+        EngineHub& hub;
+        juce::WaitableEvent begun;
+        std::atomic<int> builds{0};
+        explicit Slow(EngineHub& h) : hub(h) {}
+        juce::String engineId() const override { return {}; }
+        juce::String failedId() const override { return {}; }
+        void prepareEngine(const EngineTarget&) override {
+            ++builds;
+            begun.signal();
+            juce::Thread::sleep(100);   // remove() is waiting by now
+            hub.rebuild(this);
+        }
+        void serviceEngine() override {}
+    };
+    EngineHub::Options o;
+    o.store = juce::File::createTempFile("sfs-hub");
+    EngineHub hub(o);
+    Slow plug(hub);
+    hub.add(&plug);
+    hub.rebuild(&plug);
+    EXPECT(plug.begun.wait(5000));
+    hub.remove(&plug);
+    const int before = plug.builds;
+    juce::Thread::sleep(700);
+    EXPECT(plug.builds == before);   // a real plug-in is gone by now
+}
+
 // Every open plug-in reads the manifest ten times a second, also while another one installs.
 static void manifestAlwaysThere(const juce::File& baseLib, const juce::File& newLib) {
     const auto dir = juce::File::createTempFile("sfs-gap");
@@ -405,6 +435,7 @@ int main(int argc, char** argv) {
     swapCases();
     storeCases(juce::File(argv[1]), juce::File(argv[2]), juce::File(argv[3]), argv[4], argv[5]);
     hubCases(juce::File(argv[1]), juce::File(argv[2]), argv[4], argv[5]);
+    removedWhileBuilding();
     manifestAlwaysThere(juce::File(argv[1]), juce::File(argv[2]));
 #if JUCE_LINUX
     fullDiskCases(juce::File(argv[1]), juce::File(argv[2]));

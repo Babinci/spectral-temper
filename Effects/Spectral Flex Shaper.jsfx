@@ -2220,6 +2220,7 @@ local(
       dsp_point_cached_on[dsp_i] && abs(x-sf_edge[dsp_i])>.0000001 ? sf_edge[dsp_i]+=dsp_alpha*(x-sf_edge[dsp_i]) : sf_edge[dsp_i]=x;
     );
     d=dsp_on ? max(0,min(200,slider(154+dsp_i))) : 100;
+    ft_target==7 && dsp_on && !sp_on && dsp_point_cached_on[dsp_i] && d!=depth_current[dsp_i] ? fl_motion=ceil(.1*srate/dsp_hop);
     d!=depth_current[dsp_i] ? (depth_current[dsp_i]=d;dsp_dirty=1;);
     dsp_on!=dsp_point_cached_on[dsp_i] ? dsp_dirty=1;
     sh=dsp_on ? pshape(dsp_i) : 0;
@@ -2242,7 +2243,7 @@ local(
       dsp_old_q=dsp_target_q;sh_point[dsp_i]=sp_on?(ft_target ? 0 : max(0,psharp(dsp_i))):psharp(dsp_i);pt_mc_cur[dsp_i]=pmaxcut(dsp_i);
       dsp_dirty=1;);
       ft_target==7 && !sp_on && (abs(dsp_target_log-dsp_old_log)>.000001 ||
-        abs(dsp_target_gain-dsp_old_gain)>.000001 || abs(dsp_target_q-dsp_old_q)>.000001) ? fl_motion=2;
+        abs(dsp_target_gain-dsp_old_gain)>.000001 || abs(dsp_target_q-dsp_old_q)>.000001) ? fl_motion=ceil(.1*srate/dsp_hop);
       dsp_point_log_freq[dsp_i]=dsp_old_log+dsp_alpha*(dsp_target_log-dsp_old_log);
       dsp_point_gain[dsp_i]=dsp_old_gain+dsp_alpha*(dsp_target_gain-dsp_old_gain);
       dsp_point_q[dsp_i]=dsp_old_q+dsp_alpha*(dsp_target_q-dsp_old_q);

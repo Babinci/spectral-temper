@@ -94,6 +94,7 @@ int switches(const char* script, bool full, FILE* dump, int filter) {
             for(double shape:{1.463012,2.463012,0.}) edit("shape",187,shape);
         }
     }
+    printf("%s Swallow point edits %s | %d failures\n",failures?"FAIL":"PASS",script,failures);
     return failures?1:0;
 }
 int main(int argc,char** argv){
@@ -102,7 +103,11 @@ int main(int argc,char** argv){
     bool bench=mode=="bench",still=mode=="still",check=mode=="check";
     FILE* dump=argc>3 && *argv[3]?fopen(argv[3],"wb"):nullptr;
     if(argc>3 && *argv[3])require(dump,"open dump");
-    if(mode=="switch" || mode=="matrix") return switches(argv[1],mode=="matrix",dump,argc>4?atoi(argv[4]):2);
+    if(mode=="switch" || mode=="matrix"){
+        int result=switches(argv[1],mode=="matrix",dump,argc>4?atoi(argv[4]):2);
+        if(dump)require(fclose(dump)==0,"close");
+        return result;
+    }
     int failures=0;
     for(int sig=bench?2:0;sig<3;sig++){
         vector<Block> input(80);

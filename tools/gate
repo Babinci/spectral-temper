@@ -356,6 +356,9 @@ class Gate:
         if self.tier == "full" or "bits" in self.sweeps:
             before, script = self.reference_engine(reference)
             sweeps["bits"] = [(8, ("bits", kind, s), (t, "bits", fx, s), self.env) for kind, t, fx in (("was", before, script), ("now", tool, native)) for s in (f"{i}/{WORKERS * 16}" for i in range(WORKERS))]
+        if sys.platform == "linux" and (not self.sweeps or "clicks" in self.sweeps):
+            for effect in (js, native):
+                sweeps["clicks"].append((2, ("clicks", effect.name), (self.tool("drag"), effect, "switch"), self.env))
         jobs = []
         for name, items in sweeps.items():
             if self.sweeps and name not in self.sweeps:
@@ -678,6 +681,8 @@ class Gate:
         self.source, self.sweeps, self.parts, self.contract_lines = Path(source), sweeps, parts, []
         self.started = time.monotonic()
         self.needed = needed or ["all"] * ("ctest" in stages) + ["sfs_twin"] * ("twin" in stages) + ["sfs_shell"] * ("shell" in stages) + ["sfs_contract", "sfs_drag"] * ("contract" in stages) + ["sfs_sweep"] * ("sound" in stages) + ["Shaper_VST3", "Shaper_CLAP"] * bool({"reaper", "update"} & set(stages)) or ["PFFFT"]
+        if sys.platform == "linux" and "sound" in stages and (not sweeps or "clicks" in sweeps):
+            self.needed = [*self.needed, "sfs_drag"]
         self.env["SFS_KNOWN"] = str(E2E / "known.txt")
         # Phase 1: build alone; abort immediately if it fails.
         self.run_stage("build", self.do_build)

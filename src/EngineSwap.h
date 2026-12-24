@@ -238,6 +238,11 @@ private:
     void run(T* const* io, int numIn, int n, bool playing, Sync& sync) {
         auto* s = scratch((T*)nullptr);
         if (!incoming && offer.core) take(playing, sync);
+        // One damaged sample from another plug-in (not a number, infinite, above +120 dBFS) would stay in the
+        // filters and detectors until playback restarts. It counts as silence.
+        for (int c = 0; c < numIn; ++c)
+            for (int i = 0; i < n; ++i)
+                if (!(std::abs(io[c][i]) <= (T)1e6)) io[c][i] = 0;
         // History: the input before this block runs (the buffer is processed in place).
         const int64_t at = written.load(std::memory_order_relaxed);
         for (int c = 0; c < maxIn; ++c) {

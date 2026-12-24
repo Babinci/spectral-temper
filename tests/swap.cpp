@@ -10,6 +10,8 @@
 #include "EngineStore.h"
 #include "EngineSwap.h"
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <iostream>
 #include <thread>
 
@@ -321,6 +323,28 @@ static void fullDiskCases(const juce::File& baseLib, const juce::File& newLib) {
 }
 #endif
 
+struct Ear final : SwapCore {
+    std::vector<double> heard;
+    template <class T> void hear(const T* const* in, int numIn, int n) { for (int c = 0; c < numIn; ++c) heard.insert(heard.end(), in[c], in[c] + n); }
+    void process(const float* const* in, float* const*, int numIn, int n) override { hear(in, numIn, n); }
+    void process(const double* const* in, double* const*, int numIn, int n) override { hear(in, numIn, n); }
+    int latency() override { return 0; }
+};
+// Damaged input never reaches an engine; everything else does, bit for bit.
+template <class T> static void damagedInput() {
+    EngineSwap swap;
+    auto core = std::make_unique<Ear>();
+    auto* ear = core.get();
+    swap.prepare(48000, 8, std::move(core));
+    const T nan = std::numeric_limits<T>::quiet_NaN(), inf = std::numeric_limits<T>::infinity(), big = std::numeric_limits<T>::max();
+    T data[4][8] = {{1, nan, (T).1, inf, -inf, big, -big, (T)-1e6}, {0, (T)-0.0, (T)1e-40, (T)1e6, (T)1.1e6, 15, -15, 1}, {nan, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, nan}};
+    const std::vector<T> want{1, 0, (T).1, 0, 0, 0, 0, (T)-1e6, 0, (T)-0.0, (T)1e-40, (T)1e6, 0, 15, -15, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0};
+    T* io[4] = {data[0], data[1], data[2], data[3]};
+    swap.process(io, 4, 8, true, [](SwapCore&) {});
+    const std::vector<double> bits(want.begin(), want.end());
+    EXPECT(ear->heard.size() == bits.size() && std::memcmp(ear->heard.data(), bits.data(), bits.size() * sizeof(double)) == 0);
+}
+
 // A plug-in is deleted while the worker prepares its engine and asks for another try.
 static void removedWhileBuilding() {
     struct Slow final : EngineHub::Client {
@@ -435,6 +459,8 @@ int main(int argc, char** argv) {
     swapCases();
     storeCases(juce::File(argv[1]), juce::File(argv[2]), juce::File(argv[3]), argv[4], argv[5]);
     hubCases(juce::File(argv[1]), juce::File(argv[2]), argv[4], argv[5]);
+    damagedInput<float>();
+    damagedInput<double>();
     removedWhileBuilding();
     manifestAlwaysThere(juce::File(argv[1]), juce::File(argv[2]));
 #if JUCE_LINUX

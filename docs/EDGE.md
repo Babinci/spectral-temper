@@ -19,39 +19,39 @@ For splashy cymbals, try a **High shelf** around **6 kHz** with **2 dB Max cut**
 | Edge 100% | Up to 12 dB more at 20 Hz or 20 kHz, and never more than the shelf is already cutting. |
 | Max cut | The limit for the broad move, the peaks and Edge together. |
 
-At Sharp 0% the broad move already takes the whole side to its limit, so Edge has little or nothing to add. It does more as you raise Sharp. When the shelf rests, Edge does nothing.
+When the broad move already takes the side to Max cut, Edge has nothing to add. When the shelf rests, Edge does nothing.
 
 The closer the corner is to 20 Hz or 20 kHz, the less room Edge has to bend.
 
 ## A ringing note at 95 Hz
 
-A low shelf at 150 Hz, a loud tone at 95 Hz and noise below it. The table shows how much came out.
+A low shelf at 150 Hz, a tone at 95 Hz and noise around it. The table shows how much came out.
 
 | Sharp | At the tone | A third of an octave below | At 22 Hz, Edge 0% | At 22 Hz, Edge 50% | At 22 Hz, Edge 100% |
 |---:|---:|---:|---:|---:|---:|
-| 0% | 16.9 | 17.2 | 17.5 | 17.5 | 17.5 |
-| 25% | 16.6 | 14.1 | 12.2 | 14.9 | 17.4 |
-| 50% | 16.2 | 11.0 | 7.2 | 12.2 | 17.2 |
-| 75% | 15.9 | 8.6 | 3.7 | 8.9 | 14.4 |
-| 100% | 15.7 | 6.9 | 0.8 | 5.2 | 10.8 |
+| 0% | 4.4 | 4.7 | 4.4 | 6.4 | 8.4 |
+| 25% | 6.8 | 2.5 | 2.2 | 4.2 | 6.2 |
+| 50% | 9.3 | 0.4 | 0 | 1.9 | 4.0 |
+| 75% | 10.1 | 0 | 0 | 1.7 | 3.5 |
+| 100% | 10.3 | 0 | 0 | 1.5 | 3.1 |
 
-All values in dB. Measured on a build shortly before 1.6.1, 48 kHz, Heron, Live, 12 dB/oct, 18 dB Max cut, 100% wet. The coral curve was within 1 dB of the cut on test tones.
+At 0% the shelf spreads the cut over its whole side. As Sharp goes up, the tone gets more of it and the noise beside it comes back.
 
-The filters in a shelf are minimum phase, so Live still adds zero samples of delay. They shift phase around the bend. Check the low end in context when you blend in the dry track.
+The filters are minimum phase, so Live still adds zero samples of delay. They shift phase around the bend. Check the low end in context when you blend in the dry track.
 
-## A ringing note that stands out of noise
+## A whistle on a high shelf
 
-The note above is already close to Max cut, so Sharp barely changes it. A softer note that stands out of noise comes down further as Sharp goes up.
-
-A high shelf at 3 kHz with the point at −30 dB, on noise with a held tone at 4.7 kHz:
+A high shelf at 3 kHz, noise and a tone at 4.7 kHz:
 
 | Sharp | At the tone | Noise at 8 kHz |
 |---:|---:|---:|
-| 0% | 3.7 | 4.1 |
-| 50% | 4.7 | 3.0 |
-| 100% | 5.4 | 2.2 |
+| 0% | 2.9 | 2.9 |
+| 25% | 7.4 | 1.5 |
+| 50% | 11.9 | 0 |
+| 75% | 17.5 | 0 |
+| 100% | 17.3 | 0 |
 
-All values in dB. 48 kHz, Heron, Live, 12 dB/oct, Threshold +22 dB, Depth 21%, main Sharpness 33%, Knee 6 dB, 18 dB Max cut.
+All values in dB, both tables. 48 kHz, Heron, Live, 12 dB/oct, Threshold +20 dB, point −16 dB, Depth 50%, main Sharpness 33%, Knee 6 dB, 18 dB Max cut, 100% wet.
 
 ## Processor load
 

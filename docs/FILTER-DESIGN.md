@@ -2,11 +2,13 @@
 
 The gold line sets where a frequency starts to trigger gain reduction. A point changes that line locally. For a bell, the detector measures how far a frequency sticks out above its neighbours, so a quiet harsh word can trigger it like a loud one. A shelf measures how loud its side is. **Threshold** compares that with the line, **Knee** eases the start of the cut and **Depth** sets how much of the requested reduction to use. The filter determines where that reduction lands.
 
-## Heron • separate a steady peak from the surrounding sound
+## Heron • one curve, wide or narrow
 
-Heron looks at the sound over two time spans to estimate how much of the signal belongs to a sustained frequency. It reduces that part and lets nearby sound through. A narrow point can take a deep bite out of one ringing note with little movement either side. Use Delta to check how much of the note you’re removing.
+Heron works out one gain curve for the whole spectrum and plays it as a single minimum-phase filter. **Sharpness** sets how wide that curve is around each peak: at 0% about three octaves come down together, at 100% only the peak. It needs no point. **Threshold** alone is enough.
 
-Live estimates the peak from the sound up to the current sample. Efficient gives the estimate another 3 ms. Both ease off below 300 Hz and stop targeting peaks at 150 Hz. To treat the bass, use Canopy or a low shelf.
+The filter has a step of about 12 Hz at 48 kHz. That is plenty for a whistle at 3 kHz and coarse for a bass note. Below about 200 Hz a cut lands up to 3 dB off the coral curve, and with a high Max cut it can go up to 6 dB past the limit there.
+
+Live and Efficient cut the same. Live adds no delay. Efficient collects a block first, which costs less processor and adds 1,024 samples at 48 kHz.
 
 ## Canopy • even out a range
 
@@ -18,7 +20,7 @@ Swallow tracks small changes in the frequency of a peak. Give it a centre point 
 
 ## Shelves • the whole side, or the peaks on it
 
-A shelf listens to everything on its side of the corner. It has its own filters, so it does the same job with Heron, Canopy and Swallow.
+A shelf listens to everything on its side of the corner. With Canopy and Swallow it has its own filters, described below. With Heron it is a part of the same curve as everything else, so the main **Sharpness** counts on it too.
 
 - **The broad move.** One shelving filter follows the loudness of the side, or its strongest peak, whichever asks for more. **Steepness** sets how fast it falls at the corner.
 - **The peaks.** The shelf looks for up to six peaks on its side and puts a narrow filter on each one. The filters follow a peak that moves. Peaks up to 9 dB below the strongest get the full cut. Weaker ones get less.
@@ -28,7 +30,7 @@ A shelf listens to everything on its side of the corner. It has its own filters,
 - A point with **Depth** at 0% protects that area. A shelf with **Sharp** at 0% keeps its curve intact and backs off as a whole near a protected area; at 100% it leaves peaks inside that area alone.
 - **Listens to** can narrow what the shelf reacts to, in octaves from the corner. Each shelf can work on Stereo, Mid or Side.
 - The coral curve is calculated from the filters that are running, so it shows the cut you hear from a shelf.
-- Max cut limits the gain reduction. It cannot guarantee an output peak level.
+- Max cut limits the gain reduction. It cannot guarantee an output peak level. With **Link left/right** below 100%, Threshold and a Mid or Side point can each cut up to Max cut.
 
 Shelves from 1.5.0 and older keep their old sound. Change one in the window and it becomes a shelf like the ones above.
 
@@ -36,7 +38,7 @@ Shelves from 1.5.0 and older keep their old sound. Change one in the window and 
 
 | Filter | Live | Efficient with Lookahead at zero | Efficient with 10 ms Lookahead |
 | --- | ---: | ---: | ---: |
-| Heron | 0 | 144 | 624 |
+| Heron | 0 | 1,024 | 1,504 |
 | Canopy | 0 | 0 | 480 |
 | Swallow | 0 | 0 | 480 |
 

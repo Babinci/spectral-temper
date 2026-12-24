@@ -33,7 +33,7 @@ Canopy and Swallow break some of these promises, and did so in 1.6.1. Their soun
 - **Canopy** passes **Max cut** by up to 16.3 dB at high Sharpness, its curve can show 5.4 dB less than it cuts, and **Resolution** Low sounds like High on low notes.
 - **Swallow** cuts only at a point, less beside it, and **Sharpness** does not narrow the cut. Several controls change nothing there.
 
-Every exception names one line, its measured size and a ceiling 0.1 above it. The gate prints them on every run as KNOWN. A fault that grows is red. A fault that is repaired is red too, until its exception is deleted. Heron has one accepted exception, near 100 Hz, where the original filter passes Max cut by up to 0.8 dB.
+Every exception names one line, its measured size and a ceiling 0.1 above it. The gate prints them on every run as KNOWN. A fault that grows is red. A fault that is repaired is red too, until its exception is deleted. Heron has two accepted exceptions, both from the original filter. Near 100 Hz it passes Max cut by up to 0.8 dB. With **Link left/right** below 100%, Threshold and a Mid or Side point add up: up to 18.3 dB past a Max cut of 18 above 300 Hz and 28.3 dB below it, and 3.1 and 4.4 dB past a Max cut of 3.
 
 The run ends with one line per filter, for example `Heron: all promises kept` and `Canopy: 38 known faults`. Live and Efficient count separately. With known faults left, the verdict says so next to GREEN.
 

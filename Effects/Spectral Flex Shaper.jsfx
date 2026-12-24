@@ -1,5 +1,5 @@
 desc:Spectral Temper
-version:1.6.1
+version:1.6.2
 author:Wojtek
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Wojtek and contributors
@@ -5739,11 +5739,11 @@ function guide_text(n) (
   n==11 ? guide_lines("Lows slower","Hear","Lets the bass move slowly while the top reacts quickly around 1 kHz.","Up","Steady bass notes, quick control of esses.","Down","Lows and highs move at the same speed.","Start","40-70%. Shown right on the Speed card.");
   n==12 ? guide_lines("Protect attacks","Hear","Keeps drum hits and consonants alive.","Up","Hits pass almost untouched, the tail is still tamed.","Down","The hit itself is tamed too. Good for a harsh snare or hat.","Start","60%.");
   n==13 ? guide_lines("Knee","Hear","Softens the start of the cut just above the gold line.","Higher","The cut builds over more dB.","Lower","The cut reaches full strength sooner.","Reset","6 dB for Heron, 3 dB for Canopy and Swallow.");
-  n==14 ? guide_lines("Max cut","Hear","The deepest cut allowed. A shelf's Edge stays inside it too.","Up","Allows deep cuts for strong whistles and feedback.","Down","Stays natural even when Depth is high.","Start","3-6 dB on a mix, 6-12 dB on a vocal.");
+  n==14 ? guide_lines("Max cut","Hear","The deepest cut allowed, with Edge. With Link below 100%, Threshold and a Mid or Side point can each cut this much.","Up","Allows deep cuts for strong whistles and feedback.","Down","Stays natural even when Depth is high.","Start","3-6 dB on a mix, 6-12 dB on a vocal.");
   n==15 ? guide_lines("Link left/right","Hear","Keeps the stereo picture still.","Up","Both sides get the same cut so the image stays centred.","Down","Each side is shaped alone. For harshness in one speaker only.","Start","100%.");
   n==16 ? guide_lines("Mid or side","Hear","Moves the work toward the centre or toward the edges.","Up","Works on the centre (lead, kick, bass), spares the sides.","Down","Works on the wide parts (hats, reverb), spares the centre.","Start","Even (0%): left and right together.");
   n==17 ? guide_lines("Key input","Hear","Which sound decides when to cut (route external key to ch 3-4).","This track","Reacts to its own balance and peaks. The normal choice.","Make room","This track dips where the other sound is strong.","Match","Cuts only where this track sticks out more than the other.");
-  n==18 ? guide_lines("Resolution","Hear","How finely it can cut, and how closely it follows moving sounds.","High","Fine cuts that also follow fast changes. Uses the most CPU.","Balanced","Fine cuts, calmer movement. Right for most tracks.","Low","Follows fast changes, broader cuts in the bass.");
+  n==18 ? guide_lines("Resolution","Hear","How finely it can cut, and how closely it follows moving sounds.","High","Fine cuts that also follow fast changes. Uses the most CPU.","Balanced","Fine cuts, calmer movement. Right for most tracks.","Low","Follows fast changes, broader cuts in the bass. With Canopy and Swallow, Low sounds like High.");
   n==19 ? guide_lines("Tilt centre","Hear","The note Tilt swings around: below it one way, above it the other.","Up","More of the mids count as lows.","Down","More of the mids count as highs.","Start","500-1500 Hz.");
   n==20 ? guide_lines("Tilt speed","Hear","How quickly Tilt follows a change in the sound.","Up","Steady tone, no movement you can hear.","Down","Corrects quickly, may be heard as movement.","Start","150-500 ms.");
   n==21 ? guide_lines("Low edge","Hear","Everything below this stays untouched.","Right","Keeps kick and bass exactly as they are.","Left","Lets it tame rumble and boom too.","Start","20 Hz. The edge is soft, not a wall.");
@@ -5764,7 +5764,7 @@ function guide_text(n) (
   n==36 ? guide_lines("Delta","Hear","Only what is being taken away.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Mix and Output do not change it. Click again to leave.");
   n==37 ? (
     guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates are under the download icon beside ?. Click ? again to close.");
-    #guide_title="Help   -   Spectral Temper 1.6.1";
+    #guide_title="Help   -   Spectral Temper 1.6.2";
   );
   n==38 ? guide_lines("Tilt on / off","Hear","The result with and without the tone balance put back.","Note","Your Tilt amount is remembered when you turn it back on.","","","","");
   n==40 ? guide_lines("The gold line","Hear","Anything that sticks out above this line is tamed.","Down","Drag it down: more is tamed everywhere.","Up","Drag it up: only the strongest spikes are tamed.","Point","Double-click the line to bend it at one spot.");
@@ -5874,7 +5874,7 @@ function draw_help_card(n) local(rows,vis_rows,kw,maxw,max_tw,tw,th,w,h,x,y,rh,r
     format_value(n);
     label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,#value);
   ) : n==55 ? (
-    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.1");
+    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.2");
   );
   ink(c_hair,.65); gfx_rect(x+floor(14*k),y+floor(30*k),w-floor(28*k),1);
   ry=y+floor(36*k);

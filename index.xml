@@ -2,6 +2,10 @@
 <index version="1" name="Babinci Spectral Temper">
   <category name="Dynamics">
     <reapack name="Spectral Flex Shaper.jsfx" type="effect" desc="Spectral Temper">
+      <version name="1.6.2" author="Babinci" time="2026-12-24T06:00:00Z">
+        <changelog>Heron follows Sharpness from wide to narrow and works without a point. Projects that use Heron will sound different. Canopy and Swallow sound the same.</changelog>
+        <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.6.2/Effects/Spectral%20Flex%20Shaper.jsfx</source>
+      </version>
       <version name="1.6.1" author="Babinci" time="2026-12-23T21:30:00Z">
         <changelog>Shelves react on their own when their side gets loud. Points go down to -60 dB. Bells that overlap share Max cut, and a bell you drag no longer clicks. Sliders follow the mouse, and one move is one undo step. Existing projects sound the same until you change a shelf.</changelog>
         <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.6.1/Effects/Spectral%20Flex%20Shaper.jsfx</source>

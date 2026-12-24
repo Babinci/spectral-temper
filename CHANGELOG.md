@@ -1,12 +1,18 @@
 # Spectral Temper
 
-## Unreleased
+## 1.6.2
 
-**The Updates window offers normal releases only.** The Channel list is gone. A choice made there in an older version no longer matters.
+**Heron follows Sharpness.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. It also cuts without a point: pull **Threshold** down and it works. Since 1.0 Sharpness did almost nothing in Heron, and without a point it stayed silent. That was my mistake.
 
-**The Filter menu shows the names only:** Heron, Canopy and Swallow.
+**Projects that use Heron will sound different**, in every version from 1.0 to 1.6.1. Heron is the default filter, so check them before you render. Canopy and Swallow sound the same as in 1.6.1.
 
-The sound is the same as in 1.6.1.
+**In Efficient, Heron now has about 21 ms of delay** at 48 kHz instead of 3 ms. Your DAW lines the track up. Live still adds none.
+
+**The curve for Swallow shows what it really cuts.** Without a point that is nothing.
+
+**With Link left/right below 100%, Threshold and a Mid or Side point can each cut up to Max cut**, so together they can go twice as deep. At 100% the limit holds.
+
+**The Updates window offers normal releases only**, and the Filter menu shows just the names. [Release notes](docs/RELEASE-NOTES.md)
 
 ## 1.6.1
 

@@ -16,9 +16,9 @@
 
 I pushed Heron, the default filter, to **18 dB of gain reduction** and it sounded natural to me, controlling what I wanted. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
 
-**1.6.1** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
+**1.6.2** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.1/SHA256SUMS)
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.2/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 
@@ -45,7 +45,7 @@ A point is a bell on the gold line. It reacts to how far a frequency sticks out 
 
 **Move several points together.** Draw a box around them and change Freq, Threshold, Q or Steepness once. They keep their proportions. If one point is twice as narrow as another, it stays twice as narrow. When the first one reaches its limit, they all stop.
 
-**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**, so together they never cut deeper than it. Shelves don’t add up. The deepest one wins.
+**Two bells close together add up.** Point at a dot to see both numbers: its own threshold and where the line ends up with its neighbours. With Heron they share **Max cut**, so together they never cut deeper than it. Shelves don’t add up. The deepest one wins. With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to Max cut, so together they can go twice as deep.
 
 ## Shelves that move with the song
 
@@ -83,7 +83,7 @@ A shelf reacts to how loud its whole side gets. Right-click the graph, add a **H
 
 ## Timing and sound quality
 
-**Live** adds no delay with any filter or shelf, so you can track through it. **Efficient** gives Heron 3 ms to separate a peak from nearby notes. Add up to 40 ms of **Lookahead** in Advanced if the front of a hit still gets through.
+**Live** adds no delay with any filter or shelf, so you can track through it. **Efficient** uses less processor and delays Heron by about 21 ms at 48 kHz. Your DAW lines the track up. Add up to 40 ms of **Lookahead** in Advanced if the front of a hit still gets through.
 
 The cut moves smoothly and the audio runs at the project sample rate. [Why there’s no oversampling switch](docs/WHY-NO-OVERSAMPLING.md) has the measurements and shows where the fastest timing falls short.
 

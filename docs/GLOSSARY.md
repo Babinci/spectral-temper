@@ -23,7 +23,7 @@
 | Steep | How quickly the point fades out beside its centre or flat side, in dB/oct. It stays put when you change Q. |
 | Edge | Extra cut toward 20 Hz on a low shelf or 20 kHz on a high shelf while it works. It stays inside Max cut. Starts at 50%. |
 | Listens to | How much of the spectrum triggers the point, measured in octaves. Right-click the point, or Alt+wheel on it. A blue dot beside Q means it has its own width. |
-| Sharp | On a bell, a local adjustment around the main Sharpness. With Canopy it goes from wide and soft to narrow. With Heron and Swallow, Q alone sets the width: above 50% the point cuts only a peak that sits on it, and below 50% nothing changes unless the main Sharpness is above 50%. On a shelf, 0% moves the whole side together and 100% mostly cuts its peaks. |
+| Sharp | On a bell, a local adjustment around the main Sharpness. With Canopy it goes from wide and soft to narrow. With Heron it makes the cut wider or narrower than the main Sharpness does. With Swallow, Q alone sets the width: above 50% the point cuts only a peak that sits on it, and below 50% nothing changes unless the main Sharpness is above 50%. On a shelf, 0% moves the whole side together and 100% mostly cuts its peaks. |
 | Depth | How much of the requested cut to use here. |
 | Max cut | The deepest cut this point can make. On a shelf it covers the broad move, the peaks and Edge together. |
 | Shape | Bell, low shelf or high shelf. |
@@ -40,7 +40,7 @@ Draw a box around the points, or hold Shift and click them. Freq, Thresh, Q and 
 | Filter type | Heron for steady peaks, Canopy for broad changes, Swallow for peaks that move. |
 | Sharpness | Softer spreads a cut. Sharper concentrates it around a peak and tightens the shelf transition. |
 | Depth | Scales the overall reduction. Zero leaves the signal uncut. |
-| Max cut | Ceiling on the deepest cut across the whole instance (0–24 dB). |
+| Max cut | Ceiling on the deepest cut across the whole instance (0–24 dB). With **Link left/right** below 100%, Threshold and a Mid or Side point can each cut this much, so together up to twice as deep. |
 | Knee | How gradually gain reduction starts above the line (0–24 dB). |
 | Speed and Timing | Set how quickly a cut builds and recovers (**Attack** and **Release** in **Advanced**). Use a longer release if the tone flutters between notes. |
 | Lows slower | **Advanced.** Gives low frequencies more time to settle. |
@@ -51,7 +51,7 @@ Draw a box around the points, or hold Shift and click them. Freq, Thresh, Q and 
 | Link left/right | **Advanced.** How closely left and right share the same cut. |
 | Mid or side | **Advanced.** Weights detection toward the centre or the sides. |
 | Key input | **Advanced.** **This track** (internal), **Make room** or **Match** from channels 3–4. |
-| Resolution | **Advanced.** **Low**, **Balanced** or **High** analysis resolution. |
+| Resolution | **Advanced.** **Low**, **Balanced** or **High** analysis resolution. With Canopy and Swallow, Low sounds like High. |
 | Live, Efficient and Lookahead | Choose zero added delay (**Live**) or give the detector more time (**Efficient**). **Lookahead** (0–40 ms) is in **Advanced** and applies in Efficient only. See [timing](FILTER-DESIGN.md). |
 | Freeze | Snowflake icon in the header. Holds the current graph drawing in place while you inspect it. |
 | Bypass | Passes the dry track through without processing. |

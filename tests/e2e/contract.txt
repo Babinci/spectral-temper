@@ -48,6 +48,14 @@ scene | a note at 1000 Hz | tone=1000 | 24=1 25=1000 26=-24 27=0.8
 scene | a note at 3000 Hz | tone=3000 | 24=1 25=3000 26=-24 27=0.8
 scene | a note at 8000 Hz | tone=8000 | 24=1 25=8000 26=-24 27=0.8
 scene | a note at 12000 Hz | tone=12000 | 24=1 25=12000 26=-24 27=0.8
+scene | a Mid point at 63 Hz, Link 0% | tone=63 noise=0.004 | 2=10 15=0 18=1 24=1 25=63 26=-20 27=0.8 1001=1
+scene | a Mid point at 100 Hz, Link 0% | tone=100 noise=0.004 | 2=10 15=0 18=2 24=1 25=100 26=-20 27=0.8 1001=1
+scene | a Mid point at 500 Hz, Link 0% | tone=500 noise=0.004 | 2=10 15=0 18=2 24=1 25=500 26=-20 27=0.8 1001=1
+scene | a Mid point at 1000 Hz, Link 0% | tone=1000 noise=0.004 | 2=10 15=0 18=0 24=1 25=1000 26=-20 27=0.8 1001=1
+scene | a Side point at 63 Hz, Link 0% | tone=63 noise=0.004 where=side | 2=10 15=0 18=1 24=1 25=63 26=-20 27=0.8 1001=2
+scene | a Side point at 100 Hz, Link 0% | tone=100 noise=0.004 where=side | 2=10 15=0 18=2 24=1 25=100 26=-20 27=0.8 1001=2
+scene | a Side point at 500 Hz, Link 0% | tone=500 noise=0.004 where=side | 2=10 15=0 18=2 24=1 25=500 26=-20 27=0.8 1001=2
+scene | a Side point at 1000 Hz, Link 0% | tone=1000 noise=0.004 where=side | 2=10 15=0 18=0 24=1 25=1000 26=-20 27=0.8 1001=2
 scene | a high note comes and goes | tone=8000 gate=250 | 24=1 25=8000 26=-24 27=0.8 9=30 10=100
 
 # F1 cuts without a point, and F3 beside one as well as on it: at least 90% of what is asked for.
@@ -97,6 +105,17 @@ limit | * | * | a note at 8000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
 limit | * | * | a note at 12000 Hz | Sharpness 33% | 8=33% | 18 | 0.3
 limit | * | * | a note at 12000 Hz | Sharpness 100% | 8=100% | 18 | 0.3
 limit | * | * | a note at 12000 Hz | point Sharp 100% | 187=0.22 | 18 | 0.3
+# Threshold and a Mid or Side point on the same sound, with Link below 100%.
+limit | * | * | a Mid point at 63 Hz, Link 0% | Max cut 3, Sharpness 50% | 14=3 8=50% | 3 | 0.3
+limit | * | * | a Mid point at 100 Hz, Link 0% | Max cut 18, Sharpness 50% | 14=18 8=50% | 18 | 0.3
+limit | * | * | a Mid point at 500 Hz, Link 0% | Max cut 3, Sharpness 100% | 14=3 8=100% | 3 | 0.3
+limit | * | * | a Mid point at 1000 Hz, Link 0% | Max cut 18, Sharpness 50% | 14=18 8=50% | 18 | 0.3
+limit | * | * | a Mid point at 1000 Hz, Link 0% | Max cut 18, Link back to 100% | 14=18 8=50% 15=100 | 18 | 0.3
+limit | * | * | a Side point at 63 Hz, Link 0% | Max cut 3, Sharpness 50% | 14=3 8=50% | 3 | 0.3
+limit | * | * | a Side point at 100 Hz, Link 0% | Max cut 18, Sharpness 50% | 14=18 8=50% | 18 | 0.3
+limit | * | * | a Side point at 500 Hz, Link 0% | Max cut 3, Sharpness 100% | 14=3 8=100% | 3 | 0.3
+limit | * | * | a Side point at 1000 Hz, Link 0% | Max cut 18, Sharpness 50% | 14=18 8=50% | 18 | 0.3
+limit | * | * | a Side point at 1000 Hz, Link 0% | Max cut 18, Link back to 100% | 14=18 8=50% 15=100 | 18 | 0.3
 
 # The same for a point that works on the middle or the sides only.
 least | * | * | a Mid point | at Sharpness 100% | 8=100% | -16.2
@@ -411,3 +430,10 @@ cut | Swallow | Live | two shelves | Sharpness 33% | 8=33% | -0.78 -2.85 -0.78 |
 cut | Swallow | Live | two shelves | Sharpness 67% | 8=67% | -0.78 -2.98 -0.80 | 0.1 | new
 cut | Swallow | Live | two shelves | Sharpness 100% | 8=100% | -0.66 -2.87 -0.70 | 0.1 | new
 cut | Swallow | Live | a new copy | as it opens | 5=100 | -0.85 -0.92 -0.69 | 0.1
+# Threshold and a Mid or Side point each keep Max cut, but with Link below 100% nothing keeps their sum. The original filter does the same.
+except | Heron | limit*point at 63 Hz, Link 0%: Max cut 3,* | 4.5 | under 300 Hz, Max cut 3: Threshold and a Mid or Side point add up; the original filter does it too
+except | Heron | limit*point at 100 Hz, Link 0%: Max cut 18,* | 28.4 | under 300 Hz, Max cut 18: as above
+except | Heron | limit*point at 500 Hz, Link 0%: Max cut 3,* | 3.2 | above 300 Hz, Max cut 3: as above
+except | Heron | limit*point at 1000 Hz, Link 0%: Max cut 18,* | 18.4 | above 300 Hz, Max cut 18: as above
+except | Canopy | limit*point at 63 Hz, Link 0%: Max cut 3,* | 0.4 | in 1.6.1 already, measured 2026-12-24: misses by 0.31; waiting for a decision
+except | Canopy | limit*point at 100 Hz, Link 0%: Max cut 18,* | 8.6 | in 1.6.1 already, measured 2026-12-24: misses by 8.55; waiting for a decision

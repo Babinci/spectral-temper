@@ -35,9 +35,13 @@ Choose the filter from **FILTER** at the top of the window.
 
 *Tame the note that keeps ringing.*
 
-Use **Heron** when the same frequency sticks out on different notes. Put a point on the problem peak and raise **Q** to narrow the cut. The centre stays put. If a whistle slides away, the cut can miss it.
+Use **Heron** when the same frequency sticks out on different notes. It works on its own: pull **Threshold** down and it cuts whatever sticks out. Add a point where you want more or less of that.
 
-**Efficient** gives the filter a little time to hear what comes next — try it first for mixing. **Live** reacts straight away at zero added delay. It can soften a hard consonant slightly more, and the cut can move in and out more at lighter settings. For both modes, **Heron** eases off below `300 Hz` and stops cutting at `150 Hz`. Try **Canopy** for low-end buildup.
+**Sharpness** sets the width. At 0% the sound around the peak comes down with it, like a wide, gentle bell. At 100% only the peak goes. Turn it up while the song plays and watch the coral curve get narrow.
+
+**Live** adds zero delay. **Efficient** uses less processor and your DAW makes up for the delay. Both cut the same.
+
+In the bass the cut can’t get as narrow as higher up. Below about 200 Hz the curve can be off by 1 to 3 dB, so trust your ears there. For a low-end buildup, also try **Canopy**.
 
 ## Canopy
 

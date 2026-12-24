@@ -77,7 +77,7 @@ void fresh(const std::string& a,const std::string& b,Shard s){
     Case was=c; for(auto& [i,v]:new_starts) was.ev[0].emplace(i,v);
     const auto x=render(a,was),y=render(b,c); double gr=0; const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t i=0;i<x.gr.size();i++) gr=std::max(gr,std::abs(x.gr[i]-y.gr[i]));
     const double peak=peakdiff(x.out,y.out,c.sig->n,0);
-    report(finite(y.out) && peak==0 && same && gr==0,"new copy, "+c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:999.,x.pdc,y.pdc); } }
+    report(finite(y.out) && peak==0 && same && gr==0,"new copy, "+std::string(1+k/9%2==2?"Swallow ":"Canopy ")+c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:999.,x.pdc,y.pdc); } }
 void null(const std::string& a,const std::string& b,Shard s){
   for(auto& c:all_cases()) if(s.mine()){
     const auto x=render(a,c),y=render(b,c); double gr=0; const bool timing=x.gr.size()==y.gr.size() && x.pdc==y.pdc;

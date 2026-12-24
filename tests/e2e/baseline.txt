@@ -7,7 +7,12 @@
 # After a release with intended changes, move the reference to it and delete the "changed" lines.
 reference | v1.6.2
 oldest project | v1.4.0
-changed | Swallow golden *sc1 | -35.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
-changed | Swallow history * | -35.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow golden *sc1 | -18.8 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow history * | -18.8 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
 changed | Swallow shelf automation * | -29.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | Swallow ms automation * | -10.6 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping. With 32 points the pitch trackers then settle again, as they did before.
+changed | new copy, Swallow golden *sc1 | -7.6 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | new copy, Swallow history * | -7.6 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | new copy, Swallow shelf automation * | -22.9 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.
+changed | new copy, Swallow ms automation * | -12.2 | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping. With 32 points the pitch trackers then settle again, as they did before.
 bits changed | Swallow moving | Moving, switching or rerouting a Swallow point fades over 3 ms instead of jumping.

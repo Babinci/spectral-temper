@@ -41,7 +41,7 @@ Use **Heron** when the same frequency sticks out on different notes. It works on
 
 **Live** adds zero delay. **Efficient** uses less processor and your DAW makes up for the delay. Both cut the same.
 
-In the bass the cut can’t get as narrow as higher up. Below about 200 Hz the curve can be off by 1 to 3 dB, so trust your ears there. For a low-end buildup, also try **Canopy**.
+In the bass the cut can’t get as narrow as higher up. Below about 300 Hz it can also go much deeper than a high **Max cut**, and the curve does not show it, so trust your ears there. For a low-end buildup, also try **Canopy**.
 
 ## Canopy
 

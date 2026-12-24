@@ -1024,6 +1024,8 @@ def main():
             for part in ["build", *parts, "log"]:
                 t = time.monotonic()
                 try:
+                    if part not in ("build", "log"):
+                        g.reopen()   # what an earlier part left behind, such as an automation lane, must not reach this one
                     getattr(g, part)()
                 except (Dead, RuntimeError, ValueError, OSError) as e:
                     check(part, False, f"stopped: {e}")

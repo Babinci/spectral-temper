@@ -4,7 +4,7 @@
 
 **Heron follows Sharpness.** At 0% the sound around a peak comes down with it. At 100% only the peak goes. It also cuts without a point: pull **Threshold** down and it works. Since 1.0 Sharpness in Heron changed how deep it cut, not how wide, and without a point Heron did nothing. That was my mistake.
 
-**Projects that use Heron will sound different**, in every version from 1.0 to 1.6.1. Heron is the default filter, so check them before you render. Canopy and Swallow sound the same as in 1.6.1.
+**Projects that use Heron will sound different**, in every version from 1.0 to 1.6.1. Heron is the default filter, so check them before you render. Expect deeper cuts than in 1.6.1, also in the four Heron presets. If it is too much, raise **Threshold** or lower **Max cut**. Canopy and Swallow sound the same as in 1.6.1.
 
 **In Efficient, Heron now has about 21 ms of delay** at 48 kHz instead of 3 ms. Your DAW lines the track up. Live still adds none.
 
@@ -12,7 +12,7 @@
 
 **With Link left/right below 100%, Threshold and a Mid or Side point can each cut up to Max cut**, so together they can go twice as deep.
 
-**In the bass, Heron can cut deeper than Max cut.** Below about 300 Hz it can pass a Max cut of 18 dB by up to 6 dB, and one of 24 dB by up to 15 dB. At 3 dB it stays within 1 dB.
+**In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when Max cut is high, and the curve does not show it.
 
 **The Updates window offers normal releases only**, and the Filter menu shows just the names. [Release notes](docs/RELEASE-NOTES.md)
 

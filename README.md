@@ -4,7 +4,7 @@
 
 <img src="screenshots/first-opening.png" width="800" alt="Spectral Temper just after opening. A mix plays under the gold line with three example points, and the cut reads 0 dB">
 
-*This is how it opens. The gold line sits above the sound, so nothing is cut yet. Pull **Threshold** down and the cut starts gently, at most 3 dB until you raise **Max cut**. The three points are examples you can move or delete.*
+*This is how it opens. The gold line sits high, so only what clearly sticks out is cut, by about 3 dB until you raise **Max cut**. Pull **Threshold** down and more of the sound gets tamed. The three points are examples you can move or delete.*
 
 <img src="screenshots/demos/voice-harsh.webp" width="800" alt="A sung voice playing in Spectral Temper. One point is dragged onto a harsh spot at 3.4 kHz, and the coral cut comes and goes with the singing">
 
@@ -33,7 +33,7 @@ ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/mai
 
 <img src="screenshots/demos/drag-and-drop.webp" width="600" alt="Double-clicking the gold line on a peak, pulling the point down, then holding Listen and sweeping to find the note">
 
-**Threshold** sets how soon it cuts, **Depth** how strongly, and **Max cut** is the limit.
+**Threshold** sets how soon it cuts, **Depth** how strongly, and **Max cut** is the limit. In the bass, Heron can cut much deeper than a high Max cut.
 
 ## Points
 

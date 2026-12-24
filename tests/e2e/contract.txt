@@ -192,7 +192,7 @@ moves | * | * | beside the point | Point Listens to oct, 0 to 3 | 219=0 27=8 | 2
 silent | Engine | every line above runs in Live and in Efficient
 silent | Filter type | every line above runs in every filter
 # Exceptions. Each one has a ceiling and a row in contract-decisions.txt.
-except | Heron | limit*a note at 100 Hz* | 0.9 | the original filter passes Max cut by up to 0.8 dB in the lows
+except | Heron | limit*a note at 100 Hz* | 0.9 | the original filter passes Max cut by 0.8 dB on this line, and by more on other low notes; the bass sweep holds those
 # Known faults of Canopy and Swallow, as 1.6.1 shipped them. They are not promises kept. Each may not get worse, and its
 # line must go when it is repaired. None of them covers Heron.
 except | Canopy | drawn Canopy Efficient, a Mid point: Sharpness 0 to 100% | 1.66 | in 1.6.1 already, measured 2026-12-24: misses by 1.56; waiting for a decision

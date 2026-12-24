@@ -40,7 +40,7 @@ Draw a box around the points, or hold Shift and click them. Freq, Thresh, Q and 
 | Filter type | Heron for steady peaks, Canopy for broad changes, Swallow for peaks that move. |
 | Sharpness | Softer spreads a cut. Sharper concentrates it around a peak and tightens the shelf transition. |
 | Depth | Scales the overall reduction. Zero leaves the signal uncut. |
-| Max cut | Ceiling on the deepest cut across the whole instance (0–24 dB). With **Link left/right** below 100%, Threshold and a Mid or Side point can each cut this much, so together up to twice as deep. |
+| Max cut | Ceiling on the deepest cut across the whole instance (0–24 dB). With **Link left/right** below 100%, Threshold and a Mid or Side point can each cut this much, so together up to twice as deep. Set high, Heron can cut the bass much deeper, and the curve does not show it. |
 | Knee | How gradually gain reduction starts above the line (0–24 dB). |
 | Speed and Timing | Set how quickly a cut builds and recovers (**Attack** and **Release** in **Advanced**). Use a longer release if the tone flutters between notes. |
 | Lows slower | **Advanced.** Gives low frequencies more time to settle. |

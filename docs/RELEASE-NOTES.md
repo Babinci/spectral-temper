@@ -4,7 +4,7 @@ This version repairs Heron, the default filter. **Sharpness** now does what its 
 
 ## Before you update
 
-- **Projects that use Heron will sound different.** That goes for every version from 1.0 to 1.6.1, and Heron is the default filter. Keep a copy of a project you have already finished, or render it first. Canopy and Swallow sound the same as in 1.6.1.
+- **Projects that use Heron will sound different.** That goes for every version from 1.0 to 1.6.1, and Heron is the default filter. Expect deeper cuts than in 1.6.1, also in the four Heron presets. If it is too much, raise **Threshold** or lower **Max cut**. Keep a copy of a project you have already finished, or render it first. Canopy and Swallow sound the same as in 1.6.1.
 - **Restart your DAW once after Update**, before you add another copy of the plug-in.
 - **A VST3 or CLAP project saved here needs 1.6.1 or newer.** 1.5.0 and older open the plug-in with its starting values.
 - **The REAPER script updates in ReaPack**, not with the Update button.
@@ -23,9 +23,11 @@ This version repairs Heron, the default filter. **Sharpness** now does what its 
 
 ## Good to know
 
-In the bass Heron can’t cut as narrow as higher up. Below about 200 Hz the curve can be off by 1 to 3 dB, and a cut can go deeper than **Max cut**: by up to 6 dB at 18 dB, and by up to 15 dB at 24 dB. At 3 dB it stays within 1 dB.
+**In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, and the curve does not show it. With Max cut at 3 dB, where a new copy starts, the difference is small. Heron also can’t cut as narrow there as higher up.
 
-With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to **Max cut**, so together they can go twice as deep, and a bit more in the bass.
+**Canopy can go past Max cut too**, most of all with **Sharpness** near 100%, and its curve does not show it either. That is how it was in 1.6.1.
+
+With **Link left/right** below 100%, **Threshold** and a Mid or Side point can each cut up to **Max cut**, so together they can go twice as deep, and deeper still in the bass.
 
 Swallow still cuts only at a point, and Sharpness does not change its width. Its curve now shows exactly that.
 

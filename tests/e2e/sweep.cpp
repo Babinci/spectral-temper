@@ -3,6 +3,7 @@
 // "FAIL name | numbers", and takes a shard so tools/gate can spread the work over the processor cores.
 //   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   Canopy and Swallow: audio and cut bit-identical to the baseline
 //   sfs_sweep original  <original.jsfx> <candidate.jsfx> <shard/shards>   Heron: bit-identical to the filter it was made from
+//   sfs_sweep bass      <original.jsfx> <candidate.jsfx> <shard/shards>   Heron in the bass: past Max cut by as much as that filter, not more
 //   sfs_sweep fresh     <baseline.jsfx> <candidate.jsfx> <shard/shards>   the same for a new copy with its own start values
 //   sfs_sweep steepness <script.jsfx> <native.jsfx> <shard/shards>      point falloff and channel encoding
 //   sfs_sweep edge      <script.jsfx> <native.jsfx> <shard/shards>        shelf movement and channel encoding
@@ -15,7 +16,7 @@
 //   sfs_sweep other     <fx> <shard/shards>    removing a Mid or Side point never changes the other half
 //   sfs_sweep clicks    <fx> <shard/shards>    live channel, point and frequency switching on extreme settings
 //   sfs_sweep switch    <script.jsfx> <native.jsfx> <shard/shards>        Resolution and engine changes while playing
-//   sfs_sweep upgrade   <old.jsfx> <new.jsfx>  a project saved by an earlier release loads with the same sound
+//   sfs_sweep upgrade   <old.jsfx> <new.jsfx> <original.jsfx>  a project saved by an earlier release loads with the same sound, Heron with the original's
 #include "cases.h"
 #include <array>
 #include <cstdio>
@@ -52,6 +53,19 @@ void identity(const std::string& a,const std::string& b,const std::vector<int>& 
     const bool same=x.gr.size()==y.gr.size(); if(same) for(size_t k=0;k<x.gr.size();k++) gr=std::max(gr,std::abs(x.gr[k]-y.gr[k]));
     const bool ok=finite(y.out) && x.out==y.out && same && x.gr==y.gr;
     report(ok,c.name,"peak difference %.1f dBFS, cut difference %.3g dB, delay %d -> %d",db(peak),same?gr:-1.,x.pdc,y.pdc); } }
+// In the bass Heron passes Max cut, because the filter it was made from does. The excess may not grow. One line per note, limit and Resolution.
+void bass(const std::string& a,const std::string& b,Shard s){
+  const int rate=48000,n=2*rate; Fx old(a); Params defaults; for(int i=0;i<250;i++) if(ysfx_slider_exists(old.p,i)) defaults[i+1]=ysfx_slider_get_value(old.p,i);
+  old.start(rate,512); const double* saved=old.var("depth_curve"); const double behaviour=saved?*saved:0; const char* names[]={"Low","Balanced","High"};
+  for(int cap:{3,18,24}) for(int hz:{35,50,76,105,150,215,290}) for(int res:{0,1,2}) if(s.mine()){
+    Signal in{2,n,std::vector<double>(2*n)}; std::mt19937 g(5); std::normal_distribution<double> N(0,1); for(int i=0;i<n;i++) in.x[i]=in.x[n+i]=.12*std::sin(2*M_PI*hz*i/rate)+.002*N(g);
+    const auto cut=[&](const Audio& y){ double p=0,q=0,P=0,Q=0; for(int i=rate;i<n;i++){ const double t=2*M_PI*hz*i/rate; p+=y[i]*std::sin(t); q+=y[i]*std::cos(t); P+=in.x[i]*std::sin(t); Q+=in.x[i]*std::cos(t); } return db(std::hypot(P,Q)/std::hypot(p,q)); };
+    double was=-99,now=-99,grown=-99,peak=0; bool sane=true;
+    for(int point:{0,1}) for(int sharp:{75,145}) for(int eff:{0,1}){
+      Params p{{1,100},{2,point?20.:-20.},{4,0},{8,(double)sharp},{14,(double)cap},{18,(double)res},{152,(double)eff},{186,0},{24,(double)point},{25,(double)hz},{26,-36},{27,.8}}; for(int k=1;k<32;k++) p[24+4*k]=0;
+      for(auto& [k,v]:defaults) p.emplace(k,v); const Case c{"",rate,512,&in,{{0,p}},{}}; const auto x=render(a,c,false).out,y=render(b,c,false,behaviour).out;
+      const double u=cut(x)-cap,v=cut(y)-cap; was=std::max(was,u); now=std::max(now,v); grown=std::max(grown,v-u); peak=std::max(peak,peakdiff(x,y,n,0)); sane&=finite(y); }
+    report(sane && grown<.01 && db(peak)<-140,"bass "+std::to_string(hz)+" Hz, Max cut "+std::to_string(cap)+", "+names[res],"%.2f dB past Max cut, the original %.2f, grown by %.3f, sound differs by %.1f dBFS",now,was,grown,db(peak)); } }
 // What a new copy sounds like, against a new copy of the reference. "identity" gives the new build the old project's
 // behaviour and start values, so it cannot see a change that only new copies get.
 void fresh(const std::string& a,const std::string& b,Shard s){
@@ -762,15 +776,16 @@ void switching(const std::string& js,const std::string& emb,Shard s,bool grouped
 }
 
 // The old script saves, the new one loads: every setting kept, new settings at their defaults, the same audio.
-void upgrade(const std::string& before,const std::string& now){
+// Heron changed its sound in 1.6.2 on purpose: such a project owes its sound to the original filter with the project's settings.
+void upgrade(const std::string& before,const std::string& now,const std::string& original){
   const int old_count=[&]{ Fx a(before); int n=0; while(n<385 && ysfx_slider_exists(a.p,n)) n++; return n; }();
   std::mt19937 g(4); auto pick=[&](double lo,double hi){ return std::uniform_real_distribution<double>(lo,hi)(g); };
-  for(int project=0;project<6;project++){
-    Fx a(before),b(now);
+  for(int project=0;project<12;project++){ const bool heron=project>=6;
+    Fx a(before),b(now),o(original);
     // A busy project: every control moved, 8 points, both engines and all Resolutions over the six projects.
     for(int i=0;i<old_count;i++){ ysfx_slider_range_t r; ysfx_slider_get_range(a.p,i,&r);
       double v=pick(r.min,r.max); if(ysfx_slider_is_enum(a.p,i)) v=std::floor(v+.5); else v=(float)v;
-      ysfx_slider_set_value(a.p,i,i>=23 && i<151 && (i-23)%4==0 ? (i-23)/4<8 : i==22||i==152 ? 0 : i==17 ? project%3 : i==151 ? project%2 : i==1 ? -3 : i==4 ? 100 : i==250 ? 1+project%2 : v); }
+      ysfx_slider_set_value(a.p,i,i>=23 && i<151 && (i-23)%4==0 ? (i-23)/4<8 : i==22||i==152 ? 0 : i==17 ? project%3 : i==151 ? project%2 : i==1 ? -3 : i==4 ? 100 : i==250 ? (heron ? 0 : 1+project%2) : heron && i==185 ? std::floor(v) : v); }   // the original counts Lookahead in whole ms
     // Load the project stopped, then start playback. ysfx defaults to playing.
     // A running instance deliberately defers a Lookahead edit until restart.
     const ysfx_time_info_t stopped{120,0,0,0,{4,4}}, playing{120,1,0,0,{4,4}};
@@ -791,11 +806,13 @@ void upgrade(const std::string& before,const std::string& now){
       const int from=native && i==282 ? 250 : i;
       const bool saved=from<old_count && !(native && i==250);
       wrong+=ysfx_slider_get_value(b.p,i)!=(saved ? ysfx_slider_get_value(a.p,from) : r.def); }
-    ysfx_set_time_info(a.p,&playing); ysfx_set_time_info(b.p,&playing);
+    if(heron){ for(int i=0;i<250;i++) if(ysfx_slider_exists(o.p,i)) o.set(i+1,i==185 && project%2==0 ? 0 : ysfx_slider_get_value(b.p,i));   // since 1.6 Live has no delay, whatever Lookahead says
+      ysfx_set_time_info(o.p,&stopped); o.start(48000,128); if(auto* c=o.var("depth_curve")) *c=*a.var("depth_curve"); }
+    Fx& was=heron?o:a; ysfx_set_time_info(was.p,&playing); ysfx_set_time_info(b.p,&playing);
     const Signal& x=signals().dense; const long n=x.n; Audio y(x.x),z(x.x); int da=0,db_=0;
-    for(long i=0;i+128<=n;i+=128){ double* p[2]={y.data()+i,y.data()+n+i}; double* q[2]={z.data()+i,z.data()+n+i}; a.run(p,2,128); b.run(q,2,128); da=a.delay(); db_=b.delay(); }
+    for(long i=0;i+128<=n;i+=128){ double* p[2]={y.data()+i,y.data()+n+i}; double* q[2]={z.data()+i,z.data()+n+i}; was.run(p,2,128); b.run(q,2,128); da=was.delay(); db_=b.delay(); }
     double peak=0; const long shift=std::max(da,db_); for(int c=0;c<2;c++) for(long i=0;i+shift<n-128;i++) peak=std::max(peak,std::abs(y[c*n+i+da]-z[c*n+i+db_]));
-    report(wrong==0 && da==db_ && finite(y) && finite(z) && db(peak)<-120,"project "+std::to_string(project+1)+" from a "+std::to_string(old_count)+"-parameter version","%d settings differ, audio differs by %.1f dBFS, delay %d -> %d",wrong,db(peak),da,db_); } }
+    report(wrong==0 && da==db_ && finite(y) && finite(z) && db(peak)<-120,(heron?"Heron project ":"project ")+std::to_string(project%6+1)+" from a "+std::to_string(old_count)+"-parameter version","%d settings differ, audio differs by %.1f dBFS, delay %d -> %d",wrong,db(peak),da,db_); } }
 
 // Shape & channel as a lane that glides. On its way from one shape to the next it passes numbers that mean something
 // else since 1.6. A project of an earlier version must not hear that, a shelf made since must keep its sound.
@@ -832,15 +849,17 @@ void glides(const std::string& before,const std::string& now){
 
 int main(int argc,char** argv) try {
   const std::string cmd=argc>2 ? argv[1] : "";
-  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="original" || cmd=="fresh" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
+  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="hand" || cmd=="identity" || cmd=="original" || cmd=="bass" || cmd=="fresh" || cmd=="null" || cmd=="several" || cmd=="bells" || cmd=="switch" || cmd=="upgrade";
   require(argc>(two?3:2),"usage: see the top of sweep.cpp");
-  const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1";
+  require(cmd!="upgrade" || argc>4,"upgrade needs the original filter");
+  const std::string last=cmd!="upgrade" && argc>(two?4:3) ? argv[two?4:3] : "0/1";
   const bool grouped=!last.empty() && last[0]=='g';
   const std::string frac=grouped?last.substr(1):last;
   const auto slash=frac.find('/');
   const Shard s{std::stoi(frac),std::stoi(frac.substr(slash+1))};
   if(cmd=="identity") identity(argv[2],argv[3],{1,2},s);
   else if(cmd=="original") identity(argv[2],argv[3],{0},s);
+  else if(cmd=="bass") bass(argv[2],argv[3],s);
   else if(cmd=="fresh") fresh(argv[2],argv[3],s);
   else if(cmd=="steepness") steepness(argv[2],argv[3],s);
   else if(cmd=="edge"){ edge(argv[2],argv[3],s); lower(argv[2],argv[3],s); }
@@ -853,7 +872,7 @@ int main(int argc,char** argv) try {
   else if(cmd=="other") other(argv[2],s);
   else if(cmd=="clicks") clicks(argv[2],s);
   else if(cmd=="switch") switching(argv[2],argv[3],s,grouped);
-  else if(cmd=="upgrade") upgrade(argv[2],argv[3]),glides(argv[2],argv[3]);
+  else if(cmd=="upgrade") upgrade(argv[2],argv[3],argv[4]),glides(argv[2],argv[3]);
   else require(false,"unknown command "+cmd);
   return failures?1:0;
 } catch(const std::exception& e){ std::printf("FAIL %s | stopped\n",e.what()); return 2; }

@@ -1,7 +1,7 @@
 # Decisions about contract.txt. Every exception needs a row, and so does every promise that changes or leaves.
 # date | the line it is about, * for any text, as contract_rules.py names it | what changes | why
 # "Known limit" and "by design" are not reasons. Say who loses what in the sound, and why that is right.
-2026-12-23 | except / Heron / limit*a note at 100 Hz* | Heron may pass Max cut by up to 0.9 dB near 100 Hz | the original filter does it (0.8 dB), and Heron keeps the sound of the original filter exactly
+2026-12-23 | except / Heron / limit*a note at 100 Hz* | Heron may pass Max cut by up to 0.9 dB on the lines at 100 Hz. On other low notes it passes it by far more, and the bass sweep holds that | the original filter does it (0.8 dB on these lines), and Heron keeps the sound of the original filter exactly
 2026-12-24 | cut / Heron / * / two shelves / * | Heron's shelf numbers come from the repaired filter, not from 1.6.1 | 1.6.1 cut about 3 dB there at any Sharpness, which was the fault. A shelf is the Threshold line over one side of the range: Threshold alone cuts the same peak by 16.8 dB at Sharpness 50% and 16.1 dB at 100%
 2026-12-24 | except / Canopy / drawn * | the curve may be off by up to 5.5 dB, each line with its own ceiling | known fault of 1.6.1, waiting for a decision. The window shows less cut than there is
 2026-12-24 | except / Canopy / limit * | up to 16.4 dB past Max cut, each line with its own ceiling | known fault of 1.6.1, waiting for a decision. Whoever trusts Max cut loses more of the sound than allowed. A repair changes how Canopy sounds

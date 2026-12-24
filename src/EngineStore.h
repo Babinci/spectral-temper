@@ -105,7 +105,7 @@ public:
         const auto ext = engineExtFor(os);
         const auto tmp = dir.getChildFile("probe-" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ext);
         if (!writeWhole(tmp, data.getData(), data.getSize())) {
-            out.result = juce::Result::fail("Cannot write the engine file. Is the disk full?");
+            out.result = juce::Result::fail("Cannot write the engine file. Check the free space and that the folder can be written");
             return out;
         }
         tmp.setExecutePermission(true);

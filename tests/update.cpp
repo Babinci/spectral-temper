@@ -230,6 +230,19 @@ static int run(const juce::StringArray& a) {
     o.shimAbi = SFS_SHIM_ABI;
     o.engines = o.home.getChildFile(".config/Spectral Temper/engines");
     if (a[6] == "windows") o.os = Os::Windows;  // installer path: saved and verified, not opened
+    if (a[7] == "close") {   // the last plug-in is deleted while the server keeps silent
+        auto live = std::make_unique<Updater>(o);
+        live->check();
+        for (int i = 0; i < 600 && live->snapshot().state != Updater::State::available && i * 10 < 1500; ++i) juce::Thread::sleep(10);
+        live->install();
+        juce::Thread::sleep(500);
+        const auto busy = live->snapshot().state;
+        const auto t = juce::Time::getMillisecondCounter();
+        live.reset();
+        std::cout << (busy == Updater::State::checking || busy == Updater::State::installing ? "busy, " : "idle, ")
+                  << "closed in " << juce::Time::getMillisecondCounter() - t << " ms\n";
+        return 0;
+    }
     Updater u(o);
     const auto started = juce::Time::getMillisecondCounter();
     u.runCheck();

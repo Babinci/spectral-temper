@@ -8,7 +8,8 @@ no restart; changed shim ABI: falls back to staging binary + restart; bad engine
 checksum: nothing installed), then verifies a headless host start loads the
 installed engine library and ignores a tampered one.
 """
-import hashlib, http.server, io, json, os, shutil, socket, subprocess, sys, tarfile, tempfile, threading, time
+import hashlib, http.server, io, json, os, re, shutil, socket, subprocess, sys, tarfile, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 updater, hostexe, built, new_eng_path, bad_abi_path = map(Path, sys.argv[1:6])
@@ -168,6 +169,35 @@ for kind, expect in [("badsum", "Checksum mismatch, nothing was installed"),
     out, took = run(api(kind), OLD, home, 2000)
     check(expect in out and tree(home) == before and not (work / "escaped").exists(),
           f"{kind}: '{expect}', installed copies unchanged ({took:.1f} s)")
+
+# Closing the project while the server keeps silent must not hold the host up.
+for kind, what in [("hang", "the check"), ("stall", "the download")]:
+    home = fresh_home("close-" + kind)
+    env = {**os.environ, "HOME": str(home)}; env.pop("XDG_CONFIG_HOME", None)
+    out = subprocess.run([updater, "run", api(kind), OLD, str(home), "8000", "linux", "close"], capture_output=True, text=True, env=env, timeout=120).stdout
+    took = int(re.search(r"closed in (\d+) ms", out).group(1))
+    check(out.startswith("busy") and took < 3000, f"closing during {what}: {out.strip()}")
+
+# Several hosts press Update at the same moment.
+home = fresh_home("together")
+with ThreadPoolExecutor(6) as pool:
+    outs = [o for o, _ in pool.map(lambda _: run(api("engine"), OLD, home), range(6))]
+folder = home / ".config/Spectral Temper/engines"
+m = json.loads((folder / "current.json").read_text())
+check(all("live in every open instance" in o for o in outs) and (folder / m["file"]).read_bytes() == new_eng and m["sha256"] == sha(new_eng)
+      and not [p for p in folder.iterdir() if p.name.startswith("probe-") or p.name.endswith(".tmp")],
+      f"six updates at the same moment: all report success, one whole engine, nothing left over ({sum('live in every' in o for o in outs)} of 6)")
+
+# Folders that cannot be written.
+for part in ("engines", ".vst3"):
+    home = fresh_home("locked" + part)
+    folder = home / (".config/Spectral Temper/engines" if part == "engines" else part)
+    folder.mkdir(parents=True, exist_ok=True)
+    before = tree(home)
+    folder.chmod(0o555)
+    out, _ = run(api("engine" if part == "engines" else "good"), OLD, home)
+    folder.chmod(0o755)
+    check("Install failed" in out and tree(home) == before, f"folder {part} is read-only: {out.strip().splitlines()[-1]}; nothing changed")
 
 home = fresh_home("windows")
 out, _ = run(api("good"), OLD, home, 4000, "windows")

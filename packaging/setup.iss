@@ -2,14 +2,14 @@
 [Setup]
 AppId=com.babinci.spectralflexshaper
 AppName=Spectral Temper
-AppVersion=1.6.3
+AppVersion=1.6.4
 AppPublisher=Babinci
 VersionInfoCompany=Babinci
 VersionInfoDescription=Spectral Temper Installer
 VersionInfoProductName=Spectral Temper
-VersionInfoProductVersion=1.6.3.0
-VersionInfoProductTextVersion=1.6.3
-VersionInfoVersion=1.6.3.0
+VersionInfoProductVersion=1.6.4.0
+VersionInfoProductTextVersion=1.6.4
+VersionInfoVersion=1.6.4.0
 VersionInfoCopyright=Copyright 2026 Babinci and contributors
 AppSupportURL=https://github.com/Babinci/spectral-temper
 DefaultDirName={autopf}\Babinci\Spectral Temper

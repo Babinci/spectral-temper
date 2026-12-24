@@ -1,5 +1,15 @@
 # Spectral Temper
 
+## 1.6.4
+
+**Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays: the old setting fades into the new one in 3 ms. Before, each change was a small jump you could hear as clicks.
+
+**Switching a Swallow point is smooth too.** The same short fade covers switching it on or off, deleting it, and changing its channel or shape.
+
+**Heron needs less processor in Live on Linux and Intel Macs**, about 11 percent less when I measured it on Linux. Windows and Apple silicon get lighter in Efficient only.
+
+**Your projects sound the same**, except in the moments when a Swallow point changes. [Release notes](docs/RELEASE-NOTES.md)
+
 ## 1.6.3
 
 **Max cut starts at 24 dB**, the top of its range, instead of 3 dB. A new copy can cut much deeper from the start. Lower **Max cut** when you want less. Double-click on it and the **Init** preset go to 24 dB too.

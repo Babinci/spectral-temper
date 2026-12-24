@@ -1,2 +1,3 @@
 # A filter changes its sound only with a line here. tools/filter_lock.py explains it.
 # version | filter (Heron, Canopy or Swallow) | date and time, as 2026-12-24 08:30 | "the decision, word for word"
+1.6.4 | Swallow | 2026-12-24 14:32 | "Yes" to "May the next Spectral Temper include both Swallow repairs: no click when moving a point, no jump when switching or changing it?"

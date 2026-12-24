@@ -18,9 +18,9 @@ Pull the gold **Threshold** line down and it finds the harsh frequencies by itse
 
 **Sharpness** sets how wide each cut is. With Heron, the default filter, a cut at 2 kHz is at least 1.5 octaves wide at 0% and at most a fifth of an octave at 100%. You can ease a whole area or take out one ringing note. With Swallow, **Q** sets the width instead. The CUT meter shows the deepest cut at one frequency. Coral on the graph shows how wide it reaches.
 
-**1.6.3** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
+**1.6.4** • VST3, CLAP and REAPER JSFX for Windows, macOS and Linux • Stereo • Open source
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.3/SHA256SUMS)
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.4/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 
@@ -111,7 +111,7 @@ The pictures are silent recordings of the plug-in window. The moving pictures we
 ## Compatibility and honest limits
 
 - **Same sound in JSFX, VST3 and CLAP.** Stereo inserts in all three formats. In the REAPER JSFX, a point’s **Max cut**, **Edge** and threshold below −36 dB are saved with the project but have no automation envelope. In the VST3 and CLAP you can automate every point control. The ReaPack script keeps its original filename inside `Effects/` so updates do not break saved sessions. [Parameter and delay details](docs/FILTER-DESIGN.md)
-- **Projects.** Projects that use Heron and were saved before 1.6.2 will sound different, because 1.6.2 repaired that filter. A VST3 or CLAP project saved with 1.6.3 needs 1.6.1 or newer: 1.5.0 and older open the plug-in with its starting values. Keep a copy of the project before you update.
+- **Projects.** Projects that use Heron and were saved before 1.6.2 will sound different, because 1.6.2 repaired that filter. A VST3 or CLAP project saved with 1.6.4 needs 1.6.1 or newer: 1.5.0 and older open the plug-in with its starting values. Keep a copy of the project before you update.
 - **Testing.** Live-tested in REAPER `v7.86` on Linux as JSFX, VST3 and CLAP. The Windows x64 and macOS universal builds compile in CI, are **unsigned** / ad-hoc-signed (not notarized), and are not yet tested on physical Windows or Mac hardware.
 - **No Audio Unit (AU) yet.** Logic Pro needs one. Use a stereo track in hosts that separate mono and stereo inserts.
 

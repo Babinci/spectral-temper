@@ -1,5 +1,5 @@
 desc:Spectral Temper
-version:1.6.3
+version:1.6.4
 author:Wojtek
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Wojtek and contributors
@@ -5853,7 +5853,7 @@ function guide_text(n) (
   n==36 ? guide_lines("Delta","Hear","Only what is being taken away.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Mix and Output do not change it. Click again to leave.");
   n==37 ? (
     guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates are under the download icon beside ?. Click ? again to close.");
-    #guide_title="Help   -   Spectral Temper 1.6.3";
+    #guide_title="Help   -   Spectral Temper 1.6.4";
   );
   n==38 ? guide_lines("Tilt on / off","Hear","The result with and without the tone balance put back.","Note","Your Tilt amount is remembered when you turn it back on.","","","","");
   n==40 ? guide_lines("The gold line","Hear","Anything that sticks out above this line is tamed.","Down","Drag it down: more is tamed everywhere.","Up","Drag it up: only the strongest spikes are tamed.","Point","Double-click the line to bend it at one spot.");
@@ -5963,7 +5963,7 @@ function draw_help_card(n) local(rows,vis_rows,kw,maxw,max_tw,tw,th,w,h,x,y,rh,r
     format_value(n);
     label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,#value);
   ) : n==55 ? (
-    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.3");
+    label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.4");
   );
   ink(c_hair,.65); gfx_rect(x+floor(14*k),y+floor(30*k),w-floor(28*k),1);
   ry=y+floor(36*k);

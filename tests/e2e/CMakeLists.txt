@@ -2,7 +2,11 @@
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine.py" "${ysfx_SOURCE_DIR}"
     "${CMAKE_CURRENT_BINARY_DIR}/sfs_lab.cpp" COMMAND_ERROR_IS_FATAL ANY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS engine.py)
-foreach(tool IN ITEMS sweep twin contract)
+set(lab_tools sweep twin contract)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND lab_tools drag)
+endif()
+foreach(tool IN LISTS lab_tools)
     add_executable(sfs_${tool} EXCLUDE_FROM_ALL ${tool}.cpp "${CMAKE_CURRENT_BINARY_DIR}/sfs_lab.cpp" "${CMAKE_CURRENT_BINARY_DIR}/sfs_lab_file.cpp")
     target_include_directories(sfs_${tool} PRIVATE $<TARGET_PROPERTY:ysfx-private,INCLUDE_DIRECTORIES>)
     target_compile_definitions(sfs_${tool} PRIVATE $<TARGET_PROPERTY:ysfx-private,COMPILE_DEFINITIONS>)

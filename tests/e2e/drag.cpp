@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linux offline test. Fork at each edit for a sample-exact "held control"
 // reference including the noise, tracker history and current detector state.
+// sfs_drag SCRIPT [test|still|bench] [optional raw output] [filter index]
+// Columns: filter, timing, signal, control, hits above -60 dBFS, largest
+// onset dBFS, max step, RMS change, delay samples, process CPU ms.
+// Control order: frequency, global Depth, Q, point threshold, point Depth.
+// In bench mode the two cases are moving frequency and a stationary point.
 #include "cases.h"
 #include <sys/wait.h>
 #include <unistd.h>
@@ -10,8 +15,10 @@ using namespace std;
 constexpr int N=3072, rate=48000;
 struct Block { double l[N],r[N]; };
 void process(Fx& f,Block& b){
-    for(int j=0;j<N;j+=256){double* p[]={b.l+j,b.r+j};
-    f.run(p,2,256);}
+    for(int j=0;j<N;j+=256){
+        double* p[]={b.l+j,b.r+j};
+        f.run(p,2,256);
+    }
 }
 void held(Fx& f,Block& b){
     int fd[2]; require(pipe(fd)==0,"pipe");
@@ -34,6 +41,7 @@ int main(int argc,char** argv){
     string mode=argc>2?argv[2]:"test";
     bool bench=mode=="bench",still=mode=="still";
     FILE* dump=argc>3 && *argv[3]?fopen(argv[3],"wb"):nullptr;
+    if(argc>3 && *argv[3])require(dump,"open dump");
     int failures=0;
     for(int sig=bench?2:0;sig<3;sig++){
         vector<Block> input(80);
@@ -50,7 +58,7 @@ int main(int argc,char** argv){
             double voice=.15*sin(v)+.08*sin(2*v)+.19*sin(3*v)+.05*sin(6*v)+.03*sin(11*v);
             input[i/N].l[i%N]=input[i/N].r[i%N]=sig==0?.4*sin(417*t):sig==1?voice:pink;
         }
-        for(int ft=bench?2:0;ft<3;ft++)for(int md=0;md<2;md++)for(int a=0;a<(bench?2:still?1:4);a++){
+        for(int ft=bench?2:0;ft<3;ft++)for(int md=0;md<2;md++)for(int a=0;a<(bench?2:still?1:5);a++){
             if(argc>4 && ft!=atoi(argv[4]))continue;
             Fx f(argv[1]); f.start(rate,256);
             for(int i=0;i<32;i++)f.set(24+i*4,i==0);
@@ -67,6 +75,7 @@ int main(int argc,char** argv){
                     if(a==1)f.set(1,100*x);
                     if(a==2)f.set(27,.4*pow(80.,x));
                     if(a==3)f.set(26,-36+60*x);
+                    if(a==4)f.set(154,200*x);
                 }
                 auto start=clock(); process(f,b);cpu+=clock()-start;
                 if(dump)require(fwrite(&b,sizeof b,1,dump)==1,"write");
@@ -85,7 +94,11 @@ int main(int argc,char** argv){
             if(still){fwrite(&ft,sizeof ft,1,stdout);int delay=f.delay();fwrite(&delay,sizeof delay,1,stdout);continue;}
             printf("%d %d %d %d %d %.2f %.6f %.6f %d %.3f\n",ft,md,sig,a,hits,20*log10(peak+1e-15),step,sqrt(energy/(24*N)),f.delay(),1000.*cpu/CLOCKS_PER_SEC);
             fflush(stdout);
-            if(!bench && ft==2 && (a==0||a==2))failures+=hits;
+            if(!bench && ft==2){
+                require(energy>1e-10,"Swallow edit did not affect the sound");
+                require(f.delay()==0,"unexpected Swallow latency");
+                failures+=hits;
+            }
         }
     }
     if(dump)require(fclose(dump)==0,"close");

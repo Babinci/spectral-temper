@@ -444,6 +444,15 @@ class Gate:
                          f"help card seen after {seen:.2f} s, before={help_pixels} after={help_left}, menu seen after {changed:.2f} s, opaque menu px={opaque_count}, white corners={white_corners}"):
                 self.keep(f"{FORMATS[k]}-menu-overlap", before=before, with_menu=with_menu)
 
+    def listed(self, mark, since, limit=5.0):
+        """Seconds from the release until REAPER lists the edit after MARK, or None when it never does.
+        An undo before that goes one step too far, in all three formats and on a quiet computer too."""
+        while self.lua("return tostring(reaper.Undo_CanUndo2(0))") == mark:
+            if time.monotonic() - since > limit:
+                return None
+            time.sleep(0.03)
+        return time.monotonic() - since
+
     def listen_drag(self):
         """Quasi-mode headphones E2E: click->on/off, hold->momentary, press-drag-release->off+freq moved, latched+drag->stays on, 1 undo."""
         self.reopen()
@@ -514,6 +523,7 @@ class Gate:
                 time.sleep(0.04)
             mint_mid_drag = mint_border(self.r.shot(wid)[-H:, :W].astype(int))
             self.r.xdo("mouseup", 1)
+            released = time.monotonic()
             time.sleep(0.6)
             self.r.xdo("mousemove", 2500, 1450)
             time.sleep(0.15)
@@ -521,6 +531,7 @@ class Gate:
             g_mom = float(self.lua("return read(25)")[k])
             mom_img = self.r.shot(wid)[-H:, :W].astype(int)
             mint_mom_rel = mint_border(mom_img)
+            listed = [self.listed(mark, released)]
             self.lua("reaper.Undo_DoUndo2(0)")
             time.sleep(0.5)
             f_mom_undo = float(self.lua("return read(24)")[k])
@@ -533,10 +544,12 @@ class Gate:
                 self.r.xdo("mousemove", ox + lcx + round(dx_oct * s / 10), oy + lcy)
                 time.sleep(0.04)
             self.r.xdo("mouseup", 1)
+            released = time.monotonic()
             time.sleep(0.6)
             f_lat = float(self.lua("return read(24)")[k])
             lat_img = self.r.shot(wid)[-H:, :W].astype(int)
             mint_lat_rel = mint_border(lat_img)
+            listed.append(self.listed(mark, released))
             self.lua("reaper.Undo_DoUndo2(0)")
             time.sleep(0.5)
             f_lat_undo = float(self.lua("return read(24)")[k])
@@ -553,7 +566,7 @@ class Gate:
             mint_body = mint_border(self.r.shot(wid)[-H:, :W].astype(int))
             short_click(ox + 80, oy + 540)
             mint_empty = mint_border(self.r.shot(wid)[-H:, :W].astype(int))
-            ok = (mint_before == 0 and mint_click_on > 500 and mint_click_off == 0
+            ok = (None not in listed and mint_before == 0 and mint_click_on > 500 and mint_click_off == 0
                   and mint_hold_mid > 500 and mint_hold_rel == 0
                   and mint_mid_drag > 500 and mint_mom_rel == 0
                   and 1880.0 <= f_mom <= 2120.0 and abs(g_mom - (-10.0)) < 0.05 and abs(f_mom_undo - 1000.0) < 1.0
@@ -562,7 +575,8 @@ class Gate:
             if not check(f"{FORMATS[k]} headphones quasi-mode click/hold/momentary/latched/undo", ok,
                          f"click={mint_click_on}/{mint_click_off} hold={mint_hold_mid}/{mint_hold_rel} "
                          f"mom={f_mom:.0f}Hz(mid={mint_mid_drag},rel={mint_mom_rel},undo={f_mom_undo:.0f}) "
-                         f"lat={f_lat:.0f}Hz(rel={mint_lat_rel},undo={f_lat_undo:.0f}) body={mint_body} empty={mint_empty}"):
+                         f"lat={f_lat:.0f}Hz(rel={mint_lat_rel},undo={f_lat_undo:.0f}) body={mint_body} empty={mint_empty} "
+                         f"undo step listed after {' and '.join('more than 5' if s is None else f'{s:.2f}' for s in listed)} s"):
                 self.keep(f"{FORMATS[k]}-listen-drag", before=before_img, mom=mom_img, lat=lat_img)
 
     def one_undo(self):
@@ -589,7 +603,9 @@ class Gate:
                     # REAPER lists a marker only when something changed with it.
                     self.lua(f"reaper.GetSetMediaTrackInfo_String(track(0),'P_NAME','{mark}',true) reaper.Undo_OnStateChangeEx2(0,'{mark}',-1,-1)")
                     action()
+                    released = time.monotonic()
                     time.sleep(1.5)
+                    self.listed(mark, released)   # a step that never comes gives 0 steps below
                     moved = float(self.lua(f"return read({slider})")[k])
                     n = 0
                     while n < 9 and self.lua("return tostring(reaper.Undo_CanUndo2(0))") != mark:

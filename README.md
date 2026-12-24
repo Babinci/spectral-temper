@@ -112,6 +112,7 @@ The pictures are silent recordings of the plug-in window. The moving pictures we
 
 - **Same sound in JSFX, VST3 and CLAP.** Stereo inserts in all three formats. In the REAPER JSFX, a point’s **Max cut**, **Edge** and threshold below −36 dB are saved with the project but have no automation envelope. In the VST3 and CLAP you can automate every point control. The ReaPack script keeps its original filename inside `Effects/` so updates do not break saved sessions. [Parameter and delay details](docs/FILTER-DESIGN.md)
 - **Projects.** Projects that use Heron and were saved before 1.6.2 will sound different, because 1.6.2 repaired that filter. A VST3 or CLAP project saved with 1.6.4 needs 1.6.1 or newer: 1.5.0 and older open the plug-in with its starting values. Keep a copy of the project before you update.
+- **Undo right after a drag.** REAPER needs a moment, up to about a second, to put a drag on its undo list. An undo pressed sooner can go one step too far. This happens in the script, the VST3 and the CLAP, and it did in 1.6.3 too. Wait a second after a drag before you press undo.
 - **Testing.** Live-tested in REAPER `v7.86` on Linux as JSFX, VST3 and CLAP. The Windows x64 and macOS universal builds compile in CI, are **unsigned** / ad-hoc-signed (not notarized), and are not yet tested on physical Windows or Mac hardware.
 - **No Audio Unit (AU) yet.** Logic Pro needs one. Use a stereo track in hosts that separate mono and stereo inserts.
 

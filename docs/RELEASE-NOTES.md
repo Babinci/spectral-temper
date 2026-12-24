@@ -20,6 +20,8 @@
 
 ## Good to know
 
+**Undo right after a drag.** REAPER needs a moment, up to about a second, to put a drag on its undo list. An undo pressed sooner can go one step too far. This happens in the script, the VST3 and the CLAP, and it did in 1.6.3 too. Wait a second after a drag before you press undo.
+
 **In the bass, Heron can cut much deeper than Max cut.** This happens below about 300 Hz when **Max cut** is high, as it is in a new copy, and the curve does not show it. If the bass gets thin, lower **Max cut** or raise **Low edge** in **Advanced**.
 
 **Canopy can also pass Max cut** when **Sharpness**, or the **Sharp** of a point, is near 100%.

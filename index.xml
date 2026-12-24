@@ -3,7 +3,7 @@
   <category name="Dynamics">
     <reapack name="Spectral Flex Shaper.jsfx" type="effect" desc="Spectral Temper">
       <version name="1.6.4" author="Babinci" time="2026-12-24T14:00:00Z">
-        <changelog>Swallow points no longer click when you move them and no longer jump when you switch or change them. Heron needs less processor in Live on Linux and Intel Macs. Your projects sound the same, except in the moments when a Swallow point changes.</changelog>
+        <changelog>Swallow points no longer click when you move them and no longer jump when you switch or change them. Heron needs a little less processor in Live. Swallow takes more while its points move. Your projects sound the same, except in the moments when a Swallow point changes.</changelog>
         <source>https://raw.githubusercontent.com/Babinci/spectral-temper/v1.6.4/Effects/Spectral%20Flex%20Shaper.jsfx</source>
       </version>
       <version name="1.6.3" author="Babinci" time="2026-12-24T10:00:00Z">

@@ -2,11 +2,13 @@
 
 ## 1.6.4
 
-**Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays: the old setting fades into the new one in 3 ms. Before, each change was a small jump you could hear as clicks.
+**Swallow points move without a click.** Drag a point, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays: the old setting fades into the new one in at most 3 ms. Before, each change was a small jump you could hear as clicks.
 
 **Switching a Swallow point is smooth too.** The same short fade covers switching it on or off, deleting it, and changing its channel or shape.
 
-**Heron needs less processor in Live on Linux and Intel Macs**, about 11 percent less when I measured it on Linux. Windows and Apple silicon get lighter in Efficient only.
+**Heron needs a little less processor.** Measured on Linux in Live: about 6 percent less in the VST3 and CLAP, about 4 percent less in the REAPER script.
+
+**Swallow takes more processor while its points move**, because two settings run during the short fade: about 3 percent more with one point, up to 43 percent more with 32 points moving at once. Points that stand still cost about the same.
 
 **Your projects sound the same**, except in the moments when a Swallow point changes. [Release notes](docs/RELEASE-NOTES.md)
 

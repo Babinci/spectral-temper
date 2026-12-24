@@ -1,12 +1,13 @@
 # Spectral Temper v1.6.4
 
-**Swallow points no longer click when you move them, and no longer jump when you switch them.** The old setting fades into the new one in 3 ms.
+**Swallow points no longer click when you move them, and no longer jump when you switch them.** The old setting fades into the new one in at most 3 ms.
 
 ## What changed
 
 - **Moving a Swallow point.** Drag it, change its **Q**, **Threshold** or **Depth**, or automate them while the song plays.
 - **Switching a Swallow point.** Turn it on or off, delete it, or give it another channel or shape.
-- **Heron needs less processor in Live on Linux and Intel Macs**, about 11 percent less when I measured it on Linux. Windows and Apple silicon get lighter in Efficient only.
+- **Heron needs a little less processor.** Measured on Linux in Live: about 6 percent less in the VST3 and CLAP, about 4 percent less in the REAPER script.
+- **Swallow takes more processor while its points move**, because two settings run during the short fade: about 3 percent more with one point, up to 43 percent more with 32 points moving at once. Points that stand still cost about the same.
 
 ## Before you update
 

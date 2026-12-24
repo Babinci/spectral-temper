@@ -27,7 +27,8 @@ int main() {
     gc.pixels=pixels.data();
     gc.pixel_width=1120; gc.pixel_height=680; gc.scale_factor=1;
     static int menu_item=0; // what the next popup menu answers
-    gc.show_menu=[](void*,const char*,int32_t,int32_t)->int32_t { return menu_item; };
+    static std::string menu_words; // what it said
+    gc.show_menu=[](void*,const char* text,int32_t,int32_t)->int32_t { menu_words=text; return menu_item; };
     ysfx_gfx_setup(p,&gc);
     auto move=[&](int x,int y,int button=0) {
         now_s+=.04;
@@ -67,6 +68,7 @@ int main() {
             std::abs(ysfx_slider_get_value(p,28)-3000)>1e-3 || std::abs(ysfx_slider_get_value(p,32)-5000)>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" Init preset did not restore fresh-load curve\n"; return 1;
         }
+        if (ysfx_slider_get_value(p,13)!=24) { std::cerr<<"Failure line "<<__LINE__<<" Init sets Max cut to "<<ysfx_slider_get_value(p,13)<<" dB instead of 24\n"; return 1; }
         std::cout<<"Fresh Init defaults (200/3k/5k Hz, +20 dB) and curve-aware preset switching OK\n";
     }
     const int eng_x=int(var("engine_x")), eng_w=int(var("engine_w"));
@@ -323,6 +325,28 @@ int main() {
         if (int(std::round(ysfx_slider_get_value(p,186+slot)))/3 != want) {
             std::cerr<<"Failure line "<<__LINE__<<" chan "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1;
         }
+    }
+    // The same three in the point's menu: each line sets the channel it names, and the tick stands at that line
+    {
+        const std::string names[]={"Stereo (left and right)","Mid only (centre)","Side only (edges)"};
+        auto menu=[&](int item){ menu_item=item; now_s+=.55; move(ch_x+4,tcy); move(ch_x+4,tcy,ysfx_button_right); move(ch_x+4,tcy); menu_item=0; };
+        const double guide=var("guide"); // a menu closes the guide, and the next checks read it
+        for (int want : {1,2,0}) {
+            menu(0);
+            int item=0, at=0; // the menu counts its lines without the dividers
+            for (size_t from=0,to; from<=menu_words.size(); from=to+1) {
+                to=std::min(menu_words.find('|',from),menu_words.size());
+                if (to>from) { ++item; if (menu_words.substr(from,to-from)==names[want]) at=item; }
+            }
+            if (at) menu(at);
+            const int got=int(std::round(ysfx_slider_get_value(p,186+slot)))/3;
+            menu(0);
+            if (!at || got!=want || menu_words.find("|!"+names[want]+"|")==std::string::npos) {
+                std::cerr<<"Failure line "<<__LINE__<<" the menu line "<<names[want]<<" sets channel "<<got<<" instead of "<<want<<": "<<menu_words<<"\n"; return 1;
+            }
+        }
+        *ysfx_find_var(p,"guide")=guide;
+        std::cout<<"Stereo, Mid and Side in the point menu OK\n";
     }
 
     // Width grips, Ctrl-drag Q, grip-up Sharpness, Undo/Redo & A/B preservation

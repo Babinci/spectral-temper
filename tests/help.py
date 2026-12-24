@@ -46,6 +46,18 @@ assert ft_card, "Missing Filter type help card"
 tip = re.search(r'n==57 \? \(\s*ft_cur_t=timing_filter\(\);\s*strcpy\(#tip_str,([^\n]*)\);', src)
 assert tip and re.findall(r'"([^"]*)"', tip.group(1)) == ["Heron", "Canopy", "Swallow"], "Filter tooltip must be the names only"
 ft_text = " ".join(ft_card[0])
+# What the words mean: more Sharpness is narrower, less is wider. Swallow's Sharpness picks sounds, not a width.
+narrow, wide = r"surgical|tighter|narrow", r"wide|softer|broad"
+turns = [c for c in cards if c[0] in ("8", "54") and c[1] in ("Sharpness", "Point sharpness") and "Swallow" not in " ".join(c)]
+assert len(turns) == 2, f"Expected the Sharpness cards of the filter and of a point: {turns}"
+for c in turns:
+    says = dict(zip(c[2::2], c[3::2]))
+    assert re.search(narrow, says["Up"]) and not re.search(wide, says["Up"]), f"{c[1]} up must say narrow: {says['Up']!r}"
+    assert re.search(wide, says["Down"]) and not re.search(narrow, says["Down"]), f"{c[1]} down must say wide: {says['Down']!r}"
+# The words on the buttons that change what you hear.
+assert re.findall(r'button\(del_x,ty,del_w,thh,"([^"]*)",slider153,', src) == ["Delta"], "The Delta button has another label"
+assert re.findall(r'jj==0\?"([^"]*)":jj==1\?"([^"]*)":"([^"]*)"', src) == [("St", "M", "S")], "The Channel buttons are not St, M, S"
+assert re.findall(r'chan_k==1\?"([^"]*)":"([^"]*)"', src) == [("Mid", "Side")], "The name beside a Mid or Side point is wrong"
 for name in ("Heron", "Canopy", "Swallow"):
     assert name in ft_text, f"Filter type help missing {name}: {ft_text!r}"
 knee_card = [c for c in cards if "Knee" in c[1]]

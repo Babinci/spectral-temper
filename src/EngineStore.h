@@ -157,7 +157,7 @@ public:
         }
         const auto libName = "engine-" + safeVer + ext;
         const auto target = versionDir.getChildFile(libName);
-        if (!tmp.moveFileTo(target)) {
+        if (!replaceInOneStep(tmp, target)) {
             // If target already exists with identical content (e.g. re-installing same version), keep it.
             juce::MemoryBlock existing;
             if (!(target.existsAsFile() && target.loadFileAsData(existing)
@@ -177,7 +177,7 @@ public:
         m->setProperty("file", safeVer + "/" + libName);
         const auto jsonText = juce::JSON::toString(juce::var(m));
         const auto tmpManifest = dir.getChildFile("current.json." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-        if (!writeWhole(tmpManifest, jsonText.toRawUTF8(), jsonText.getNumBytesAsUTF8()) || !tmpManifest.moveFileTo(manifest())) {
+        if (!writeWhole(tmpManifest, jsonText.toRawUTF8(), jsonText.getNumBytesAsUTF8()) || !replaceInOneStep(tmpManifest, manifest())) {
             tmpManifest.deleteFile();
             out.result = juce::Result::fail("Cannot write the engine manifest");
             return out;

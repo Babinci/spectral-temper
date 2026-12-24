@@ -321,6 +321,24 @@ static void fullDiskCases(const juce::File& baseLib, const juce::File& newLib) {
 }
 #endif
 
+// Every open plug-in reads the manifest ten times a second, also while another one installs.
+static void manifestAlwaysThere(const juce::File& baseLib, const juce::File& newLib) {
+    const auto dir = juce::File::createTempFile("sfs-gap");
+    EngineStore store(dir);
+    juce::MemoryBlock lib[2];
+    EXPECT(baseLib.loadFileAsData(lib[0]) && newLib.loadFileAsData(lib[1]));
+    const juce::String sha[2] = {juce::SHA256(lib[0]).toHexString(), juce::SHA256(lib[1]).toHexString()};
+    EXPECT(store.install(lib[0], sha[0]).result.wasOk());
+    std::atomic<bool> done{false};
+    std::atomic<int> missing{0};
+    std::thread reader([&] { while (!done) if (store.stamp().isEmpty()) ++missing; });
+    for (int i = 1; i <= 60; ++i) EXPECT(store.install(lib[i % 2], sha[i % 2]).result.wasOk());
+    done = true;
+    reader.join();
+    EXPECT(missing == 0);
+    dir.deleteRecursively();
+}
+
 struct Client final : EngineHub::Client {
     juce::String id = "bundled", failed;
     std::atomic<int> prepared{0};
@@ -387,6 +405,7 @@ int main(int argc, char** argv) {
     swapCases();
     storeCases(juce::File(argv[1]), juce::File(argv[2]), juce::File(argv[3]), argv[4], argv[5]);
     hubCases(juce::File(argv[1]), juce::File(argv[2]), argv[4], argv[5]);
+    manifestAlwaysThere(juce::File(argv[1]), juce::File(argv[2]));
 #if JUCE_LINUX
     fullDiskCases(juce::File(argv[1]), juce::File(argv[2]));
 #endif

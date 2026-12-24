@@ -44,6 +44,18 @@ inline bool writeWhole(const juce::File& file, const void* data, size_t size) {
     return ok;
 }
 
+// Replaces `target` in one step, so another instance always finds the old file or the new one.
+// File::moveFileTo deletes the target first.
+inline bool replaceInOneStep(const juce::File& from, const juce::File& target) {
+    std::error_code moved;
+#if JUCE_WINDOWS
+    std::filesystem::rename(from.getFullPathName().toWideCharPointer(), target.getFullPathName().toWideCharPointer(), moved);
+#else
+    std::filesystem::rename(from.getFullPathName().toRawUTF8(), target.getFullPathName().toRawUTF8(), moved);
+#endif
+    return !moved;
+}
+
 struct ProbedEngine {
     uint32_t shimAbi = 0;
     uint32_t paramCount = 0;
@@ -169,14 +181,7 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         return {};
     }
     tmp.setExecutePermission(true);
-    // One step, so a copy that starts at the same moment always finds a whole file. File::moveFileTo deletes the target first.
-    std::error_code moved;
-#if JUCE_WINDOWS
-    std::filesystem::rename(tmp.getFullPathName().toWideCharPointer(), target.getFullPathName().toWideCharPointer(), moved);
-#else
-    std::filesystem::rename(tmp.getFullPathName().toRawUTF8(), target.getFullPathName().toRawUTF8(), moved);
-#endif
-    if (moved) {
+    if (!replaceInOneStep(tmp, target)) {
         tmp.deleteFile();
         juce::MemoryBlock existing;
         if (target.existsAsFile() && target.loadFileAsData(existing)

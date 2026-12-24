@@ -566,7 +566,9 @@ private:
     }
     void writeSettings(const juce::var& v) const {
         opt.settings.getParentDirectory().createDirectory();
-        opt.settings.replaceWithText(juce::JSON::toString(v));
+        const auto text = juce::JSON::toString(v);
+        const auto tmp = opt.settings.getSiblingFile(opt.settings.getFileName() + "." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
+        if (!writeWhole(tmp, text.toRawUTF8(), text.getNumBytesAsUTF8()) || !replaceInOneStep(tmp, opt.settings)) tmp.deleteFile();
     }
     static void setProperty(juce::var& v, const juce::Identifier& key, const juce::var& value) {
         if (auto* o = v.getDynamicObject()) {

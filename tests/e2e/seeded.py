@@ -150,6 +150,8 @@ BUGS = [
      "edits": [("src/UpdateText.h", 'inReaper ? "REAPER" : "your DAW"', 'inReaper ? "REAPER" : "REAPER"')]},
     {"name": "A click in the CLAP window waits for the next mouse move (1.6.4)", "stage": "reaper", "needed": PLUGINS, "parts": ("clicks",), "expect": r"^CLAP takes every click on Check",
      "edits": [("src/Plugin.cpp", "juce::MessageManager::callAsync(handleKeptEvents);", "(void)handleKeptEvents;")]},
+    {"name": "A menu without a screen crashes the host (1.6.4)", "stage": "ctest", "expect": r"CTest crash_drive",
+     "edits": [("src/Plugin.cpp", "if (juce::Desktop::getInstance().getDisplays().displays.isEmpty()) return;", "")]},
     {"name": "Update says it installed a version and does not", **UPDATE, "parts": ("this version to the next, saved Beta",), "expect": r"to the next.*: live install",
      "edits": [("src/Updater.h", "EngineStore(opt.engines).install(engine, *engineSum, opt.shimAbi, opt.os, r->version.text);", "EngineStore::InstallOutcome{};")]},
     {"name": "A drag by the headphones icon leaves no undo step", "stage": "reaper", "needed": PLUGINS, "parts": ("listen_drag",), "expect": r"^JS headphones quasi-mode .*more than 5",

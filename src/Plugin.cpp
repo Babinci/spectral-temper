@@ -795,6 +795,7 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         gc.show_menu = [](void* context, const sfs_menu_item* items, uint32_t itemCount, int32_t mx, int32_t my) {
             auto* self = static_cast<Editor*>(context);
             if (!self || !items || itemCount == 0) return;
+            if (juce::Desktop::getInstance().getDisplays().displays.isEmpty()) return;   // JUCE opens no menu without a screen, it crashes
             self->about.setVisible(false);
             self->feedback.setVisible(false);
             self->menuOpen = true;

@@ -588,7 +588,7 @@ int main(int argc, char** argv) {
     setenv("HOME", home, 1);
     unsetenv("XDG_CONFIG_HOME");
     struct Remove { juce::File f; ~Remove() { f.deleteRecursively(); } } remove{juce::File(home)};
-    unsetenv("DISPLAY");
+    setenv("DISPLAY", ":no-screen", 1);   // without a name JUCE takes :0, the desktop of the person who runs this
 #endif
     juce::ScopedJuceInitialiser_GUI gui;
     setvbuf(stdout, nullptr, _IOLBF, 0);

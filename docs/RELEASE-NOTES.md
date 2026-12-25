@@ -12,7 +12,7 @@
 - **In the VST3 and CLAP, a damaged sample from another plug-in no longer silences the sound** until you restart playback.
 - **A full disk no longer closes the host** during an update or when the CLAP starts for the first time.
 - **The Updates window says when an update needs a restart.**
-- **On Linux, a click in the CLAP window no longer waits for the mouse to move.**
+- **On Linux, a click or a wheel turn in the CLAP window no longer waits for the mouse to move.** One wheel turn could also become two undo steps.
 
 ## Before you update
 

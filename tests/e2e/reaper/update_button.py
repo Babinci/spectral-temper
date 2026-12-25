@@ -394,6 +394,7 @@ def run_case(args, case):
     log_path = rig.work / "reaper.log"
 
     pic_num = [0]
+    window, moved = [base_ver], {True: 0, False: 0}   # the version of the open windows, and the clicks that needed a mouse move
     k = case["click_k"]
     fmt = FORMATS[k]
 
@@ -420,14 +421,30 @@ def run_case(args, case):
                 if wait:
                     time.sleep(wait)
 
+            def pushed(idx, x, y, wait, taken):
+                """A click. Windows before 1.6.5 could keep it until the mouse moved (JUCE on Linux), so only there a hand
+                that moves on by a few pixels may follow. One event can get stuck like the click. It never clicks again."""
+                click(idx, x, y, 0)
+                if idx and parse_version(window[0]) < parse_version("1.6.5") and not wait_until(taken, 1):
+                    for _ in range(6):
+                        rig.xdo("mousemove_relative", 1, 0)
+                        time.sleep(0.05)
+                    moved[bool(wait_until(taken, 3))] += 1
+                if wait:
+                    time.sleep(wait)
+
             def click_opens(idx, x, y, place, wait):
                 """Click and wait until something opens at this place. A busy computer can draw it late, and the next
                 click would then hit what is under it. What never opens is not waited for longer: the next check fails."""
                 def look():
                     return rig.shot(g.ids[idx])[-H:, :W][place].astype(int)
                 rest = look()
-                click(idx, x, y, wait)
-                wait_until(lambda: (np.abs(look() - rest).max(2) > 2).sum() > 200, 3)
+                opened = lambda: (np.abs(look() - rest).max(2) > 2).sum() > 200
+                pushed(idx, x, y, wait, opened)
+                wait_until(opened, 3)
+
+            def download():
+                return has_seen(lambda p: p.startswith("/dl/"))
 
             def panel(idx):
                 """What the window shows: is there a gold Update button, is the line about the restart gold?"""
@@ -462,7 +479,7 @@ def run_case(args, case):
 
             def check_now(idx):
                 clear_seen()
-                click(idx, *CHECK, 0)
+                pushed(idx, *CHECK, 0, lambda: has_seen(lambda p: p == "/api"))
                 ok = wait_until(lambda: has_finished(lambda p: p == "/api"), 10)
                 if ok:
                     time.sleep(0.45)
@@ -503,7 +520,7 @@ def run_case(args, case):
                 state["bad"] = False
                 reopen_panel(k)
                 asked = check_now(k)
-                click(k, *UPDATE, 0)
+                pushed(k, *UPDATE, 0, download)
                 live_ok = wait_until(lambda: read_settings(engines / "current.json").get("version") == mid and no_temp_files(), 30)
                 eng_ok = wait_until(lambda: any(mid in e for e in engines_loaded(rig.p.pid)), 15)
                 m = read_settings(engines / "current.json")
@@ -559,7 +576,7 @@ def run_case(args, case):
             state["bad"] = True
             reopen_panel(k)
             asked = check_now(k)
-            click(k, *UPDATE, 0)
+            pushed(k, *UPDATE, 0, download)
             got_dl = wait_until(lambda: has_finished(lambda p: p.endswith("SHA256SUMS")) and has_finished(lambda p: p.endswith((ENG_ASSET, PKG_ASSET))), 20)
             wait_until(no_temp_files, 15)
             time.sleep(0.5)
@@ -581,7 +598,7 @@ def run_case(args, case):
             offers = panel(k)[0]
             snap("found", (k,))
             log_pos = log_path.stat().st_size if log_path.exists() else 0
-            click(k, *UPDATE, 0)
+            pushed(k, *UPDATE, 0, download)
             wait_until(lambda: has_seen(lambda p: p.endswith("SHA256SUMS")) and has_seen(lambda p: p.endswith((ENG_ASSET, PKG_ASSET))), 20)
             if is_live:
                 done = wait_until(lambda: read_settings(engines / "current.json").get("version") == to_ver and no_temp_files(), 30)
@@ -677,7 +694,7 @@ def run_case(args, case):
                 reopen_panel(other)
                 check_now(other)
                 prev_mtime = settings.stat().st_mtime_ns if settings.exists() else 0
-                click(other, *UPDATE, 0)
+                pushed(other, *UPDATE, 0, download)
                 if wait_until(lambda: has_seen(lambda p: p.endswith("SHA256SUMS")), 2.0):
                     wait_until(lambda: has_finished(lambda p: p.endswith(PKG_ASSET)), 20)
                     wait_until(lambda: (settings.stat().st_mtime_ns if settings.exists() else 0) != prev_mtime and no_temp_files(), 90)   # a busy disk took 39 s to unpack
@@ -696,6 +713,8 @@ def run_case(args, case):
             stop(rig.p)
             restart_log_pos = log_path.stat().st_size if log_path.exists() else 0
             rig.launch()
+            if not is_live:
+                window[0] = to_ver
             g.reopen()
             wait_until(lambda: any(to_ver in e for e in engines_loaded(rig.p.pid)), 10)
             used = engines_loaded(rig.p.pid)
@@ -757,10 +776,17 @@ def run_case(args, case):
             left = read_settings(settings).get("channel")
             quiet, _, detail = nothing_offered(k, [TEST, to_ver, *page])
             emit("a test version is not offered after the update", quiet, f"channel left in the settings: {left}, {detail}")
+            info(f"clicks that needed a mouse move: {moved[True]}, that did nothing after it either: {moved[False]}")
             emit("the next public version is offered after the update", answer(k, [FAR, TEST, to_ver, *page])[1], f"offered {FAR}")
     finally:
         server.shutdown()
         server.server_close()
+
+
+def moves_needed(lines):
+    """How many clicks in windows before 1.6.5 needed the mouse to move, and how many did nothing after that either."""
+    found = [re.search(r"needed a mouse move: (\d+), .*either: (\d+)", line) for line in lines]
+    return [sum(int(m[i]) for m in found if m) for i in (1, 2)]
 
 
 def run_child(cmd, case_name):
@@ -846,7 +872,7 @@ def main():
     cases = sorted(cases, key=case_weight, reverse=True)
     script = str(Path(__file__).resolve())
     jobs = max(1, args.jobs)
-    failed = False
+    failed, said = False, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = []
         for c in cases:
@@ -865,8 +891,12 @@ def main():
         for _, fut in futures:
             lines, bad = fut.result()
             failed |= bad
+            said += lines
             for line in lines:
                 print(line, flush=True)
+    needed, dead = moves_needed(said)
+    print(f"{'FAIL' if dead else 'PASS'} clicks in the windows of released versions | {needed} waited for the mouse to move, {dead} did nothing after that either", flush=True)
+    failed |= bool(dead)
     print(f"PASS every case was run | {len(futures)}", flush=True)
     return 1 if failed else 0
 

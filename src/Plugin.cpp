@@ -9,6 +9,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <pluginterfaces/vst/ivsteditcontroller.h>
 #include <clap-juce-extensions/clap-juce-extensions.h>
+#if JUCE_LINUX
+#include <juce_events/native/juce_EventLoopInternal_linux.h>
+#include <sys/socket.h>
+#endif
 #include <array>
 #include <cmath>
 #include <mutex>
@@ -38,6 +42,19 @@ constexpr int count = (int)SFS_PARAM_COUNT;
 constexpr int defaultW = 1120, defaultH = 680, minW = 720, minH = 440, maxW = 3840, maxH = 2160;
 
 using sfs::log;
+
+#if JUCE_LINUX
+// While a window draws, Xlib can take a mouse event off the connection and keep it. Nothing is left to read there then,
+// so the host does not call the event loop, and a click waited for the next mouse move. This handles what was kept.
+void handleKeptEvents() {
+    for (const int fd : juce::LinuxEventLoopInternal::getRegisteredFds()) {
+        sockaddr_storage peer{};
+        socklen_t size = sizeof peer;   // JUCE's own message queue is a socket pair without a name: only the X server has one
+        if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) == 0 && size > sizeof peer.ss_family)
+            juce::LinuxEventLoopInternal::invokeEventLoopCallbackForFd(fd);
+    }
+}
+#endif
 
 void engineLogBridge(void*, const char* text) {
     if (text) log(juce::String::fromUTF8(text));
@@ -896,7 +913,13 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         }
         repaint();
     }
-    void timerCallback() override { updateState = about.refresh(); draw(); }
+    void timerCallback() override {
+        updateState = about.refresh();
+        draw();
+       #if JUCE_LINUX
+        juce::MessageManager::callAsync(handleKeptEvents);   // not from here: an event may close this window
+       #endif
+    }
     void pointer(const juce::MouseEvent& e) {
         x = e.x; y = e.y;
         buttons = (e.mods.isLeftButtonDown() ? SFS_BTN_LEFT : 0)

@@ -12,6 +12,7 @@
 - **In the VST3 and CLAP, a damaged sample from another plug-in no longer silences the sound** until you restart playback.
 - **A full disk no longer closes the host** during an update or when the CLAP starts for the first time.
 - **The Updates window says when an update needs a restart.**
+- **On Linux, a click in the CLAP window no longer waits for the mouse to move.**
 
 ## Before you update
 
@@ -21,6 +22,7 @@
 - **Coming from 1.6.2 or older?** A new copy starts with **Max cut** at 24 dB instead of 3 dB. Existing projects keep theirs. [What changed in 1.6.3](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.3)
 - **Coming from 1.6.1 or older?** Projects that use Heron will sound different, because 1.6.2 repaired that filter. [What changed in 1.6.2](https://github.com/Babinci/spectral-temper/releases/tag/v1.6.2)
 - **A VST3 or CLAP project saved here needs 1.6.1 or newer.** 1.5.0 and older open the plug-in with its starting values.
+- **On Linux, the CLAP window of an older version can keep your click on Update** until the mouse moves. Move it a little if nothing happens.
 - **The REAPER script updates in ReaPack**, not with the Update button.
 
 ## Good to know

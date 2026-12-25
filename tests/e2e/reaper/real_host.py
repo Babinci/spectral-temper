@@ -390,6 +390,77 @@ class Gate:
         check("mouse does the same in every format", moved[0] == moved[1] == moved[2] == [0, 7] and same,
               f"parameters moved {moved}, Depth {after[0].round(2).tolist()}, Sharpness {after[7].round(2).tolist()}")
 
+    def clicks(self):
+        """Every click counts once, with a hand that keeps still. Up to 1.6.4 the plug-ins on Linux could keep a click until the mouse moved."""
+        self.reopen()
+        self.editors()
+        for k, wid in enumerate(self.ids):
+            g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+            ox, oy = int(g["X"]), int(g["Y"]) + int(g["HEIGHT"]) - H
+
+            def value(i):
+                return float(self.lua(f"return read({i})")[k])
+
+            def press(hold=0.05):
+                self.r.xdo("mousedown", 1)
+                time.sleep(hold)
+                self.r.xdo("mouseup", 1)
+
+            def count(name, x, y, state, clicks):
+                """Click this many times in one place without moving the mouse: each must change the state exactly once."""
+                self.r.xdo("mousemove", ox + x, oy + y)
+                time.sleep(0.4)
+                was, late = state(), []
+                for n in range(1, clicks + 1):
+                    press()
+                    start = time.monotonic()
+                    while state() != (was + n) % 2 and time.monotonic() - start < 0.8:
+                        time.sleep(0.02)
+                    time.sleep(0.07)
+                    if state() != (was + n) % 2:
+                        late.append(n)
+                        self.r.xdo("mousemove_relative", 1, 0, "mousemove_relative", "--", -1, 0)
+                        time.sleep(0.3)
+                        if state() != (was + n) % 2:
+                            late.append("lost or counted twice")
+                            break
+                check(f"{FORMATS[k]} takes every click on {name}", not late, f"{clicks} clicks without moving the mouse, waited for a move or wrong: {late or 'none'}")
+
+            self.r.xdo("windowraise", wid)
+            self.put({0: 80, 152: 0})
+            count("Delta", 858, 20, lambda: round(value(152)), 20)
+            if k:   # the Updates window is drawn by JUCE, and its switch waits for the button to come up
+                settings = self.r.home / ".config/Spectral Temper/updates.json"
+                self.r.xdo("mousemove", ox + 1067, oy + 20)
+                time.sleep(0.2)
+                press()
+                time.sleep(0.8)
+                count("Check when the plugin opens", 648, 224, lambda: int(settings.exists() and '"checkOnOpen": true' in settings.read_text()), 120)
+                self.r.xdo("mousemove", ox + 1082, oy + 72)   # its x
+                time.sleep(0.2)
+                press()
+                time.sleep(0.4)
+
+            self.r.xdo("mousemove", ox + 60, oy + 612)   # the Depth card
+            time.sleep(0.6)
+            press(0.08)   # as long as a finger, the script window looks at the mouse about 30 times a second
+            time.sleep(0.09)
+            press(0.08)
+            time.sleep(0.6)
+            depth = value(0)
+            self.r.xdo("key", "Escape")
+            check(f"{FORMATS[k]} double-click", abs(depth - 50) < 0.1, f"Depth 80 back to {depth:.1f}, wanted 50")
+
+        # Mouse events still wait when the windows close.
+        for n in range(8):
+            for wid in self.ids[1:]:
+                g = dict(p.split("=") for p in self.r.xdo("getwindowgeometry", "--shell", wid))
+                x, y = int(g["X"]) + 858, int(g["Y"]) + int(g["HEIGHT"]) - H + 20
+                self.r.xdo("mousemove", x, y, "click", 1, "mousemove", x + 3, y, "mousedown", 1, "mousemove", x + 9, y + 2, "mouseup", 1)
+            self.lua("for k = 1, 3 do reaper.TrackFX_Show(track(k), 0, 2) end")
+            self.editors()
+        check("closing the windows with mouse events waiting", len(self.values()) == 250, "8 times, REAPER goes on")
+
     def menus(self):
         """Opening a native popup menu closes any open help card and draws 100% opaque with zero white corners."""
         self.reopen()
@@ -1206,7 +1277,7 @@ class Gate:
 
 PART_WEIGHTS = {
     "one_undo": 64, "early_undo": 52, "undo_places": 85, "filter_undo": 22, "display": 58, "audio": 38, "listen_drag": 28,
-    "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9,
+    "click_to_type": 26, "shelf": 20, "point_max_cut": 17, "mouse": 9, "clicks": 60,
     "saving": 7, "automation": 6, "names": 5, "menus": 4,
 }
 
@@ -1250,7 +1321,7 @@ def main():
         a.add_argument("--" + name, required=True)
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("effect")
-    a.add_argument("parts", nargs="?", default="names,display,mouse,menus,listen_drag,one_undo,early_undo,undo_places,filter_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
+    a.add_argument("parts", nargs="?", default="names,display,mouse,clicks,menus,listen_drag,one_undo,early_undo,undo_places,filter_undo,point_max_cut,shelf,click_to_type,saving,audio,automation")
     o = a.parse_args()
     parts = [p for p in o.parts.split(",") if p]
     if o.jobs <= 1 or len(parts) <= 1:

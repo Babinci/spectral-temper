@@ -20,6 +20,8 @@
 
 **The Updates window says what an update does.** Some updates apply at once in every open copy. Others replace the plug-in and need one restart. The window promised that no update needs a restart. After the install it now tells you in plain words what to do.
 
+**On Linux, a click in the CLAP window no longer waits for the mouse to move.** If you let go of the button while the window was drawing, nothing happened until the next movement. The windows of older versions still have this fault, so when you press **Update** there, move the mouse a little afterwards.
+
 **Restart your DAW once after this update.** It replaces the whole plug-in.
 
 **Your projects sound the same.** [Release notes](docs/RELEASE-NOTES.md)

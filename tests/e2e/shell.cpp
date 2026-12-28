@@ -61,7 +61,7 @@ std::string life(uint32_t seed,std::string& steps){
       case 4: v.transport.playing=false; p+=" stop"; break;
       case 5: v.rate=std::array<double,4>{44100,48000,88200,96000}[(size_t)whole(0,3)]; v.block=std::array<int,4>{64,256,512,1024}[(size_t)whole(0,3)]; v.plug->releaseResources(); v.prepare(); p+=" prepare:"+std::to_string((int)v.rate)+","+std::to_string(v.block); break;
       case 6: { const auto m=v.save(); v.plug->setStateInformation(m.getData(),(int)m.getSize()); p+=" state"; break; }
-      case 7: { const int id=std::array<int,22>{0,1,2,6,7,13,14,17,151,185,315,346,347,348,349,350,351,357,376,378,383,384}[(size_t)whole(0,21)]; const float x=(float)whole(0,100)/100; all[id]->setValueNotifyingHost(x); p+=" set:"+std::to_string(id+1)+","+std::to_string(x); break; }
+      case 7: { const int id=std::array<int,12>{0,1,2,6,7,13,14,17,151,185,315,346}[(size_t)whole(0,11)]; const float x=(float)whole(0,100)/100; all[id]->setValueNotifyingHost(x); p+=" set:"+std::to_string(id+1)+","+std::to_string(x); break; }
       case 8: { const int j=whole(0,31); all[23+4*j]->setValueNotifyingHost(.5f); all[24+4*j]->setValueNotifyingHost((float)whole(0,100)/100); all[25+4*j]->setValueNotifyingHost((float)whole(0,60)/100); const int shape=whole(0,8); all[186+j]->setValueNotifyingHost(static_cast<juce::RangedAudioParameter*>(all[186+j])->convertTo0to1((float)(shape%3 && j%2 ? shape+(shape==8?-1:1)*(.463+1e-6*(181*(3*j)+2*j)) : shape))); all[283+j]->setValueNotifyingHost((float)(j%5)/4); p+=" point:"+std::to_string(j+1); break; }
       case 9: v.dbl=!v.dbl; p+=v.dbl?" double":" float"; v.prepare(); break;
       default: { const int x=whole(47,1050),y=whole(80,560); v.click((float)x,(float)y); p+=" click:"+std::to_string(x)+","+std::to_string(y); } }
@@ -88,12 +88,12 @@ int names(){
     if(p->getName(128)!=juce::String::fromUTF8(ysfx_slider_get_name(fx,i))){ wrong++; std::printf("FAIL parameter %u is called \"%s\" | the JSFX says \"%s\"\n",i+1,p->getName(128).toRawUTF8(),ysfx_slider_get_name(fx,i)); }
     for(uint32_t k=0;k<ysfx_slider_get_enum_size(fx,i);k++){ choices++; const auto shown=p->getText((float)(k/(r.max-r.min)),128), want=juce::String::fromUTF8(ysfx_slider_get_enum_name(fx,i,k));
       if(shown!=want){ wrong++; std::printf("FAIL lane of \"%s\" shows \"%s\" | the JSFX says \"%s\"\n",p->getName(128).toRawUTF8(),shown.toRawUTF8(),want.toRawUTF8()); } } }
-  ysfx_free(fx); if(!wrong && seen==385) std::printf("PASS names | %d parameters and %d choice names equal the JSFX\n",seen,choices);
-  return wrong || seen!=385; }
+  ysfx_free(fx); if(!wrong && seen==347) std::printf("PASS names | %d parameters and %d choice names equal the JSFX\n",seen,choices);
+  return wrong || seen!=347; }
 
 // What the window tells the host, and texts the shell writes and reads itself.
-struct Told final : juce::AudioProcessorListener { std::vector<float> last=std::vector<float>(385,-1.f);
-  void audioProcessorParameterChanged(juce::AudioProcessor*,int i,float v) override { if(i>=0 && i<385) last[(size_t)i]=v; }
+struct Told final : juce::AudioProcessorListener { std::vector<float> last=std::vector<float>(347,-1.f);
+  void audioProcessorParameterChanged(juce::AudioProcessor*,int i,float v) override { if(i>=0 && i<347) last[(size_t)i]=v; }
   void audioProcessorChanged(juce::AudioProcessor*,const ChangeDetails&) override {} };
 void every(juce::Component& c,const std::function<void(juce::Component&)>& f){ f(c); for(auto* k:c.getChildren()) every(*k,f); }
 int edits(){
@@ -119,47 +119,33 @@ int edits(){
     check(line.contains(want),"feedback names an old Dynamic Shelf's Edge",want+" missing in: "+line); }
   { Host h; auto* p=static_cast<juce::RangedAudioParameter*>(h.plug->getParameters()[283]); set(h,283,70); auto typed=[&](const char* t){ return p->convertFrom0to1(p->getValueForText(t)); };
     for(auto [t,v]:std::vector<std::pair<const char*,float>>{{"35",35},{"35 %",35},{"off",0},{"0",0},{"120",100},{"abc",70},{"",70}}) check(std::abs(typed(t)-v)<.01f,(std::string("typed Edge \"")+t+"\"").c_str(),juce::String(typed(t))); }
-  // Strength (351), per-point Saturation (377..382), and Knee (383) text parsing and formatting.
-  { Host h;
-    auto* pStr=static_cast<juce::RangedAudioParameter*>(h.plug->getParameters()[351]);
-    auto* pSat=static_cast<juce::RangedAudioParameter*>(h.plug->getParameters()[377]);
-    auto* pKnee=static_cast<juce::RangedAudioParameter*>(h.plug->getParameters()[383]);
-    set(h,351,3.5f); set(h,377,42.0f); set(h,383,60.0f);
-    check(pStr->getText(pStr->getValue(),32)=="+3.5 dB","Strength formats with sign",pStr->getText(pStr->getValue(),32));
-    check(std::abs(pStr->convertFrom0to1(pStr->getValueForText("abc"))-3.5f)<.01f,"Strength ignores invalid text","mutated");
-    check(std::abs(pStr->convertFrom0to1(pStr->getValueForText("-18"))-(-12.0f))<.01f,"Strength clamps low","-12");
-    check(pSat->getText(pSat->getValue(),32)=="42 %","Saturation formats %",pSat->getText(pSat->getValue(),32));
-    check(pSat->getText(0.0f,32)=="Off","Saturation 0 formats Off",pSat->getText(0.0f,32));
-    check(std::abs(pSat->convertFrom0to1(pSat->getValueForText("off")))<.01f,"Saturation parses off","nonzero");
-    check(std::abs(pSat->convertFrom0to1(pSat->getValueForText("abc"))-42.0f)<.01f,"Saturation ignores invalid text","mutated");
-    check(pKnee->getText(pKnee->getValue(),32)=="60 %","Knee formats %",pKnee->getText(pKnee->getValue(),32));
-    check(std::abs(pKnee->convertFrom0to1(pKnee->getValueForText("abc"))-60.0f)<.01f,"Knee ignores invalid text","mutated"); }
-  // Old 1.5.0 (283 params) and 1.6.0 (315 params) state chunks open with Lift off and every Saturation amount at 0.
-  for (int oldN : {283, 315}) {
+  // Older projects: 1.5.0 has 283 values, an early 1.6.0 has 315, and the 1.6.0 test versions with Lift have 385.
+  // Their 38 Lift values are skipped, everything before and after them is read.
+  for (int oldN : {283, 315, 385}) {
     for (bool tagged : {false, true}) {
       Host h;
       juce::MemoryBlock blob;
       { juce::MemoryOutputStream out(blob, false);
         out.writeInt(1);
         for (int i = 0; i < oldN; ++i) {
-          float v = value(h, i);
+          float v = i < 347 ? value(h, i) : 7.5f;   // Lift was on
           if (i == 0) v = 67.0f;
-          if (i == 283 && oldN == 315) v = 75.0f;
+          if (i == 283 && oldN >= 315) v = 75.0f;
+          if (i == 315 && oldN == 385) v = 12.0f;
+          if (i == 346 && oldN == 385) v = 3.0f;
           out.writeFloat(v);
         }
-        if (tagged) { out.write("SFSC", 4); out.writeInt(3); out.writeInt(3); out.write("SFSD", 4); out.writeInt(2); out.writeInt(0); } }
+        if (tagged) { out.write("SFSW", 4); out.writeInt(900); out.writeInt(600); out.write("SFSC", 4); out.writeInt(3); out.writeInt(3); out.write("SFSD", 4); out.writeInt(2); out.writeInt(0); } }
       h.plug->setStateInformation(blob.getData(), (int)blob.getSize());
       const std::string tag = "old " + std::to_string(oldN) + (tagged ? " tagged" : "");
       check(std::abs(value(h, 0) - 67.0f) < 1e-4f, (tag + " keeps Depth").c_str(), juce::String(value(h, 0)));
       if (oldN == 283) check(std::abs(value(h, 283)) < 1e-4f, (tag + " opens Edge at 0").c_str(), juce::String(value(h, 283)));
-      if (oldN == 315) check(std::abs(value(h, 283) - 75.0f) < 1e-4f, (tag + " keeps Edge").c_str(), juce::String(value(h, 283)));
-      check(std::abs(value(h, 315)) < 1e-4f && std::abs(value(h, 346)) < 1e-4f, (tag + " no extra threshold").c_str(), juce::String(value(h, 315)));
-      check(std::abs(value(h, 347)) < 1e-4f, (tag + " Max lift off").c_str(), juce::String(value(h, 347)));
-      check(std::abs(value(h, 351)) < 1e-4f, (tag + " Strength 0").c_str(), juce::String(value(h, 351)));
-      check(std::abs(value(h, 383) - 25.0f) < 1e-4f, (tag + " Knee 25").c_str(), juce::String(value(h, 383)));
-      check(std::abs(value(h, 384)) < 1e-4f, (tag + " Type Voice").c_str(), juce::String(value(h, 384)));
-      for (int i = 377; i <= 382; ++i)
-        check(std::abs(value(h, i)) < 1e-4f, (tag + " Saturation " + std::to_string(i - 376) + " at 0").c_str(), juce::String(value(h, i)));
+      if (oldN >= 315) check(std::abs(value(h, 283) - 75.0f) < 1e-4f, (tag + " keeps Edge").c_str(), juce::String(value(h, 283)));
+      const float first = oldN == 385 ? 12.0f : 0.0f, last = oldN == 385 ? 3.0f : 0.0f;
+      check(std::abs(value(h, 315) - first) < 1e-4f && std::abs(value(h, 346) - last) < 1e-4f, (tag + (oldN == 385 ? " keeps the lower thresholds" : " no extra threshold")).c_str(), juce::String(value(h, 315)));
+      if (tagged) { juce::MemoryBlock again; h.plug->getStateInformation(again);
+        juce::MemoryInputStream in(again, false); in.setPosition(4 + 4 * 347); char m[4] = {}; in.read(m, 4); const int w = in.readInt(), t = in.readInt();
+        check(again.getSize() == 4 + 4 * 347 + 36 && std::memcmp(m, "SFSW", 4) == 0 && w == 900 && t == 600, (tag + " keeps the window size and saves 347 values").c_str(), juce::String((int)again.getSize())); }
     }
   }
   return wrong?1:0; }

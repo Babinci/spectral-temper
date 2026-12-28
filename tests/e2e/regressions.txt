@@ -1,7 +1,7 @@
 # Bugs that reached a user or a release branch, as lives that must end like a new instance.
 # One per line: name | steps. tools/gate prints a failing life in exactly this form, ready to paste here.
 # Steps: play stop seek:s rate:hz block:n run:ms open close size:w,h state set:parameter,value (from 1)
-#        side:1 (Lift) side:0 (Cut) move:x,y click:x,y,mods,menu double:x,y right:x,y,menu drag:x,y,x,y,mods wheel:x,y,n,mods key:code
+#        move:x,y click:x,y,mods,menu double:x,y right:x,y,menu drag:x,y,x,y,mods wheel:x,y,n,mods key:code
 beta.5 old frames pile up after play | open run:300 play run:500
 beta.5 old frames pile up on the second play | open run:300 play run:500 stop run:300 play run:500
 beta.5 text loses its font at another sample rate | open run:300 rate:96000 run:300
@@ -13,7 +13,6 @@ Efficient to Live while playing | set:152,1 play run:400 set:152,0 run:400 stop 
 small window | size:760,500 open run:300 play run:500
 double-resolution screen | size:2240,1360 open run:300 play run:500
 beta.7 "Applies at stop" before any audio | set:186,40
-Lift after an earlier playback | open set:2,28 set:1100,9 play run:3000 stop run:300 play run:1200
 longer Lookahead while playing | open set:186,0 play run:400 set:186,40 run:400 stop run:300
 point Sharpness and steep slope | open set:24,1 set:25,3000 set:26,-18 set:187,1.371 set:28,1 set:29,700 set:30,-12 set:188,7.79 play run:500 set:187,0.18 run:300 stop run:200
 depth zero zone tail parity | open double:508,267,4 wheel:648,73,-1,0
@@ -36,6 +35,3 @@ Edge of a new shelf comes back exactly after saving | set:144,1 set:146,-24 set:
 Edge of a low shelf on the side channel comes back exactly | set:64,1 set:66,-30 set:197,7.48717 set:2011,85
 rounding after a new Q with a set Steepness | set:100,1 run:370 set:102,2.93 set:103,12.43 set:206,2.466641
 rounding after a new Q with a set Steepness, second case | set:104,1 set:106,4.45 run:176 set:107,10.58 set:207,1.49487
-Lift side with a point selected | open side:1 set:1100,6 run:100 click:556,414,0,0 run:100 drag:556,414,640,460,0 play run:1500 stop run:300
-Lift side at the smallest window | size:720,440 open side:1 set:1100,9 run:100 click:357,250,0,0 play run:800
-Lift side while Lift is off | open side:1 play run:800 side:0 run:200 side:1 stop run:200

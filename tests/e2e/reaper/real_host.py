@@ -102,25 +102,8 @@ class Gate:
         self.lua("".join(f"all({i},{v}) " for i, v in values.items()))
         time.sleep(0.15)
 
-    RANGES = ((0, 9), (0, 100), (0, 100), (0, 100), (-12, 12))   # Max lift, Speed, Sharpness, Give back, Strength
-
-    def lift(self, value, k=0):
-        """The five main Lift settings have their own numbers in the JSFX and in VST3/CLAP."""
-        lo, hi = self.RANGES[k]
-        self.lua(f"reaper.TrackFX_SetParam(track(1),0,{251 + k},{value}) for k=2,3 do reaper.TrackFX_SetParamNormalized(track(k),0,{347 + k},({value}-({lo}))/{hi - lo}) end")
-        time.sleep(0.15)
-
     def values(self):
-        """The 250 shared settings and the five main ones of Lift, per format."""
-        return np.array(self.lua("""local o={} local lo={0,0,0,0,-12} local span={9,100,100,100,24} for i=0,249 do o[i+1]=read(i) end
-            for j=1,5 do o[250+j]={(reaper.TrackFX_GetParam(track(1),0,250+j))} for k=2,3 do o[250+j][k]=lo[j]+span[j]*reaper.TrackFX_GetParamNormalized(track(k),0,346+j) end end return o"""))
-
-    def lift_points(self, values=None):
-        """The settings of the Lift points, Lift floor, Saturation, Knee and Type: only VST3 and CLAP have them as parameters."""
-        if values is not None:
-            self.lua("".join(f"for k=2,3 do reaper.TrackFX_SetParamNormalized(track(k),0,{352 + i},{v}) end " for i, v in enumerate(values)))
-            time.sleep(0.15)
-        return np.array(self.lua("local o={} for i=352,384 do o[i-351]={} for k=2,3 do o[i-351][k-1]=reaper.TrackFX_GetParamNormalized(track(k),0,i) end end return o"))
+        return np.array(self.lua("local o={} for i=0,249 do o[i+1]=read(i) end return o"))
 
     def build(self):
         loaded = self.lua(f"""reaper.Main_OnCommand(40023, 0)
@@ -136,7 +119,6 @@ class Gate:
         if not ok:
             raise Dead("a format did not load")
         self.save()
-        self.start_points = self.lift_points()[:, 0]
 
     def save(self):
         self.lua(f'reaper.Main_SaveProjectEx(0, "{self.project}", 0)')
@@ -197,12 +179,7 @@ class Gate:
         for k in range(3):
             if ft_names[k] != declared[250][1]:
                 wrong.append(f"{FORMATS[k]} filter type \"{ft_names[k]}\" instead of \"{declared[250][1]}\"")
-        lift_names = self.lua("local o={} for k=1,3 do o[k]={} for i=1,5 do local _,n=reaper.TrackFX_GetParamName(track(k),0,(k==1 and 250 or 346)+i) o[k][i]=n end end return o")
-        wrong += [f"{FORMATS[k]} \"{n}\" instead of \"{declared[251 + i][1]}\"" for k, row in enumerate(lift_names) for i, n in enumerate(row) if n != declared[251 + i][1]]
-        point_names = [f"Lift {i}{part}" for i in range(1, 7) for part in ("", " Hz", " dB", " Q")] + ["Lift Floor dBFS"] + [f"Lift {i} Saturation %" for i in range(1, 7)] + ["Saturation Knee", "Saturation Type"]
-        shown_points = self.lua("local o={} for k=2,3 do o[k-1]={} for i=352,384 do local _,n=reaper.TrackFX_GetParamName(track(k),0,i) o[k-1][i-351]=n end end return o")
-        wrong += [f"{FORMATS[k + 1]} \"{n}\" instead of \"{w}\"" for k, row in enumerate(shown_points) for n, w in zip(row, point_names) if n != w]
-        check("parameter names", not wrong and len(declared) == 256, f"{len(declared)} JSFX + 32 native point Max cut + 32 Edge + 32 lower Threshold + 33 native Lift settings; wrong: {wrong[:3] or 'none'}")
+        check("parameter names", not wrong and len(declared) == 251, f"{len(declared)} JSFX + 32 native point Max cut + 32 Edge + 32 lower Threshold; wrong: {wrong[:3] or 'none'}")
         shared_declared = {i: v for i, v in declared.items() if i < 250}
         wrong, seen, most = [], 0, max(len(c) for c, _ in declared.values() if c)
         before = self.values()
@@ -780,7 +757,7 @@ class Gate:
     def saving(self):
         """Random settings survive save, reopen and a restart of REAPER, and undo brings them back."""
         g = random.Random(5)
-        ranges = self.lua("local o={} for i=0,249 do local a,b=range(i) o[i+1]={a,b} end o[251]={0,9} for i=252,254 do o[i]={0,100} end o[255]={-12,12} return o")
+        ranges = self.lua("local o={} for i=0,249 do local a,b=range(i) o[i+1]={a,b} end return o")
         values = {}
         ft_rand = None
         for n, lo, hi, step in re.findall(r"^slider(\d+):[^<\n]*<([-\d.]+),([-\d.]+),([\d.]+)", self.effect, re.M):   # on the JSFX's own steps
@@ -789,8 +766,6 @@ class Gate:
             val = lo + step * g.randint(0, round((hi - lo) / step))
             if idx == 250:
                 ft_rand = val
-            elif idx >= 251:
-                self.lift(val, idx - 251)
             else:
                 values[idx] = val
         self.put(values)
@@ -798,16 +773,15 @@ class Gate:
             norm = ft_rand / 2.0
             self.lua(f"local idx={{250,282,282}} for k=1,3 do reaper.TrackFX_SetParamNormalized(track(k),0,idx[k],{norm}) end")
             time.sleep(0.15)
-        points = self.lift_points([g.choice((0, .5, 1)) if (i < 24 and i % 4 == 0) else g.choice((0, 1)) if i == 32 else g.randint(0, 100) / 100 for i in range(33)])
         want, span = self.values(), np.array([hi - lo for lo, hi in ranges])[:, None]
         close = lambda got: int((np.abs(got - want) > 2e-6 * span).sum())
-        check("all formats take the same settings", int((np.abs(want - want[:, :1]) > 1e-5 * span).sum()) == 0, f"{len(want)} random values set in each, Max lift {want[250][0]:.1f} dB")
+        check("all formats take the same settings", int((np.abs(want - want[:, :1]) > 1e-5 * span).sum()) == 0, "250 random values set in each")
         self.save()
         self.reopen()
-        lost = close(self.values()) + int((np.abs(self.lift_points() - points) > 2e-6).sum())
+        lost = close(self.values())
         self.r.restart()
         self.reopen()
-        check("settings survive save, reopen and restart", lost == 0 and close(self.values()) == 0 and np.abs(self.lift_points() - points).max() < 2e-6, f"{lost} and {close(self.values())} of 815 changed")
+        check("settings survive save, reopen and restart", lost == 0 and close(self.values()) == 0, f"{lost} and {close(self.values())} of 750 changed")
         self.lua("reaper.Undo_OnStateChangeEx2(0, 'before', -1, -1)")
         time.sleep(0.4)
         self.put({0: 12})
@@ -816,7 +790,7 @@ class Gate:
         changed = self.lua("return read(0)")
         self.lua("reaper.Undo_DoUndo2(0)")
         time.sleep(0.5)
-        check("undo brings the project back", np.allclose(changed, 12, atol=1e-3) and close(self.values()) == 0, f"Depth went to {np.round(changed, 3).tolist()}, then {close(self.values())} of 753 differ")
+        check("undo brings the project back", np.allclose(changed, 12, atol=1e-3) and close(self.values()) == 0, f"Depth went to {np.round(changed, 3).tolist()}, then {close(self.values())} of 750 differ")
         self.lua("reaper.Main_OnCommand(40297, 0) for k=1,3 do reaper.SetTrackSelected(track(k), true) end reaper.Main_OnCommand(41223, 0)", 120)
         frozen = self.lua("local o={} for k=1,3 do o[k]=reaper.TrackFX_GetCount(track(k)) end return o")
         self.lua("for k=1,3 do reaper.SetTrackSelected(track(k), true) end reaper.Main_OnCommand(41644, 0)", 60)
@@ -850,8 +824,6 @@ class Gate:
         # Ensure all 3 formats start on Filter type = Heron (250 on JSFX, 282 on VST3/CLAP)
         self.lua("local idx={250,282,282} for k=1,3 do reaper.TrackFX_SetParamNormalized(track(k),0,idx[k],0) end")
         time.sleep(0.15)
-        self.lift(0)
-        self.lift_points(self.start_points)   # the JSFX has its start points, REAPER cannot set others there
         # The delay changes with the engine. The very next render must already use the new one.
         self.put({1: 28, 5: 0, 4: 100, 151: 1, 152: 0, 185: 0})
         self.render(48000)
@@ -864,10 +836,9 @@ class Gate:
         for rate in (48000, 44100, 96000):
             for engine in (1, 0):
                 for resolution in (0, 1, 2):
-                    name = f"{rate} Hz {'Efficient' if engine else 'Live'} {('Low', 'Balanced with Lift', 'High')[resolution]}"
+                    name = f"{rate} Hz {'Efficient' if engine else 'Live'} {('Low', 'Balanced', 'High')[resolution]}"
                     self.put({i: 0 for i in range(250) if 23 <= i < 151 and (i - 23) % 4 == 0})
                     self.put({**BUSY, 3: 50, 4: 100, 5: 0, 7: 50, 10: 60, 11: 60, 12: 3, 14: 100, 15: 0, 18: 800, 19: 250, 20: 20, 21: 20000, 22: 0, 17: resolution, 151: engine})
-                    self.lift(9 if resolution == 1 else 0)
                     if resolution == 0:
                         time.sleep(0.45)  # allow CLAP 120 ms latency debounce + host reactivation
                     a = self.render(rate)
@@ -875,7 +846,6 @@ class Gate:
                     work = db(np.abs(a["JS"] - a["raw"]).max())
                     finite = all(np.isfinite(v).all() for v in a.values())
                     self.put({1: 28})
-                    self.lift(0)
                     t = self.render(rate)
                     through = [db(np.abs(t[f] - t["raw"]).max()) for f in FORMATS]
                     check(f"render {name}", finite and max(nulls) < -110 and work > -60 and max(through) < -130,
@@ -883,9 +853,8 @@ class Gate:
         self.lua('reaper.GetSetProjectInfo(0, "PROJECT_SRATE", 48000, true)')
 
     def automation(self):
-        """Envelopes on a fader, on a choice and on Max lift reach every format, live and rendered."""
+        """Envelopes on a fader and on a choice reach every format, live and rendered."""
         self.reopen()
-        self.lift_points(self.start_points)
         self.put({**BUSY, 22: 0})
         # The saved project can have Lookahead enabled. BUSY sets it to zero.
         # CLAP applies the new delay at reactivation. Rendering before that
@@ -903,14 +872,10 @@ class Gate:
         self.lua("""for k = 1, 3 do for _, e in ipairs({{0, {{0, 10}, {0.8, 90}}, 0}, {186, {{0, 0}, {1, 1}, {2, 5}, {3, 6}}, 1}, {24, {{0, 200}, {0.8, 6000}}, 0}}) do
           local env, lo, hi = reaper.GetFXEnvelope(track(k), 0, e[1], true), range(e[1])
           for _, p in ipairs(e[2]) do reaper.InsertEnvelopePoint(env, p[1], k == 1 and p[2] or (p[2] - lo) / (hi - lo), e[3], 0, false, true) end
-          reaper.Envelope_SortPoints(env) end
-          local env = reaper.GetFXEnvelope(track(k), 0, k == 1 and 251 or 347, true)
-          for _, p in ipairs({{0, 1}, {0.8, 6}}) do reaper.InsertEnvelopePoint(env, p[1], k == 1 and p[2] or p[2] / 9, 0, 0, false, true) end
-          reaper.Envelope_SortPoints(env) end""")
+          reaper.Envelope_SortPoints(env) end end""")
         a = self.render(48000)
         # A JSFX reads an envelope once per block and a native plug-in at its points, so they part while a value
-        # moves and must meet again once it rests. Lift starts at 1 dB here: from Off it learns the voice from the
-        # moment it comes on, and that is one block apart. The levels then differ by a few hundredths of a dB.
+        # moves and must meet again once it rests.
         moving = [db(np.abs(a["JS"][:60000] - a[f][:60000]).max()) for f in FORMATS[1:]]
         rest = [db(np.abs(a["JS"][80000:95000] - a[f][80000:95000]).max()) for f in FORMATS[1:]]
         check("automation rendered", max(moving) < -15 and max(rest) < -60, f"VST3 and CLAP differ from the JSFX by {moving[0]:.0f} and {moving[1]:.0f} dBFS during the moves, {rest[0]:.0f} and {rest[1]:.0f} at rest")

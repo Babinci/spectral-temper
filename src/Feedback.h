@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <juce_core/juce_core.h>
-#include "Version.h"
 
 // Safe default feedback formatter for Spectral Temper.
 // Zero secrets in the plug-in, zero background network activity: builds the
@@ -56,7 +55,7 @@ inline juce::String buildFeedbackTitle(const FeedbackDraft& d) {
     auto line = d.happened.trim().upToFirstOccurrenceOf("\n", false, false).trim();
     if (line.length() > 72) line = line.substring(0, 69).trimEnd() + "...";
     if (line.isNotEmpty()) return "[Feedback] " + line;
-    return "[Feedback] " + product + " " + (d.version.isNotEmpty() ? d.version : juce::String("report"));
+    return "[Feedback] Spectral Temper " + (d.version.isNotEmpty() ? d.version : juce::String("report"));
 }
 
 inline juce::String buildFeedbackBody(const FeedbackDraft& d) {

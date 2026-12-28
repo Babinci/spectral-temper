@@ -71,7 +71,7 @@ void material(long pos,double rate,double& l,double& r){
   l=mid+side; r=mid-side; }
 
 // ------------------------------------------------------------------ one plug-in in one host
-const char* const view_settings[]={"more","guide","carved","flat","hide_peaks","show_gr_hold","head","end_hist","lift_ui"};   // the editor's own view and undo list, not part of a project
+const char* const view_settings[]={"more","guide","carved","flat","hide_peaks","show_gr_hold","head","end_hist"};   // the editor's own view and undo list, not part of a project
 double allowed=0;   // largest sound difference a trial accepts; above 0 only while judge() repeats a listed case
 std::map<std::string,int> known;   // tests/e2e/known.txt: open cosmetic findings, and how often each was seen
 struct Host {
@@ -83,8 +83,6 @@ struct Host {
   void start(){ fx.start((int)rate,block); }
   void transport(bool on){ playing=on; tell(); }
   void tell(){ ysfx_time_info_t t{120,playing?1u:0u,position/rate,position/rate*2,{4,4}}; ysfx_set_time_info(fx.p,&t); }
-  // Click the Cut / Lift switch: 1 the Lift side, 0 the Cut side.
-  void s_click(double side){ if(!open) return; mx=(int)*fx.var("sw_x")+10; my=(int)(*fx.var("bar_y_top")+*fx.var("bar_h")*(side>.5?.75:.25)); mods=0; tick(); tick(ysfx_button_left); tick(); }
   static int32_t menu(void* self,const char* items,int32_t,int32_t){
     auto& me=*(Host*)self; std::unique_ptr<ysfx_menu_t,decltype(&ysfx_menu_free)> m(ysfx_parse_menu(items),ysfx_menu_free);
     int last=0; if(m) for(uint32_t i=0;i<m->insn_count;i++) if(m->insns[i].opcode==ysfx_menu_item) last=std::max(last,(int)m->insns[i].id);
@@ -158,7 +156,6 @@ struct Host {
     else if(!open) return;   // a closed window gets no mouse or keys
     else if(o=="move"){ pointer(s,0); tick(); }
     else if(o=="click"){ pointer(s,0); mods=(int)s.arg(2); choice=(int)s.arg(3); tick(); tick(ysfx_button_left); tick(); mods=0; tick(); }
-    else if(o=="side"){ s_click(s.arg(0)); }
     else if(o=="double"){ pointer(s,0); for(int k=0;k<2;k++){ tick(ysfx_button_left); tick(); } }
     else if(o=="right"){ pointer(s,0); choice=(int)s.arg(2); tick(); tick(ysfx_button_right); tick(); tick(); }
     else if(o=="drag"){ pointer(s,0); mods=(int)s.arg(4); tick(); tick(ysfx_button_left); for(int k=1;k<=4;k++){ mx=(int)(s.arg(0)+(s.arg(2)-s.arg(0))*k/4); my=(int)(s.arg(1)+(s.arg(3)-s.arg(1))*k/4); tick(ysfx_button_left); } tick(); mods=0; }
@@ -207,13 +204,13 @@ Verdict live(const std::string& script,const Life& life,Scene* out=nullptr){
   t.position=-lead_in; t.transport(true); t.start(); t.window(true); for(auto& [n,x]:view) *t.fx.var(n.c_str())=x;
   Scene b=scene(t,2);
   if(!t.broken.empty()) return {t.broken+" (in a brand-new instance)",{},{},0};
-  for(int i=0;i<385;i++) if(ysfx_slider_exists(v.fx.p,i) && ysfx_slider_get_value(v.fx.p,i)!=ysfx_slider_get_value(t.fx.p,i)) return {"setting lost by save and load: parameter "+std::to_string(i+1),{},{},0};
+  for(int i=0;i<347;i++) if(ysfx_slider_exists(v.fx.p,i) && ysfx_slider_get_value(v.fx.p,i)!=ysfx_slider_get_value(t.fx.p,i)) return {"setting lost by save and load: parameter "+std::to_string(i+1),{},{},0};
   if(a.delay!=b.delay) return {"reported delay: "+std::to_string(a.delay)+" samples, a new instance reports "+std::to_string(b.delay),{},{},0};
   double peak=0; size_t first=0; for(size_t i=a.audio.size();i-->0;) if(a.audio[i]!=b.audio[i]){ peak=std::max(peak,std::abs(a.audio[i]-b.audio[i])); first=i; }
   if(peak>allowed) return {"sound: differs from a new instance by "+std::to_string(20*std::log10(peak))+" dBFS from "+std::to_string(first/1024*512/48000.)+" s",{},{},0};
   for(size_t f=0;f<a.frames.size();f++) if(const int n=different(a.frames[f],b.frames[f])) return {"picture: "+std::to_string(n)+" pixels differ from a new instance, in "+where(a.frames[f],b.frames[f],v.w),a.frames[f],b.frames[f],v.w};
-  // With Threshold at its ceiling and Lift off the plug-in is a plain delay of exactly the length it reports.
-  v.transport(false); v.fx.set(1100,0); v.run(.5); for(auto [id,x]:Params{{2,28},{5,100},{6,0},{153,0},{23,0}}) v.fx.set(id,x); if(auto* p=v.fx.var("lab_bypass")) *p=0;
+  // With Threshold at its ceiling the plug-in is a plain delay of exactly the length it reports.
+  v.transport(false); v.run(.1); for(auto [id,x]:Params{{2,28},{5,100},{6,0},{153,0},{23,0}}) v.fx.set(id,x); if(auto* p=v.fx.var("lab_bypass")) *p=0;
   v.position=0; v.transport(true); v.listen=true; v.heard.clear(); v.run(.5);
   for(size_t i=0;i<v.heard.size()/2;i++){ const long at=(long)(i/512*512+i%512),in=at-v.fx.delay(); double l=0,r=0; if(in>=0) material(in,48000,l,r);
     if(v.heard[i/512*1024+i%512]!=l || v.heard[i/512*1024+512+i%512]!=r) return {"latency: output is not the input delayed by the reported "+std::to_string(v.fx.delay())+" samples, from sample "+std::to_string(i),{},{},0}; }
@@ -254,7 +251,7 @@ Life random_life(uint32_t seed){
     case 11: { const int id=std::array<int,16>{1,2,3,4,5,6,7,8,11,12,13,14,15,16,17,23}[whole(0,15)]; const double lo=id==2?-12:id==6?-12:id==16?-100:0, hi=id==2?28:id==6?12:id==8?150:id==13||id==14?24:id==17?2:id==23?1:100; l.push_back({"set",{(double)id,id==17||id==23?whole((int)lo,(int)hi):r2(real(lo,hi))}}); break; }
     case 12: l.push_back({"set",{18,(double)whole(0,2)}}); break;
     case 13: l.push_back({"set",{152,(double)whole(0,1)}}); break;
-    case 14: if(whole(0,1)) l.push_back({"set",{186,(double)(5*whole(0,8))}}); else l.push_back({"set",{1100,.5*whole(0,18)}}); break;
+    case 14: l.push_back({"set",{186,(double)(5*whole(0,8))}}); break;
     case 15: { const auto s=std::array<std::array<int,2>,4>{{{1120,680},{760,500},{1500,900},{2240,1360}}}[whole(0,3)]; w=s[0]; h=s[1]; l.push_back({"size",{(double)w,(double)h}}); break; }
     case 16: case 17: { Step s{"click",{}}; xy(s.a); s.a.push_back(whole(0,5)?0:(double)(1<<whole(2,4))); s.a.push_back(whole(0,12)); l.push_back(s); break; }
     case 18: { Step s{"drag",{}}; xy(s.a); xy(s.a); s.a.push_back(whole(0,4)?0:(double)(1<<whole(2,4))); l.push_back(s); break; }
@@ -263,13 +260,6 @@ Life random_life(uint32_t seed){
     default: l.push_back({"key",{(double)std::array<int,8>{27,8,13,98,115,49,50,46}[whole(0,7)]}}); }
   // Time passes between steps.
   Life out; for(auto& s:l){ out.push_back(s); if(s.op!="set" || !whole(0,3)) out.push_back({"run",{(double)(whole(0,4)?whole(20,400):whole(400,2500))}}); }
-  // Every third life works on the Lift side of the window too. A generator of its own keeps the others as they were.
-  if(seed%3==1){ std::mt19937 q(seed); auto pick=[&](double a,double b){ return std::round(100*std::uniform_real_distribution<double>(a,b)(q))/100; };
-    Life more{{"open",{}},{"side",{1}},{"set",{1100,pick(1,9)}}};
-    for(int i=0;i<3;i++){ const int k=(int)pick(0,5.99); more.push_back({"set",{1105.+4*k,std::floor(pick(0,2.99))}}); more.push_back({"set",{1106.+4*k,std::round(20*std::pow(1000,pick(0,1)))}}); more.push_back({"set",{1107.+4*k,pick(.1,9)}}); more.push_back({"set",{1108.+4*k,pick(.4,3)}}); }
-    more.push_back({"set",{1101.+std::floor(pick(0,3.99)),pick(0,100)}});
-    if(seed%2) more.push_back({"set",{1129,pick(-90,-30)}});
-    out.insert(out.begin(),more.begin(),more.end()); if(seed%6==1) out.push_back({"side",{0}}); }
   return out; }
 
 Life shrink(const Scripts& s,Life life,const std::string& what){

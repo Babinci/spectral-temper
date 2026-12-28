@@ -33,7 +33,7 @@ When a life fails, the test removes steps until only the needed ones are left, a
 | ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
 | twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
 | shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
-| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound. Lift raises quiet parts by at most the set amount and leaves loud parts and noise alone | a sample | all | all |
+| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound | a sample | all | all |
 | reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo, freeze, save and restart, offline renders at three sample rates | no | yes | yes |
 | prove | Every old bug, put back on purpose, is still caught | no | no | yes |
 

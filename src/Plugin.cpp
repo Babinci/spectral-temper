@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Thin, stable VST3/CLAP host shim for Spectral Temper.
 //
-// Owns the permanent host-facing interface (plugin IDs, 385 parameters, state
+// Owns the permanent host-facing interface (plugin IDs, 347 parameters, state
 // chunk, DAW window, and Update/Feedback panels) and loads the DSP + native kernels + UI
 // from a versioned engine shared library (engine-<version>.so/.dll/.dylib)
 // behind the C ABI in EngineApi.h. When Update installs a newer engine library,
@@ -170,7 +170,7 @@ public:
     }
     ~Shaper() override { hub->remove(this); }
 
-    const juce::String getName() const override { return sfs::product; }
+    const juce::String getName() const override { return "Spectral Temper"; }
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
         const auto stereo = juce::AudioChannelSet::stereo();
         return l.getMainInputChannelSet() == stereo && l.getMainOutputChannelSet() == stereo
@@ -238,7 +238,7 @@ public:
     const juce::String getProgramName(int) override { return "Init"; }
     void changeProgramName(int, const juce::String&) override {}
 
-    // Version 1: the 385 values (older chunks had 152, 153, 186, 218, 250, 282, 283 or 315),
+    // Version 1: the 347 values (older chunks had 152, 153, 186, 218, 250, 282, 283 or 315; test versions of 1.6.0 had 385),
     // followed by optional 12-byte tagged blocks:
     //   "SFSW", width, height  (resized window)
     //   "SFSC", speedCurve, sharpCurve  (beta.11+ curve versions; absent in beta.1..10 -> legacy 1)
@@ -265,6 +265,7 @@ public:
         juce::MemoryInputStream in(data, (size_t)bytes, false);
         const int full = 4 + 4 * count;
         const int v315 = 4 + 4 * 315;
+        const int v385 = 4 + 4 * 385;   // 1.6.0 test versions: 38 more values at the end, which nothing reads any more
         const int v283 = 4 + 4 * 283;
         const int v282 = 4 + 4 * 282;
         const int v250 = 4 + 4 * 250;
@@ -273,15 +274,16 @@ public:
         const bool known282 = bytes >= v282 && (bytes - v282) % 12 == 0 && bytes <= v282 + 36;
         const bool known283 = bytes >= v283 && (bytes - v283) % 12 == 0 && bytes <= v283 + 36;
         const bool known315 = bytes >= v315 && (bytes - v315) % 12 == 0 && bytes <= v315 + 36;
+        const bool known385 = bytes >= v385 && (bytes - v385) % 12 == 0 && bytes <= v385 + 36;
         const bool knownFull = bytes >= full && (bytes - full) % 12 == 0 && bytes <= full + 36;
-        if ((!knownLegacy && !known250 && !known282 && !known283 && !known315 && !knownFull) || in.readInt() != 1) return;
-        const int saved = knownFull ? count : known315 ? 315 : known283 ? 283 : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
-        // An older project opens without Edge (from 1.6), with no extra threshold and with the start values of Lift.
+        if ((!knownLegacy && !known250 && !known282 && !known283 && !known315 && !known385 && !knownFull) || in.readInt() != 1) return;
+        const int saved = knownFull || known385 ? count : known315 ? 315 : known283 ? 283 : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
+        // Edge (from 1.6) and downward threshold extension open at 0 in older projects, which had none.
         std::array<float, count> vals{};
         for (int i = 0; i < count; ++i)
             vals[(size_t)i] = i < saved ? in.readFloat()
-                              : i >= 315 ? (float)shape[(size_t)i].def
-                              : i >= 153 && i < 185 ? 100.0f : i >= 250 && i < 282 ? 25.0f : 0.0f;
+                                        : (i >= 153 && i < 185 ? 100.0f : (i >= 250 && i < 282 ? 25.0f : 0.0f));
+        if (known385) in.skipNextBytes(4 * (385 - count));
         int sc = 1, shc = 1, dc = 1;
         bool hasSfsc = false;
         while (in.getNumBytesRemaining() >= 12) {
@@ -515,26 +517,18 @@ private:
                         return juce::jlimit(0.0f, 100.0f, t.getFloatValue());
                     });
             }
-            // A lane that shows its unit, "Off" at zero where that is what it means, and takes typed numbers.
-            const auto readable = [&](const char* unit, int digits, float lo, float hi, bool off, bool sign) {
+            if (i >= 315 && i < 347) {
                 attributes = attributes
-                    .withStringFromValueFunction([=](float v, int) {
-                        if (off && v < 0.05f) return juce::String("Off");
-                        if (sign && std::abs(v) < 0.05f) v = 0.0f;
-                        return juce::String(sign && v > 0.0f ? "+" : "") + juce::String(v, digits) + unit;
+                    .withStringFromValueFunction([](float v, int) {
+                        return juce::String(v, 2) + " dB";
                     })
-                    .withValueFromStringFunction([=, this](const juce::String& text) {
+                    .withValueFromStringFunction([this, i](const juce::String& text) {
                         const auto t = text.trim();
-                        if (off && t.equalsIgnoreCase("off")) return 0.0f;
+                        if (t.equalsIgnoreCase("off")) return 0.0f;
                         if (!t.containsAnyOf("0123456789")) return params[(size_t)i]->get();  // not a number: no change
-                        return juce::jlimit(lo, hi, t.getFloatValue());
+                        return juce::jlimit(0.0f, 24.0f, t.getFloatValue());
                     });
-            };
-            if (i >= 315 && i < 347) readable(" dB", 2, 0.0f, 24.0f, false, false);    // Threshold below -36 dB
-            if (i == 347) readable(" dB", 1, 0.0f, 9.0f, true, false);                 // Max lift
-            if (i == 351) readable(" dB", 1, -12.0f, 12.0f, false, true);              // Saturation Strength
-            if (i >= 377 && i <= 382) readable(" %", 0, 0.0f, 100.0f, true, false);    // Saturation of a lift point
-            if (i == 383) readable(" %", 0, 0.0f, 100.0f, false, false);               // Saturation Knee
+            }
             params[(size_t)i] = new juce::AudioParameterFloat(
                 juce::ParameterID("sfs" + juce::String(i + 1), 1),
                 juce::String::fromUTF8(api->param_name(core->handle, (uint32_t)i)), range, (float)r.def_val, attributes);

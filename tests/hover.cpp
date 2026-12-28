@@ -2,7 +2,6 @@
 #include <ysfx.h>
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <iostream>
 #include <set>
 #include <sys/time.h>
@@ -141,15 +140,15 @@ int main() {
     expect(int(var("left"))+2, int(var("bottom"))-8, 21);
     expect(int(var("right"))-2, int(var("bottom"))-8, 22);
 
-    // Main bar (8 cards): Depth, Threshold, Speed, Max cut, Sharpness (wide), Knee, Mix, Output
+    // Main bar (8 cards): Depth, Threshold, Speed, Max cut, Sharpness (wide), Tilt, Mix, Output
     int primary[]={1,2,3,14,8,13,5,6};
     const int bcy=int(var("bar_y_top")+var("bar_h")/2);
     for (int j=0;j<8;++j) {
         int cx=int(arr("card_x",j)+arr("card_w",j)/2);
         expect(cx, bcy, primary[j]);
     }
-    // Verify Sharpness card is wide (>= 160 px at 1120 width) and covers x=600
-    if (arr("card_w",4)<160 || arr("card_x",4)>600 || arr("card_x",4)+arr("card_w",4)<600) {
+    // Verify Sharpness card is wide (>= 200 px at 1120 width) and covers x=600
+    if (arr("card_w",4)<200 || arr("card_x",4)>600 || arr("card_x",4)+arr("card_w",4)<600) {
         std::cerr<<"Failure line "<<__LINE__<<" sharp card "<<arr("card_x",4)<<"+"<<arr("card_w",4)<<"\n"; return 1;
     }
 
@@ -1002,7 +1001,7 @@ int main() {
         if (s_cur<0) { click(int(arr("hx",0)), int(arr("hy",0))); }
         const int ps=int(var("selected"));
 
-        // 1. All 9 bottom-bar cards: single-click opens entry and parses plain & unit values
+        // 1. All 8 bottom-bar cards: single-click opens entry and parses plain & unit values
         if (!click_type(card_cx(0), bcy, "62%") || std::abs(ysfx_slider_get_value(p,0)-62.0)>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" click-type Depth 62%\n"; return 1;
         }
@@ -1307,151 +1306,6 @@ int main() {
             std::cout<<"Double-click on a held peak after a drag adds a point OK\n";
         }
         std::cout<<"Display fade after stop and freeze hold OK\n";
-    }
-
-    // Lift: its own side of the window. Every way of setting it, undo, A / B, presets, saved projects and the picture.
-    {
-        const bool native=ysfx_slider_exists(p,347);
-        auto lift=[&](int k)->double{
-            if (native || k<5) return ysfx_slider_get_value(p,(native?347:251)+k);
-            ysfx_real r=0; ysfx_read_vmem(p,uint32_t(var("lift_v"))+k,&r,1); return r; };
-        auto all=[&]{ std::vector<double> v; for (int k=0;k<38;++k) v.push_back(lift(k)); return v; };
-        auto cuts=[&]{ std::vector<double> v; for (int i=0;i<250;++i) v.push_back(ysfx_slider_get_value(p,i)); return v; };
-        auto same=[&](const std::vector<double>& a,const std::vector<double>& b,double tol){ for (size_t i=0;i<a.size();++i) if (std::abs(a[i]-b[i])>tol) return false; return true; };
-        auto key=[&](uint32_t k){ now_s+=.04; ysfx_gfx_add_key(p,0,k,true); ysfx_gfx_add_key(p,0,k,false); ysfx_gfx_run(p); };
-        auto wheel=[&](int x,int y,double n){ now_s+=.6; move(x,y); ysfx_gfx_update_mouse(p,0,x,y,0,n,0); ysfx_gfx_run(p); now_s+=.6; move(x,y); };
-        auto press=[&](int x,int y,int mod){ now_s+=.6; for (int b:{0,1,0}) { ysfx_gfx_update_mouse(p,mod,x,y,b,0,0); ysfx_gfx_run(p); } now_s+=.04; ysfx_gfx_run(p); };
-        auto pull=[&](int x,int y,int dx,int dy,int mod){ now_s+=.6; ysfx_gfx_update_mouse(p,mod,x,y,0,0,0); ysfx_gfx_run(p);
-            for (int i=0;i<=5;++i) { now_s+=.04; ysfx_gfx_update_mouse(p,mod,x+dx*i/5,y+dy*i/5,1,0,0); ysfx_gfx_run(p); }
-            ysfx_gfx_update_mouse(p,mod,x+dx,y+dy,0,0,0); ysfx_gfx_run(p); now_s+=.04; ysfx_gfx_run(p); };
-        auto twice=[&](int x,int y){ press(x,y,0); move(x,y,1); move(x,y); now_s+=.04; ysfx_gfx_run(p); };
-        auto side=[&](int which){ press(int(var("sw_x"))+10,int(var("bar_y_top")+var("bar_h")*(which?.75:.25)),0); };
-        auto card=[&](int j){ return int(arr("lcard_x",j)+arr("lcard_w",j)/2); };
-        auto cell=[&](int j){ return int(arr("strip_x",j)+arr("strip_w",j)/2); };
-        auto undo=[&]{ press(int(var("undo_x")+var("undo_w")/2),ty,0); };
-        auto redo=[&]{ press(int(var("redo_x")+var("undo_w")/2),ty,0); };
-        auto type=[&](int x,int y,const char* s){ press(x,y,0); for (;*s;++s) key(uint32_t(*s)); key(13); now_s+=.04; ysfx_gfx_run(p); };
-        auto px=[&](int i){ return int(arr("lift_x",i)); };
-        auto py=[&](int i){ return int(arr("lift_h",i)); };
-        auto near=[](double a,double b){ return std::abs(a-b)<.02; };
-        const int bcy=int(var("bar_y_top")+var("bar_h")/2);
-#define LIFT(what,...) if (!(__VA_ARGS__)) { std::cerr<<"Failure line "<<__LINE__<<" Lift "<<what<<"\n"; return 1; }
-        move(5,5); now_s+=1; move(5,5);
-        const auto fresh=all(), before=cuts();
-        LIFT("is not off by default",lift(0)==0 && var("lift_ui")==0)
-        side(1); LIFT("switch",var("lift_ui")==1 && all()==fresh && cuts()==before)
-        now_s+=1; int cards[]={62,63,64,65,66,67,77,78,5,6};
-        auto help=[&](int x,int y,int id){ move(x,y); seen.insert(id); return int(var("cur_help_id"))==id; };
-        for (int j=0;j<10;++j) LIFT("help of card "<<j,help(card(j),bcy,cards[j]))
-        LIFT("help of a point",help(px(2),py(2),68))
-        LIFT("help of the Lift readout",help(int(var("badge_x")+var("cut_badge_w")/2),sty,71))
-        LIFT("help of the Sat readout",help(int(var("gfx_w")-var("pad")-var("sat_badge_w")/2),sty,76))
-        LIFT("help of the switch",help(int(var("sw_x"))+10,bcy,61))
-        // Cards (10 cards: Max lift, Floor, Speed, Give back, Sharpness, Strength, Knee, Type, Mix, Output)
-        pull(card(0),bcy,40,0,0); const double dragged=lift(0); LIFT("drag",dragged>2 && dragged<8)
-        undo(); LIFT("undo",lift(0)==0) redo(); LIFT("redo",lift(0)==dragged)
-        type(card(0),bcy,"off"); LIFT("typed off",lift(0)==0)
-        wheel(card(0),bcy,1); LIFT("wheel",near(lift(0),.5))
-        type(card(0),bcy,"20"); LIFT("typed above the range",lift(0)==9)
-        twice(card(0),bcy); LIFT("double-click",lift(0)==0)
-        type(card(0),bcy,"6 dB"); LIFT("typed 6 dB",near(lift(0),6))
-        const struct { int card,k; const char* text; double want; } typed[]={{1,29,"-60",-60},{2,1,"35 ms",69.897},{3,3,"80%",80},{4,2,"40",40},{5,4,"6 dB",6},{6,36,"50%",50}};
-        for (auto& t:typed) { type(card(t.card),bcy,t.text); LIFT("typed "<<t.text<<": "<<lift(t.k),near(lift(t.k),t.want)) twice(card(t.card),bcy); LIFT("reset of card "<<t.card,near(lift(t.k),fresh[size_t(t.k)])) }
-        // Strength drag, wheel, undo/redo, negative dB typing
-        pull(card(5),bcy,30,0,0); const double str_d=lift(4); LIFT("Strength drag",str_d>1 && str_d<12)
-        undo(); LIFT("Strength undo",near(lift(4),0)) redo(); LIFT("Strength redo",near(lift(4),str_d))
-        type(card(5),bcy,"-4.5 dB"); LIFT("Strength typed -4.5 dB",near(lift(4),-4.5))
-        wheel(card(5),bcy,1); LIFT("Strength wheel",near(lift(4),-4.0))
-        twice(card(5),bcy); LIFT("Strength reset",near(lift(4),0))
-        // Knee drag, wheel, undo/redo
-        pull(card(6),bcy,20,0,0); const double knee_d=lift(36); LIFT("Knee drag",knee_d>30 && knee_d<100)
-        undo(); LIFT("Knee undo",near(lift(36),25)) redo(); LIFT("Knee redo",near(lift(36),knee_d))
-        wheel(card(6),bcy,-1); LIFT("Knee wheel",knee_d-lift(36)>1 && knee_d-lift(36)<3)
-        twice(card(6),bcy); LIFT("Knee reset",near(lift(36),25))
-        // Type switch (Voice = 0, Full mix = 1)
-        const int ty_voice=int(var("bar_y_top")+var("type_mid_y"))-10;
-        const int ty_full=int(var("bar_y_top")+var("type_mid_y"))+10;
-        press(card(7),ty_full,0); LIFT("Type Full mix",lift(37)==1)
-        undo(); LIFT("Type undo",lift(37)==0) redo(); LIFT("Type redo",lift(37)==1)
-        press(card(7),ty_voice,0); LIFT("Type Voice",lift(37)==0)
-        press(card(7),ty_full,0); press(card(7),ty_full,4); LIFT("Type Alt-reset",lift(37)==0)
-        // Points
-        const int line=int(var("bottom")-1-var("height")*.055*6);
-        pull(px(2),py(2),80,0,0); LIFT("point sideways",lift(14)>900 && lift(15)==9) undo(); LIFT("point undo",near(lift(14),650))
-        pull(px(2),py(2),0,60,0); const double low=lift(15); LIFT("point down",low>2.5 && low<5 && near(lift(14),650))
-        twice(px(2),py(2)); LIFT("point follows Max lift again",lift(15)==9)
-        wheel(px(2),py(2),1); LIFT("wheel over a point",lift(16)>.85) undo();
-        pull(px(2),py(2),0,-40,2); LIFT("Ctrl-drag",lift(16)>1.1 && lift(15)==9) undo();
-        press(px(2),py(2),4); LIFT("Alt-click",lift(13)==2) undo(); LIFT("Alt-click undo",lift(13)==1)
-        pull(150,line,0,40,0); LIFT("Max lift line",lift(0)>3 && lift(0)<5) undo(); LIFT("line undo",near(lift(0),6))
-        press(px(2),py(2),0); LIFT("select",var("lsel")==2)
-        const int tcy=int(var("tray_y"))+20;
-        LIFT("help of point Saturation",help(cell(4),tcy,75))
-        type(cell(0),tcy,"1.2k"); LIFT("strip Freq",near(lift(14),1200)) type(cell(1),tcy,"3.5"); LIFT("strip Amount",near(lift(15),3.5)) type(cell(2),tcy,"1.5"); LIFT("strip Q",near(lift(16),1.5))
-        // Per-point Saturation slider (cell 4, id 630+lsel)
-        pull(cell(4),tcy,40,0,0); const double sat_d=lift(32); LIFT("strip Saturation drag",sat_d>15 && sat_d<80)
-        undo(); LIFT("strip Saturation undo",near(lift(32),0)) redo(); LIFT("strip Saturation redo",near(lift(32),sat_d))
-        type(cell(4),tcy,"65%"); LIFT("strip Saturation typed 65%",near(lift(32),65))
-        wheel(cell(4),tcy,1); LIFT("strip Saturation wheel",near(lift(32),67))
-        type(cell(4),tcy,"off"); LIFT("strip Saturation typed off",near(lift(32),0))
-        type(cell(4),tcy,"40"); twice(cell(4),tcy); LIFT("strip Saturation double-click reset",near(lift(32),0))
-        // Tab cycles FREQ -> AMOUNT -> Q -> SATURATION -> FREQ
-        press(cell(0),tcy,0); key(9); LIFT("Tab Freq->Amount",int(var("entry"))==615)
-        key(9); LIFT("Tab Amount->Q",int(var("entry"))==616)
-        key(9); LIFT("Tab Q->Saturation",int(var("entry"))==632)
-        key(9); LIFT("Tab Saturation->Freq",int(var("entry"))==614)
-        key(27);
-        press(cell(9),tcy,0); LIFT("Listen",var("solo_slot")==34) press(cell(9),tcy,0); LIFT("Listen off",var("solo_slot")==-1)
-        const double hz=lift(14); key(ysfx_key_left); LIFT("arrow left",lift(14)<hz) key(ysfx_key_down); LIFT("arrow down",near(lift(15),3))
-        key(ysfx_key_delete); LIFT("Delete key",lift(13)==0) undo(); LIFT("undo of Delete",lift(13)==1)
-        press(px(2),py(2),0); press(cell(11),tcy,0); LIFT("strip delete",lift(13)==0)
-        twice(600,480); LIFT("double-click adds a point",lift(13)==1)
-        // The line itself takes new points, like the gold line. Only the number at the right switches Lift off.
-        press(px(5),py(5),0); key(ysfx_key_delete); twice(330,int(var("bottom")-1-var("height")*.055*6)); LIFT("double-click on the line adds a point",lift(25)==1 && lift(27)==9 && near(lift(0),6))
-        press(330,int(var("bottom")-1-var("height")*.055*6),4); LIFT("Alt-click on the line",near(lift(0),6)) if (lift(25)!=1) undo();
-        LIFT("moved a Cut setting",cuts()==before)
-        // Saturation belongs to a point: it goes with a deleted one, and undo brings it back.
-        for (int i=0;i<6;++i) if (native) ysfx_slider_set_value(p,377+i,10*i+5);
-        if (!native) { auto* st=ysfx_save_state(p); for (int i=0;i<6;++i) { const float v=float(10*i+5); std::memcpy(st->data+st->data_size-(8-i)*sizeof v,&v,sizeof v); } ysfx_load_state(p,st); ysfx_state_free(st); }
-        now_s+=.1; move(5,5); LIFT("Saturation from a project",lift(30)==5 && lift(35)==55)
-        press(px(1),py(1),0); key(ysfx_key_delete); LIFT("Saturation of a deleted point",lift(31)==0 && lift(32)==25) undo(); LIFT("undo brings Saturation back",lift(31)==15)
-        // The two banks keep their own Lift and Saturation, also through a saved project.
-        const auto mine=all(); auto other_bank=[&]{ press(int(var("ab_x")+var("ab_w")*(var("bank_b") ? .25 : .75)),ty,0); };
-        other_bank(); type(card(0),bcy,"2"); type(card(5),bcy,"4"); const auto theirs=all();
-        other_bank(); LIFT("first bank",same(all(),mine,1e-6))
-        auto* saved=ysfx_save_state(p); type(card(0),bcy,"0"); pull(px(1),py(1),50,50,0);
-        ysfx_load_state(p,saved); ysfx_state_free(saved); now_s+=.1; move(5,5); LIFT("saved project",same(all(),mine,1e-4))
-        other_bank(); LIFT("second bank of a saved project",same(all(),theirs,1e-4))
-        // A voice drops by 18 dB: the picture must move with the sound, without any help from the mouse, and rest after stop.
-        type(card(0),bcy,"9"); now_s+=1; move(5,5);
-        ysfx_time_info_t playing_t{120,1,0,0,{4,4}}; ysfx_set_time_info(p,&playing_t);
-        std::vector<double> ch(512); long at=0;
-        auto sing=[&](double sec,double gain){
-            for (const long end=at+long(sec*48000);at<end;) {
-                for (auto& s:ch) { s=0; const double open=std::clamp(1.5+3*std::sin(6*M_PI*double(at)/48000),0.,1.);   // three syllables a second
-                    for (int k=1;k<30;++k) s+=gain*open*std::sin(2*M_PI*140*k*double(at)/48000+k*k)/k; ++at; }
-                std::vector<double> right=ch; double* io[2]={ch.data(),right.data()};
-                ysfx_process_double(p,io,io,2,2,512); now_s+=512/48000.0;
-                if (at/512%4==0) ysfx_gfx_run(p);
-            }
-        };
-        *ysfx_find_var(p,"freeze")=0;   // the freeze check above leaves the display held
-        ysfx_slider_set_value(p,1,28);   // no cut, so only Lift works
-        press(px(1),py(1),0); type(cell(4),tcy,"100"); move(5,5); now_s+=1; move(5,5);
-        auto strip=[&]{ const int x0=int(var("now_x")),x1=x0+int(var("now_w")),y0=int(var("tools_y")); std::vector<uint8_t> v; for (int y=y0;y<y0+int(var("tool_h"));++y) v.insert(v.end(),&pixels[size_t(4*(y*1120+x0))],&pixels[size_t(4*(y*1120+x1))]); return v; };
-        const auto still=strip();
-        sing(2.1,.1); const double loud=var("max_lift"); sing(.45,.0126); LIFT("live numbers of the point stand still",var("now_w")>50 && strip()!=still) const double quiet=var("max_lift"); const double sat_peak=var("held_sat");
-        ysfx_set_time_info(p,&stopped); for (int i=0;i<80;++i) { now_s+=.033; ysfx_gfx_run(p); }
-        LIFT("picture: loud "<<loud<<", quiet "<<quiet<<", sat "<<sat_peak<<", stopped "<<var("max_lift")<<"/"<<var("held_sat"),quiet>loud+2 && quiet>3 && quiet<=9.01 && sat_peak>-80 && var("max_lift")<.05 && var("held_sat")<-83.5)
-        // A preset keeps Lift. Init starts it over.
-        const double kept=lift(0); const int prx=int(var("pre_x")+var("pre_w"))-12;
-        press(prx,ty,0); LIFT("another preset changed it",lift(0)==kept)
-        for (int i=0;i<40 && lift(0)!=0;++i) press(prx,ty,0);
-        LIFT("Init",same(all(),fresh,1e-4))
-        ysfx_slider_set_value(p,native?282:250,0);   // Init keeps the Filter that a preset chose
-        side(0); LIFT("switch back",var("lift_ui")==0)
-#undef LIFT
-        std::cout<<"Lift: switch, cards, points, Saturation, Strength, Knee, Type, keys, typing, undo, A / B, presets, saved projects and picture OK\n";
     }
 
     // v1 checks: 3-type menu (Heron/Canopy/Swallow) and Knee range 0..24 dB

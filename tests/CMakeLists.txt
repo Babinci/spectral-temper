@@ -42,8 +42,8 @@ add_test(NAME redraw COMMAND sfs_redraw)
 # Test engine shared libraries for real dlopen/dlclose in-place swap and update tests.
 set(SFS_TEST_NEW_VER "${SFS_VERSION}+main.999")
 foreach(spec IN ITEMS
-    "SfsEngineTestNew;${SFS_TEST_NEW_VER};0;5"
-    "SfsEngineTestSlow;${SFS_TEST_NEW_VER};64;5"
+    "SfsEngineTestNew;${SFS_TEST_NEW_VER};0;6"
+    "SfsEngineTestSlow;${SFS_TEST_NEW_VER};64;6"
     "SfsEngineTestBadAbi;${SFS_TEST_NEW_VER};0;99")
     list(GET spec 0 tgt)
     list(GET spec 1 ver)

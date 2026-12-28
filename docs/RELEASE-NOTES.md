@@ -16,8 +16,6 @@
 
 **The coral curve shows the real cut of a shelf** with Heron, Canopy and Swallow. You can also use as many shelves as you have points.
 
-**Lift turns up what is too quiet.** Click **Lift** at the lower left of the graph and raise **Max lift**. Quiet words and endings come up, loud words stay. Six green points set how much each range may rise. **Give back** returns some of the body a cut took away. Each lift point can add **Saturation**, soft harmonics of the part it lifts. Lift is off until you turn it up.
-
 **Heron and Swallow cut only at your points.** Without a point they leave the sound alone, apart from a little Tilt. Canopy also works without points.
 
 **Sharpness in Heron and Swallow** narrows the coral curve and changes how deep the cut goes. The cut you hear keeps nearly the same width, so use Q to make it narrower or wider. In Canopy, Sharpness changes the width of the sound too. With points, all three filters sound the same as in 1.4.0.
@@ -28,12 +26,12 @@
 
 Double-clicking a held peak adds a point there again. After any drag, that double-click used to do nothing.
 
-A shelf that reacts needs more processor than the old one. On my PC the whole plug-in takes about 1.5% of one core with one shelf and 2.7% with six. Bells cost the same as before.
+A shelf that reacts needs more processor than the old one. On my PC the whole plug-in takes about 2.5% of one core with one shelf and 3.6% with six. Bells cost the same as before.
 
 If you added a copy after **Update** and before restarting the host, the host closed. That is fixed.
 
 Updating from 1.4.0 replaces the whole plug-in. Restart the host when it asks you to.
 
-In the REAPER JSFX, Edge, thresholds below -36 dB and the lift points are saved with the project but have no envelope. REAPER allows 256 sliders for each script and all of them are in use.
+In the REAPER JSFX, Edge and thresholds below -36 dB are saved with the project but have no envelope. REAPER allows 256 sliders for each script and nearly all of them are in use.
 
 [Edge](https://github.com/Babinci/spectral-temper/blob/v1.6.0/docs/EDGE.md) · [Steepness](https://github.com/Babinci/spectral-temper/blob/v1.6.0/docs/STEEPNESS.md) · [Installation](https://github.com/Babinci/spectral-temper/blob/v1.6.0/docs/INSTALL.md)

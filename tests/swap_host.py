@@ -10,7 +10,7 @@ Three real-time runs of sfs_swap_host (synthetic input, host automation on A):
 Then a copy is added after a full install moved the plug-in's files away, before the restart.
 Checks: both instances switch within a second; output identical to ref before the
 switch; no click (sample steps and high-frequency energy around the switch against
-ref); all 385 values and the saved state equal; a reopened instance loads the new
+ref); all 347 values and the saved state equal; a reopened instance loads the new
 engine with the same values; a delay change waits for the stop.
 """
 import array, json, math, os, re, shutil, subprocess, sys, tempfile
@@ -90,7 +90,7 @@ for k in "ab":
     check(step(s) <= step(r) * 1.05 + 1e-9 and worst < 1.0,
           f"{k}: no click: largest step {step(s):.4f} vs {step(r):.4f} without update, HF energy at most {worst:+.2f} dB per 5 ms window")
 for k in "ab":
-    check(swap[k + "_values"] == ref[k + "_values"], f"{k}: all 385 values equal to the run without update")
+    check(swap[k + "_values"] == ref[k + "_values"], f"{k}: all 347 values equal to the run without update")
     check(swap[k + "_state"] == ref[k + "_state"], f"{k}: saved state equal")
 check(swap["a_values"][1] == ref["a_values"][1] and abs(swap["a_values"][1] - (4 + 12) / 40) < 1e-6,
       "automation: Threshold ramp reached +4 dB on the new engine")
@@ -98,7 +98,7 @@ for n, (x, y) in enumerate(zip(swap["a_values"], swap["reopened_values"]), 1):
     if x != y:
         print(f"     reopen: parameter {n} was {x}, now {y}")
 check(swap["reopened_values"] == swap["a_values"] and f"engine {NEW} loaded (installed update)" in swap["log"],
-      "reopen: a new instance loads the installed engine and the saved 385 values")
+      "reopen: a new instance loads the installed engine and the saved 347 values")
 check(f"engine {NEW}" not in ref["log"], "ref: no engine change without an install")
 
 # Delay change: waits while playing, applies after the stop.

@@ -199,7 +199,6 @@ class Gate:
                   "edge": [("edge", js, native, s) for s in shard],
                   "shelf": [("shelf", js, native, s) for s in shard],
                   "several": [("several", js, native, s) for s in shard],
-                  "lift": [("lift", js, native, s) for s in shard],
                   "isolation": [("isolation", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in wide],
                   "other": [("other", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in shard],
                   "clicks": [("clicks", native, s) for s in wide],

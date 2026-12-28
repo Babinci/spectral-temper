@@ -3,7 +3,6 @@
 // "FAIL name | numbers", and takes a shard so tools/gate can spread the work over the processor cores.
 //   sfs_sweep identity  <baseline.jsfx> <candidate.jsfx> <shard/shards>   audio and cut bit-identical to the baseline
 //   sfs_sweep steepness <script.jsfx> <native.jsfx> <shard/shards>      point falloff and channel encoding
-//   sfs_sweep lift      <script.jsfx> <native.jsfx> <shard/shards>        quiet parts come up, loud parts and noise stay
 //   sfs_sweep edge      <script.jsfx> <native.jsfx> <shard/shards>        shelf movement and channel encoding
 //   sfs_sweep shelf     <script.jsfx> <native.jsfx> <shard/shards>        a shelf point: level, Max cut, Sharp, Edge, drawn = heard
 //   sfs_sweep several   <script.jsfx> <native.jsfx> <shard/shards>        many shelves, Low to High while playing, curve = sound
@@ -622,110 +621,6 @@ void switching(const std::string& js,const std::string& emb,Shard s){
   }
 }
 
-// Lift. Off is covered by the identity sweep. Here: on, both engines agree, no delay, quiet parts come up by at most
-// the set amount, loud parts and noise stay, and switching it neither clicks nor leaves anything behind.
-void lift(const std::string& js,const std::string& native,Shard s){
-  auto& S=signals();
-  constexpr int key=1100;
-  // 1. Script and native, with and without cuts, on every signal, while Lift moves.
-  const std::vector<std::pair<const char*,const Signal*>> sets{{"dense",&S.dense},{"drum",&S.drum},{"golden",&S.golden},{"mono to stereo",&S.monobreak},{"hiss",&S.hiss}};
-  for(int rate:{44100,48000,96000}) for(int eng:{0,1}) for(auto& [name,sig]:sets) for(int cut:{0,1}) if(s.mine()){
-    Params p=cut ? bank_preset(18) : Params{{2,28},{4,0}}; p[152]=eng; p[key]=6;
-    const long n=sig->n; Case c{"Lift "+std::string(name)+" r"+std::to_string(rate)+(eng?" Eff":" Live")+(cut?" with cuts":" alone"),rate,128,sig,{{0,p}},{}};
-    c.ev[n/3+5]={{key,2.5}}; c.ev[n/2+17]={{key,9}}; c.ev[2*n/3+3]={{key,0}};
-    const auto a=render(js,c),b=render(native,c); Case off=c; off.ev={{0,p}}; off.ev[0][key]=0; const auto o=render(js,off);
-    const double null=db(peakdiff(a.out,b.out,n,0));
-    // No quiet part to lift. The golden signal is too short at 96 kHz: half a second to learn the voice.
-    const bool steady=sig==&S.dense || sig==&S.monobreak || sig==&S.hiss || (sig==&S.golden && rate==96000);
-    double most=0; for(size_t i=0;i<a.out.size();i++) most=std::max(most,std::abs(a.out[i]-o.out[i]));
-    report(finite(a.out) && finite(b.out) && a.pdc==o.pdc && b.pdc==o.pdc && null<(cut ? -140 : -250) && (most>0 || steady),c.name,"null %.1f dBFS, delay %d as without Lift, changes the sound by up to %.1f dBFS",null,a.pdc,db(most)); }
-  // 2. A loud note, then the same note quieter: how far it comes up, for each amount.
-  for(int rate:{44100,48000,96000}) for(double hz:{150.,450.,1000.,3000.}) for(double amount:{3.,9.}) if(s.mine()){
-    const long n=6L*rate/128*128; Signal x{2,n,std::vector<double>(2*n)}; std::string shown; bool ok=true; double top=0;
-    for(double down:{0.,2.,20.,45.}){
-      for(long i=0;i<n;i++){ const double t=double(i)/rate; const double a=t<1 ? 1 : t<1.5 ? 0 : t<3 ? 1 : std::pow(10.,-down/20);
-        x.x[i]=x.x[n+i]=.2*a*(std::sin(2*M_PI*hz*t)+(hz>1100 ? std::sin(2*M_PI*220*t) : 0)); }   // a high tone alone counts as an s sound
-      const auto y=render(js,Case{"level",rate,128,&x,{{0,{{2,28},{4,0},{152,0},{key,amount}}}},{}},false);
-      double in=0,out=0; for(long i=(long)(3.6*rate);i<(long)(3.9*rate);i++){ in+=x.x[i]*x.x[i]; out+=y.out[i]*y.out[i]; }
-      const double up=10*std::log10(out/in); shown+=(shown.empty()?"":", ")+std::to_string((int)down)+" dB down "+std::to_string(up).substr(0,5);
-      ok&=up<=amount+.001 && (down<=2 || down>=45 ? up<.05 && up>-.3 : up>.5*amount); top=std::max(top,up); }
-    report(ok,"Lift level "+std::to_string((int)hz)+" Hz, at most "+std::to_string((int)amount)+" dB r"+std::to_string(rate),"%s",shown.c_str()); }
-  // 3. Noise alone, and noise in the gaps of a voice, stays where it is.
-  for(int rate:{44100,48000,96000}) for(double floor_db:{-75.,-60.,-48.,-40.}) if(s.mine()){
-    const long n=12L*rate/128*128; const auto v=voice(n,rate,false,7); Signal x{2,n,std::vector<double>(2*n)}; std::mt19937 g(3); std::normal_distribution<double> N(0,1);
-    const auto gap=[&](double t){ const double u=std::fmod(t,2.); return u<1.2 ? std::min(1.,std::min(u,1.2-u)/.03) : 0.; };
-    for(long i=0;i<n;i++){ const double q=v[i]*gap(double(i)/rate), k=std::pow(10.,floor_db/20); x.x[i]=q+k*N(g); x.x[n+i]=q+k*N(g); }
-    const auto y=render(js,Case{"noise",rate,128,&x,{{0,{{2,28},{4,0},{152,0},{key,9.}}}},{}},false);
-    double worst=0; for(int w=0;w<6;w++){ double in=0,out=0; for(long i=(long)((2*w+1.5)*rate);i<(long)((2*w+1.95)*rate);i++){ in+=x.x[i]*x.x[i]; out+=y.out[i]*y.out[i]; } worst=std::max(worst,10*std::log10(out/in)); }
-    report(worst<.05,"Lift leaves noise at "+std::to_string((int)floor_db)+" dBFS alone r"+std::to_string(rate),"largest rise in six pauses %.4f dB",worst); }
-  // 4. On, moved and off again on a held quiet note: no click, and afterwards exactly the sound of never having used it.
-  for(int rate:{44100,48000,96000}) for(int eng:{0,1}) if(s.mine()){
-    const long n=8L*rate/128*128; Signal x{2,n,std::vector<double>(2*n)};
-    for(long i=0;i<n;i++){ const double t=double(i)/rate; const double e=t<1.5 ? .3 : .3*std::pow(10.,-18*std::min(1.,(t-1.5)/.05)/20); x.x[i]=x.x[n+i]=e*std::sin(2*M_PI*330*t); }
-    const long a0=2*rate,b0=6*rate; Events ev{{0,{{2,28},{4,0},{152,(double)eng}}}};
-    for(int k=0;k<12;k++) ev[a0+k*rate/4+11]={{key,k%2 ? 0. : k%3 ? 9. : 4.}};
-    const auto never=render(js,Case{"never",rate,128,&x,{{0,ev[0]}},{}},false);
-    const Case c{"switched",rate,128,&x,ev,{}}; const auto y=render(js,c),z=render(native,c);
-    const double burst=10*std::log10(hfburst(y.out,n,a0,b0,rate)+1e-30), held=10*std::log10(hfburst(x.x,n,rate/2,rate,rate)+1e-30);
-    bool same=true; for(int c=0;c<2;c++) for(long i=7*rate;i<n-rate/10;i++) same&=y.out[c*n+i]==never.out[c*n+i];
-    report(same && burst<=std::max(held,-80.) && peakdiff(y.out,z.out,n,0)<1e-12,"Lift switched on a held note r"+std::to_string(rate)+(eng?" Eff":" Live"),
-      "burst %.1f dB (the loud part of the note itself %.1f), afterwards %s",burst,held,same?"bit for bit as before":"DIFFERENT"); }
-  // 5. A loud hit out of a quiet lifted stretch is not pushed up.
-  for(int rate:{44100,48000,96000}) for(double hz:{110.,220.,1000.,4000.}) if(s.mine()){
-    const long n=5L*rate/128*128; Signal x{2,n,std::vector<double>(2*n)};
-    for(long i=0;i<n;i++){ const double t=double(i)/rate, a=t<1.5 ? 1 : t<2 ? 0 : t<3 ? .1 : 1; x.x[i]=x.x[n+i]=.25*a*(std::sin(2*M_PI*hz*t)+(hz>1100 ? .5*std::sin(2*M_PI*220*t) : 0)); }
-    const auto y=render(js,Case{"hit",rate,128,&x,{{0,{{2,28},{4,0},{152,0},{key,9.}}}},{}},false);
-    double in=0,out=0; for(long i=3L*rate;i<(long)(3.02*rate);i++){ in=std::max(in,std::abs(x.x[i])); out=std::max(out,std::abs(y.out[i])); }
-    report(db(out/in)<.75,"Lift lets go of a sudden hit "+std::to_string((int)hz)+" Hz r"+std::to_string(rate),"peak %+.2f dB",db(out/in)); }
-  // 6. One long sung line, loud and quiet by turns, without a breath: it keeps coming up. One broken sample is forgotten.
-  for(int rate:{44100,48000,96000}) for(double broken:{0.,1e6}) if(s.mine()){
-    const long n=20L*rate/128*128; Signal x{2,n,std::vector<double>(2*n)};
-    for(long i=0;i<n;i++){ const double t=double(i)/rate, u=std::fmod(t,1.), a=std::pow(10.,-12*std::clamp(std::min((u-.6)/.02,(1-u)/.02),0.,1.)/20); x.x[i]=x.x[n+i]=.2*a*std::sin(2*M_PI*330*t); }
-    if(broken>0) x.x[2L*rate+rate/3]=x.x[n+2L*rate+rate/3]=broken;
-    const auto y=render(js,Case{"line",rate,128,&x,{{0,{{2,28},{4,0},{152,0},{key,6.}}}},{}},false);
-    double least=99,most=-99; for(int k=broken>0 ? 16 : 2;k<20;k++){ double in=0,out=0; for(long i=(long)((k+.75)*rate);i<(long)((k+.95)*rate);i++){ in+=x.x[i]*x.x[i]; out+=y.out[i]*y.out[i]; }
-      const double up=10*std::log10(out/in); least=std::min(least,up); most=std::max(most,up); }
-    report(least>4 && most<6,std::string(broken>0 ? "Lift forgets one broken sample" : "Lift holds through a long line")+" r"+std::to_string(rate),"a part 12 dB down comes up by %.2f to %.2f dB",least,most); }
-  // 7. Playback starts afresh: a loud passage played before the stop does not decide how a quiet one comes up after it.
-  for(int rate:{44100,48000,96000}) for(int which:{0,1}) if(s.mine()){
-    const long part=2L*rate/128*128, rest=(long)(.5*rate)/128*128, n=2*part+rest; Audio out[2];
-    for(int loud:{0,1}){
-      Fx e(which ? native : js); for(auto [k,v]:Params{{2,28},{4,0},{152,0},{key,9.},{key+31,100}}) e.set(k,v);
-      Audio& y=out[loud]; y.assign(2*n,0); e.start(rate,128);
-      for(long i=0;i<n;i++){ const double a=i<part ? .4*loud : i<part+rest ? 0 : .05; y[i]=y[n+i]=a*std::sin(2*M_PI*330*double(i)/rate); }
-      for(long i=0;i<n;i+=128){ const ysfx_time_info_t t{120,i<part || i>=part+rest ? 1u : 0u,0,0,{4,4}}; ysfx_set_time_info(e.p,&t); double* q[2]={y.data()+i,y.data()+n+i}; e.run(q,2,128); } }
-    double worst=0; for(int c=0;c<2;c++) for(long i=part+rest;i<n;i++) worst=std::max(worst,std::abs(out[0][c*n+i]-out[1][c*n+i]));
-    report(db(worst)<-200,std::string("Lift starts afresh with playback r")+std::to_string(rate)+(which ? " native" : " JSFX"),"a loud passage before the stop changes the next one by %.1f dBFS",db(worst)); }
-  // 8. Saturation: both engines agree while everything moves, and its harmonics stay out of a peak that is held down.
-  const auto sat=[](Params p,double v){ for(int i=0;i<6;i++) p[key+30+i]=v; return p; };
-  for(int rate:{44100,48000,96000}) for(int eng:{0,1}) if(s.mine()){
-    const long n=8L*rate/128*128; Signal x{2,n,std::vector<double>(2*n)};
-    for(long i=0;i<n;i++){ const double t=double(i)/rate, a=t<1.5 ? .2 : .03, held=.05*std::sin(2*M_PI*1300*t);
-      x.x[i]=a*std::sin(2*M_PI*650*t)+held; x.x[n+i]=a*std::sin(2*M_PI*430*t)+held; }
-    const Params p{{1,100},{2,20},{4,0},{152,(double)eng},{24,1},{25,1300},{26,-30},{27,3},{key,6}};
-    const auto line=[&](const Audio& y,int c,double hz){ double re=0,im=0;
-      for(long i=n-rate;i<n;i++){ const double w=(1-std::cos(2*M_PI*double(i-n+rate)/rate))*2/rate, q=2*M_PI*hz*double(i)/rate; re+=w*y[c*n+i]*std::cos(q); im+=w*y[c*n+i]*std::sin(q); }
-      return db(std::hypot(re,im)); };
-    const auto clean=render(js,Case{"clean",rate,128,&x,{{0,p}},{}},false), full=render(js,Case{"full",rate,128,&x,{{0,sat(p,100)}},{}},false);
-    const double held=line(full.out,0,1300)-line(clean.out,0,1300), third=line(full.out,0,1950), other=line(full.out,1,860);
-    // 860 Hz sits inside the ±7-bin sat_held window of the 1300 Hz cut skirt (and at 44.1 kHz also within ±7 bins
-    // of the 710.6 Hz ridge from the stereo-linked 650 Hz cut), so Draw's held-peak cap intentionally keeps it down.
-    Case m{"moves",rate,128,&x,{{0,sat(p,100)}},{}}; m.ev[n/4+5]={{key+31,20},{key+36,100},{key+4,6}}; m.ev[n/2+17]={{key+10,900},{key+36,0},{key+4,-6}}; m.ev[5*n/8+3]=sat({},0); m.ev[3*n/4+9]=sat({{key,9},{key+4,0}},70);
-    const auto a=render(js,m),b=render(native,m); const double null=db(peakdiff(a.out,b.out,n,0));
-    report(finite(a.out) && finite(b.out) && null<-140 && std::abs(held)<.25 && third>line(clean.out,0,1950)+20 && other<-100,"Lift Saturation r"+std::to_string(rate)+(eng?" Eff":" Live"),
-      "script against native %.1f dBFS while it moves. The peak held at 1300 Hz changes by %+.3f dB, free harmonic at 1950 Hz comes up to %.1f dBFS, capped 860 Hz stays at %.1f dBFS",null,held,third,other);
-    // Held-peak cap directly: 2*480 = 960 Hz lands where sat_allow is open (no tone/ridge nearby) but sat_held > 12 dB
-    // from the Q=2 cut at 1300 Hz at every sample rate. Cap must admit the floor-bounded signal yet keep it below -95 dBFS.
-    Signal hx{2,n,std::vector<double>(2*n)};
-    for(long i=0;i<n;i++){ const double t=double(i)/rate, amp=t<1.5 ? .2 : .03, peak=.05*std::sin(2*M_PI*1300*t);
-      hx.x[i]=hx.x[n+i]=amp*std::sin(2*M_PI*480*t)+peak; }
-    const Params hp{{1,100},{2,20},{4,0},{152,(double)eng},{24,1},{25,1300},{26,-30},{27,2},{key,6}};
-    const auto hclean=render(js,Case{"cap_clean",rate,128,&hx,{{0,hp}},{}},false), hfull=render(js,Case{"cap_full",rate,128,&hx,{{0,sat(hp,100)}},{}},false);
-    const double hheld=line(hfull.out,0,1300)-line(hclean.out,0,1300), cap960=line(hfull.out,0,960), clean960=line(hclean.out,0,960);
-    report(finite(hfull.out) && std::abs(hheld)<.25 && cap960>clean960+20 && cap960<-95,"Lift Saturation held-peak cap r"+std::to_string(rate)+(eng?" Eff":" Live"),
-      "960 Hz capped at %.1f dBFS (clean %.1f dBFS), peak held at 1300 Hz changes by %+.3f dB",cap960,clean960,hheld); }
-}
-
 // The old script saves, the new one loads: every setting kept, new settings at their defaults, the same audio.
 void upgrade(const std::string& before,const std::string& now){
   const int old_count=[&]{ Fx a(before); int n=0; while(n<385 && ysfx_slider_exists(a.p,n)) n++; return n; }();
@@ -765,13 +660,12 @@ void upgrade(const std::string& before,const std::string& now){
 
 int main(int argc,char** argv) try {
   const std::string cmd=argc>2 ? argv[1] : "";
-  const bool two=cmd=="lift" || cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="identity" || cmd=="null" || cmd=="several" || cmd=="switch" || cmd=="upgrade";
+  const bool two=cmd=="steepness" || cmd=="edge" || cmd=="shelf" || cmd=="identity" || cmd=="null" || cmd=="several" || cmd=="switch" || cmd=="upgrade";
   require(argc>(two?3:2),"usage: see the top of sweep.cpp");
   const std::string last=argc>(two?4:3) ? argv[two?4:3] : "0/1"; const auto slash=last.find('/');
   const Shard s{std::stoi(last),std::stoi(last.substr(slash+1))};
   if(cmd=="identity") identity(argv[2],argv[3],s);
   else if(cmd=="steepness") steepness(argv[2],argv[3],s);
-  else if(cmd=="lift") lift(argv[2],argv[3],s);
   else if(cmd=="edge"){ edge(argv[2],argv[3],s); lower(argv[2],argv[3],s); }
   else if(cmd=="shelf") shelf(argv[2],argv[3],s),shelf_feel(argv[2],argv[3],s);
   else if(cmd=="several") several(argv[2],argv[3],s);

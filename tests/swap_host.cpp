@@ -196,7 +196,7 @@ int main(int argc, char** argv) {
     json->setProperty("installed_at", (juce::int64)installedAt);
     for (int k = 0; k < 2; ++k) {
         juce::Array<juce::var> values, d;
-        for (int n = 1; n <= 385; ++n) values.add(get(*inst[k], n));
+        for (int n = 1; n <= 347; ++n) values.add(get(*inst[k], n));
         for (auto x : delays[k]) d.add(x);
         juce::MemoryBlock state;
         inst[k]->getStateInformation(state);
@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
         auto reopened = format.createInstanceFromDescription(*found[0], rate, block, error);
         reopened->setStateInformation(state.getData(), (int)state.getSize());
         juce::Array<juce::var> values;
-        for (int n = 1; n <= 385; ++n) values.add(get(*reopened, n));
+        for (int n = 1; n <= 347; ++n) values.add(get(*reopened, n));
         json->setProperty("reopened_values", values);
     }
     for (auto& p : inst) p.reset();

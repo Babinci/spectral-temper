@@ -301,11 +301,6 @@ slider248:0<0,6,0.01>-P30 Listens to oct
 slider249:0<0,6,0.01>-P31 Listens to oct
 slider250:0<0,6,0.01>-P32 Listens to oct
 slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type
-slider252:0<0,9,0.1>-Max lift dB
-slider253:55<0,100,0.1>-Lift Speed
-slider254:20<0,100,0.1>-Lift Sharpness
-slider255:50<0,100,0.1>-Give back
-slider256:0<-12,12,0.1>-Saturation Strength dB
 
 @init
 // The four circular inputs occupy page zero. Each real FFT fits within one page.
@@ -1287,554 +1282,6 @@ function sp_tick() local(j,b,p) (
     );
     ds_wl=sp_m+sp_s; ds_wr=sp_m-sp_s;
   );
-);
-// Lift: upward compression drawn from the bottom of the graph. Up to six wide bells after the cut and the shelves.
-// Two reasons to raise a range, added together per point:
-//   quiet  the untouched sound in this range fell below its usual level (words, endings, soft lines);
-//   back   Cut or a shelf took energy out of this range. Give back returns part of that loss.
-// Where one narrow peak is cut much deeper than its surroundings, the cut goes deeper by exactly the lift, so
-// the body around it returns and the peak stays where Cut left it. Decisions read only the untouched sound and
-// the finished cut curve, never the result, so Lift and Cut cannot chase each other. No delay, no FFT.
-//
-// Settings, lift_v: 0 Max lift, 1 Speed, 2 Sharpness, 3 Give back, 4 Saturation Strength dB, then per point state
-// (0 empty, 1 on, 2 bypassed), Hz, amount dB, Q, then 29 Floor, 30..35 the Saturation of each point, 36 its Knee and
-// 37 its Type. The first five are sliders 252-256 of the JSFX. VST3 and CLAP have all 38 as parameters 348-385. JSFX
-// stops at 256 sliders, so there the others live in the project and cannot be automated.
-// Point memory p: 0..3 dry filter states, 4..7 wet filter states, 8 band peak now, 9/10 held peaks, 11 active,
-// 12 level dB, 13 usual level dB, 14 noise dB, 15/16 lowest level in this and the last six seconds, 17 log Hz,
-// 18 Q, 19 lift dB for the picture, 20..23 filter coefficients, 24 quiet dB, 25 back dB, 26/27 gain step and gain
-// for quiet, 28..31 coefficient steps, 32/33 gain step and gain for back, 34 loss dB, 35 solved gain,
-// 36 prewarped centre, 37 weights are old, 38 wanted gain, 39/43 place of the last coefficients, 40..42 their targets.
-lift_n=38; rec_n=381+lift_n; // rec_n: one step of Undo
-lift=ft_res(6*44); lift_v=ft_res(lift_n); lift_cross=ft_res(36); lift_w=ft_res(6*240); lift_db=ft_res(240);
-lift_keep=ft_res(3*240); lift_c=ft_res(240); lift_e=ft_res(240); lift_hole=ft_res(240);
-lift_view=ft_res(240);
-// Saturation, see sat_tick(). The native engine reads whole arrays at once, so none may cross a page of 65536.
-ft_m=ceil(ft_m/65536)*65536; sat_in=ft_res(14*4096); sat_fft=ft_res(4098); sat_out=ft_res(256); sat_mix=ft_res(128);
-sat_state=ft_res(24); sat_sos=ft_res(9); sat_part=ft_res(768); sat_mem=ft_res(12); sat_w=ft_res(6); sat_next=ft_res(6);
-sat_top=ft_res(18); sat_list=ft_res(90); sat_wish=ft_res(300); sat_bin=ft_res(2056)+2;
-ft_m=ceil(ft_m/65536)*65536; sat_tone=ft_res(10*2049); sat_down=ft_res(5*2049); sat_near=ft_res(4*2049); sat_ridge=ft_res(2049);
-sat_held=ft_res(2049); sat_band=ft_res(2049); sat_mag=ft_res(2052); sat_sum=ft_res(2120); sat_win=ft_res(4096); sat_fade=ft_res(2048);
-sat_loss=ft_res(240); sat_shelf=ft_res(240); sat_view=ft_res(240); sat_ask=ft_res(240); sat_now=ft_res(240); sat_want=ft_res(240);
-ft_m=ceil(ft_m/65536)*65536; sat_over=ft_res(10*2049);
-sat_rate=sat_n=sat_on=sat_live=sat_goal=0; sat_c=64; sat_trim=1;
-lift_running=lift_rate=lift_clock=lift_max=0;
-function lift_id(k) (native_mc_sliders ? 348+k : k<5 ? 252+k : 0);
-function lift_get(k) local(n) ((n=lift_id(k)) ? slider(n) : lift_v[k]);
-function lift_default(k) local(i,j) (
-  k==0 ? 0 : k==1 ? 55 : k==2 ? 20 : k==3 ? 50 : k==4 ? 0 : k==29 ? -68 : k==36 ? 25 : k>29 ? 0 : (
-    i=floor((k-5)/4); j=(k-5)%4;
-    j==0 ? 1 : j==3 ? .8 :
-    j==1 ? (i==0?85:i==1?240:i==2?650:i==3?1600:i==4?4100:10000) :
-           (i==0?4.5:i==4?7.5:i==5?4.5:9);
-  );
-);
-function lift_defaults(p) local(k) (k=0; loop(lift_n, p[k]=lift_default(k); k+=1;););
-// A saved state holds 32-bit numbers. Rounding gives back exactly the value that was set.
-function lift_round(k,v) local(s) (s=k==29 || (k>4 && k<29 && (k-5)%4==1) ? 100 : 1000; floor(v*s+.5)/s;);
-function lift_loaded(p) local(k) (k=0; loop(lift_n, p[k]=lift_round(k,p[k]); k+=1;););
-!lift_init ? (lift_defaults(lift_v); lift_init=1;);
-// Speed runs like the Speed of Cut: up is slower. 7 to 70 ms.
-function lift_rise_ms(v) (70*pow(10,(v-100)*.01));
-function lift_rise_back(ms) (100+100/log(10)*log(max(.1,ms)/70));
-function lift_step(x) (x=max(0,min(1,x)); x*x*(3-2*x););
-function lift_rise(ms) (1-exp(-1000*lift_every/(srate*ms)););
-// Saturation: 2nd and 3rd harmonics of what the lift points add, drawn as single tones. Nothing is bent, so nothing
-// folds back and there is no delay. Every quarter frame (11 ms) the last 43 ms of what each point added are read. Its five
-// strongest tones get their harmonics, as far as the sound without saturation leaves room for them:
-//   a note that stands out, or a narrow peak that Cut holds down, keeps its place free;
-//   where Cut holds a range down, all harmonics together stay inside the level Cut took away;
-//   under a shelf nothing is added.
-// Drive follows the level of the added part and remembers a little of where it came from. Knee sets how suddenly it grows.
-// The sum is then set against the level of the sound without saturation in one band (sat_kind), so an amount means the
-// same on every voice. The largest amount sets the total, the others set the balance between the points.
-// sat_part per frame and channel, 192 each: 0 count, 1 same as left, then per tone the last two samples and 2 cos w.
-function sat_map(kind,a) (
-  a=max(0,min(100,a))*.04;
-  kind<.5 ? (a<1 ? .042*a : a<2 ? .042+.063*(a-1) : .105+.0475*(a-2)) :
-    a<1 ? .06*a : a<2 ? .06+.25*(a-1) : .31+.126170665*(a-2);
-);
-function sat_clear() (
-  memset(sat_in,0,14*4096); memset(sat_part,0,768); memset(sat_out,0,256); memset(sat_mem,0,12); memset(sat_state,0,24);
-  memset(sat_view,0,240); memset(sat_ask,0,240);
-  sat_pos=sat_side=sat_row=sat_age=sat_same=sat_even=0; sat_b=sat_r=sat_q=sat_g=sat_gain=0;
-);
-function sat_reset() (sat_clear(); sat_on=sat_live=sat_m=sat_step=sat_wlow_l=sat_wlow_r=sat_alow_l=sat_alow_r=sat_before=sat_after=0; sat_trim=1;);
-// Band of the sum: Butterworth, third order at each end. Three sections of gain, a1, a2.
-function sat_section(q,a,b) local(c) (c=1/(1+a+b); q[0]=sat_wide*c; q[1]=2*(b-1)*c; q[2]=(1-a+b)*c;);
-function sat_prepare() local(k,lo,hi,re,im,r,t) (
-  sat_rate!=srate ? (
-    sat_rate=srate; sat_n=srate<88200 ? 2048 : 4096; sat_h=sat_n/4; sat_c=sat_h/8;
-    // fft_real() returns twice the sum, and half of a cosine is in each half of the spectrum.
-    k=0; loop(sat_n, sat_win[k]=(1-cos(2*$pi*k/sat_n))/sat_n; k+=1;);
-    k=0; loop(2*sat_h, sat_fade[k]=.5-.5*cos($pi*k/sat_h); k+=1;);
-    k=0; loop(sat_n/2+1, sat_band[k]=floor(max(0,min(239,24/log(2)*log(max(20,k*srate/sat_n)/20)))); k+=1;);
-    sat_long=1-exp(-1/(.065*srate)); sat_short=1-exp(-1/(.002*srate)); sat_soft=1-exp(-1/(.0008*srate));
-    sat_glide=1-exp(-1/(.010*srate));
-  );
-  lo=tan($pi*(sat_kind<.5 ? 800 : 2000)/srate); hi=tan($pi*(sat_kind<.5 ? 6000 : 5500)/srate);
-  sat_wide=hi-lo; sat_mid=lo*hi;
-  sat_section(sat_sos,sat_wide,sat_mid);
-  // The two pairs of poles: s = (p*wide +- sqrt((p*wide)^2-4 mid))/2 with p = -1/2 + i*sqrt(3)/2.
-  re=-.5*sat_wide*sat_wide-4*sat_mid; im=-.5*sqrt(3)*sat_wide*sat_wide;
-  r=sqrt(re*re+im*im); t=sqrt(max(0,.5*(r+re))); re=sqrt(max(0,.5*(r-re))); // root t - i*re
-  lo=.5*(-.5*sat_wide+t); hi=.5*(.5*sqrt(3)*sat_wide-re); sat_section(sat_sos+3,-2*lo,lo*lo+hi*hi);
-  lo=.5*(-.5*sat_wide-t); hi=.5*(.5*sqrt(3)*sat_wide+re); sat_section(sat_sos+6,-2*lo,lo*lo+hi*hi);
-  sat_top_gain=sat_kind<.5 ? 1.14 : 1.24;
-);
-// How much of a tone at hz the band lets through, for the picture.
-function sat_pass(hz) local(w) (w=tan($pi*hz/srate); w=(w*w-sat_mid)/(sat_wide*w); w*=w*w; 1/sqrt(1+w*w););
-// Once per block, after the settings of Lift are read. All amounts at 0: nothing runs.
-function sat_config() local(i,a,top,kind) (
-  kind=max(0,min(1,floor(lift_v[37]+.5)));
-  top=0; i=0; loop(6,
-    a=lift_goal>0 && abs(lift_v[5+4*i]-1)<.5 && lift_v[7+4*i]>.001 ? sat_map(kind,lift_v[30+i]) : 0;
-    sat_next[i]=a; top=max(top,a); i+=1;);
-  // Another type starts after the old one has faded out.
-  sat_live && kind!=sat_kind ? top=0;
-  sat_goal=top*exp(log(10)*max(-12,min(12,lift_v[4]))/20);
-  top>0 ? (
-    i=0; loop(6, sat_w[i]=sat_next[i]/top; i+=1;);
-    !sat_live ? (
-      sat_kind=kind; sat_prepare(); sat_on ? sat_clear() : sat_reset(); sat_m=sat_goal; sat_on=sat_live=1;
-    );
-  );
-);
-// The last frame of ring p: spectrum in sat_fft, power per bin in sat_mag. After the last bin: their sum and the largest.
-function sat_read(p) local(b,k,m,n,s,top) (
-  b=sat_fft; n=sat_n;
-  memcpy(b,p+sat_pos,n-sat_pos); memcpy(b+n-sat_pos,p,sat_pos);
-  k=0; loop(n, b[k]*=sat_win[k]; k+=1;);
-  fft_real(b,n); fft_permute(b,n/2); b[n]=b[1]; b[1]=b[n+1]=0;
-  s=top=0; k=0; loop(n/2+1, m=sqr(b[2*k])+sqr(b[2*k+1]); sat_mag[k]=m; s+=m; top=max(top,m); k+=1;);
-  sat_mag[k]=s; sat_mag[k+1]=top;
-);
-// What the sound without saturation leaves room for, on n+1 bins. Near is the level 7 to 20 bins to each side, Local
-// the level within 4 bins, both squared. r takes how much a bin is a note or a held peak, q its power over Near.
-function sat_room(near,r,q,n,held) local(k,m,t,a,b,p,s,close) (
-  s=sat_sum+21; close=near+2*2049;
-  // Running sum, mirrored at both ends
-  t=0; k=-20; s[-21]=0; loop(n+41, t+=sat_mag[k<0 ? -1-k : k>n ? 2*n+1-k : k]; s[k]=t; k+=1;);
-  k=0; loop(n+1,
-    a=max(0,s[k+20]-s[k-21]-s[k+6]+s[k-7])/28+.00000000000001;
-    near[k]=a; close[k]=max(0,s[k+4]-s[k-5])/9+.00000000000001;
-    m=q[k]=sat_mag[k]/a; p=sat_ridge[k];
-    m>(held ? 2.238721 : 39.8107) ? (
-      t=10/log(10)*log(m); b=lift_step((t-16)*.2);
-      held && sat_held[k]>0 ? b=max(b,lift_step((t-3.5)*.25)*lift_step(10*sat_held[k]));
-      p=max(p,b);
-    );
-    r[k]=p; k+=1;);
-);
-// The loss Cut asks for now, on n+1 bins, and its narrow peaks. Returns 0 where nothing is held down.
-function sat_loss_map(d,n) local(k,j,m,a,top) (
-  top=0; k=0; loop(240, top=max(top,sat_loss[k]); k+=1;);
-  top<=0 ? (memset(d,0,n+1); memset(sat_held,0,n+1); memset(sat_ridge,0,n+1);) : (
-    k=0; loop(n+1,
-      j=sat_band[k]; m=max(sat_loss[j],sat_loss[min(239,j+1)]);
-      k<n ? while((j+=1)<=sat_band[k+1]) (m=max(m,sat_loss[j]););
-      d[k]=m; k+=1;);
-    k=0; loop(n+1,
-      a=max(d[max(0,k-10)],d[min(n,k+10)]); sat_ridge[k]=d[k]>a ? lift_step((d[k]-a-.55)/1.25) : 0;
-      j=max(0,k-7); m=d[j]; loop(min(n,k+7)-j, j+=1; m=max(m,d[j]););
-      sat_held[k]=m; k+=1;);
-  );
-  top>0;
-);
-// Share of a harmonic that may land on bin k, from the last age frames. p and q as filled by sat_room(), d by sat_loss_map().
-function sat_allow(p,q,d,k,n,age,now) local(j,m,a,b,v,lo,hi,over) (
-  a=b=over=hi=0; lo=1000; m=d[2049*now+k];
-  loop(age,
-    j=max(0,k-7);
-    loop(min(n,k+7)-j+1, v=p[j]; v>a ? a=v; v>b && abs(j-k)<5 ? b=v; j+=1;);
-    v=d[k]; lo=min(lo,v); hi=max(hi,v); over=max(over,q[k]);
-    p+=2049; q+=2049; d+=2049;);
-  1-a+(a>b && m>0 ? (a-b)*lift_step(m)*(1-lift_step((hi-lo)*2.5))*lift_step((1-10/log(10)*log(max(over,.00000000000001)))*.25) : 0);
-);
-// The same for shelves, which take everything near them.
-function sat_under(k,n) local(j,v) (
-  j=sat_band[max(0,k-5)]; v=0;
-  loop(min(239,max(sat_band[min(n,k+5)]+1,sat_band[min(n,k+6)]))-j+1, v=max(v,sat_shelf[j]); j+=1;);
-  1-lift_step(4*v);
-);
-// The next top of the spectrum above the level lim, or n.
-function sat_next_peak(k,n,lim) local(m) (
-  while(k<n && !((m=sat_mag[k])>lim && m>sat_mag[k-1] && m>=sat_mag[k+1])) (k+=1;);
-  k;
-);
-// The five strongest tones of point i in channel c, added to the list: level, Hz, phase.
-function sat_hear(i,c) local(n,b,k,p,m,l,r,d,e,q,w,h,u,top,shape,count,j) (
-  n=sat_n; b=sat_fft; sat_read(sat_in+4096*(2*i+c));
-  q=sqrt(sat_mag[n/2+1]/1.5)/.0015; top=sat_mag[n/2+2];
-  e=sat_mem+2*i+c; e[0]=m=min(2*q,max(q-.12,min(q+.12,e[0])));
-  shape=sat_w[i]*lift_step(.5+(.7*q+.3*m-.68)/(1.02-.0088*lift_v[36]));
-  count=0; top=max(.0016*top,.000000000001);
-  shape>0 ? (k=2; while((k=sat_next_peak(k+1,n/2,top))<n/2) (
-    m=sat_mag[k]; (
-      l=sqrt(sat_mag[k-1]); m=sqrt(m); r=sqrt(sat_mag[k+1]); d=2*(r-l)/(l+2*m+r);
-      // One steady tone fills three bins in a known way. What does not fit counts less.
-      p=b+2*k; w=(1-d)/(2+d); h=(1+d)/(2-d);
-      e=sqrt(sqr(p[-2]+w*p[0])+sqr(p[-1]+w*p[1])+sqr(p[2]+h*p[0])+sqr(p[3]+h*p[1]))/m;
-      w=$pi*d; u=m*(1-d*d)*(1-.55*lift_step((e-.056)/.044))*(abs(w)<.00000001 ? 1 : w/sin(w));
-      j=count; count<5 ? count+=1 : (j=4; u<=sat_top[12] ? j=5;);
-      j<5 ? (
-        while(j>0 && u>sat_top[3*j-3]) (memcpy(sat_top+3*j,sat_top+3*j-3,3); j-=1;);
-        p=sat_top+3*j; p[0]=u; p[1]=k; p[2]=d;
-      );
-    );
-  ););
-  p=sat_top; e=sat_list+3*sat_count;
-  loop(count, k=p[1];
-    e[0]=p[0]*shape; e[1]=(k+p[2])*srate/n; e[2]=atan2(b[2*k+1],b[2*k])+$pi*(k&1);
-    p+=3; e+=3;);
-  sat_count+=count;
-);
-// A new frame: read all points and the sound without saturation up to this sample, then decide the tones of the next 2*sat_h.
-function sat_frame() local(c,i,k,n,b,p,x,e,h,hz,w,u,y,lim,m,held,see,far,j,gain,cap) (
-  n=sat_n; lim=min(20000,.47*srate); sat_side=1-sat_side;
-  sat_row=(sat_row+1)%5; sat_age=min(5,sat_age+1); sat_age<5 ? sat_row=sat_age-1;
-  held=sat_loss_map(sat_down+2049*sat_row,n/2);
-  k=y=0; loop(240, y=max(y,sat_shelf[k]); k+=1;); sat_veto=y>0;
-  see=time_precise()-paint_time<.3;
-  see ? (k=0; loop(240, sat_view[k]*=.93; sat_ask[k]*=.93; k+=1;); gain=.5*sat_m*sat_top_gain*sat_gain;);
-  // Left and right carry the same signal, and did for as long as anything here remembers.
-  k=1; i=0; loop(6, sat_mem[2*i]!=sat_mem[2*i+1] ? k=0; i+=1;);
-  sat_even=k && sat_same>=2*n;
-  c=0; loop(2,
-    x=sat_part+384*sat_side+192*c; x[0]=x[1]=0;
-    c && sat_even ? (
-      x[1]=1; i=0; loop(6, sat_mem[2*i+1]=sat_mem[2*i]; i+=1;);
-      memcpy(sat_tone+2049*(5+sat_row),sat_tone+2049*sat_row,n/2+1);
-      memcpy(sat_over+2049*(5+sat_row),sat_over+2049*sat_row,n/2+1);
-      see ? (k=0; loop(240, sat_view[k]=max(sat_view[k],sat_now[k]); sat_ask[k]=max(sat_ask[k],sat_want[k]); k+=1;););
-    ) : (
-      sat_read(sat_in+4096*(12+c));
-      sat_room(sat_near+2049*c,sat_tone+2049*(5*c+sat_row),sat_over+2049*(5*c+sat_row),n/2,held);
-      sat_count=0; i=0; loop(6, sat_w[i]>0 ? sat_hear(i,c); i+=1;);
-      // What every harmonic asks for. Neighbours share the room, whichever point and order they come from.
-      p=sat_list; e=sat_wish; m=0;
-      loop(sat_count,
-        h=2; loop(2,
-          (hz=p[1]*h)<lim ? (
-            k=min(n/2,floor(hz*n/srate+.5));
-            far=p[0]*(h==2 ? .18 : .1)*lift_step((lim-hz)*.001); u=far*sat_allow(sat_tone+10245*c,sat_over+10245*c,sat_down,k,n/2,sat_age,sat_row);
-            sat_veto ? u*=sat_under(k,n/2);
-            u>0 || see ? (
-              e[0]=u; e[1]=k; e[2]=hz; e[3]=(h==2 ? 0 : .5*$pi)+h*p[2]; e[4]=far; e+=5; m+=1;
-              sat_bin[k]+=u;
-            );
-          );
-          h=3;);
-        p+=3;);
-      see ? (memset(sat_now,0,240); memset(sat_want,0,240););
-      e=sat_wish; p=x+2;
-      loop(m,
-        u=e[0]; k=e[1]; hz=e[2];
-        held && (h=sat_held[k])>0 && u>0 ? (
-          cap=2.5*sqrt(min(sat_near[2049*c+k],sat_near[2049*(2+c)+k]))*(1-exp(-log(10)*h/20));
-          u*=1-lift_step(4*h)*max(0,1-cap/(sat_bin[k-2]+sat_bin[k-1]+sat_bin[k]+sat_bin[k+1]+sat_bin[k+2]+.000000000000001));
-        );
-        u>.000000000001 ? (
-          w=2*$pi*hz/srate; y=e[3]+w*(n/2-1);
-          p[0]=u*cos(y); p[1]=u*cos(y-w); p[2]=2*cos(w); p+=3; x[0]+=1;
-        );
-        see ? (
-          j=max(0,min(239,floor(24/log(2)*log(hz/20)+.5))); y=2*gain*sat_pass(hz);
-          sat_now[j]=max(sat_now[j],u*y); sat_want[j]=max(sat_want[j],e[4]*y);
-        );
-        e+=5;);
-      e=sat_wish; loop(m, sat_bin[e[1]]=0; e+=5;);
-      see ? (k=0; loop(240, sat_view[k]=max(sat_view[k],sat_now[k]); sat_ask[k]=max(sat_ask[k],sat_want[k]); k+=1;););
-    );
-    c+=1;);
-);
-// n tones, the next sat_c samples of each, summed.
-function sat_sing(x,n) local(a,b,d,m) (
-  memset(sat_mix,0,sat_c);
-  loop(n, a=x[0]; b=x[1]; d=x[2]; m=sat_mix;
-    loop(sat_c/2, b=d*a-b; m[0]+=b; a=d*b-a; m[1]+=a; m+=2;);
-    x[0]=a; x[1]=b; x+=3;);
-);
-// The next sat_c samples: the new frame fading in and the one before fading out.
-function sat_block() local(now,f,c,p,o,m,x) (
-  now=(sat_pos/sat_c)&7;
-  now==0 ? sat_frame();
-  memset(sat_out,0,256);
-  f=0; loop(2,
-    p=sat_part+384*(f ? 1-sat_side : sat_side);
-    c=0; loop(2,
-      !p[1] && p[0]>0 ? sat_sing(p+2,p[0]);
-      p[0]>0 || (p[1] && p[-192]>0) ? (
-        o=sat_out+128*c; m=sat_mix; x=sat_fade+(8*f+now)*sat_c;
-        loop(sat_c, o[0]+=m[0]*x[0]; o+=1; m+=1; x+=1;);
-      );
-      p+=192; c+=1;);
-    f=1;);
-);
-function sat_pole(q,s,x) local(y) (
-  y=q[0]*x+s[0]; s[0]=ft_flush(s[1]-q[1]*y); s[1]=ft_flush(-q[0]*x-q[2]*y); y;
-);
-function sat_filter(s,x) (sat_pole(sat_sos+6,s+4,sat_pole(sat_sos+3,s+2,sat_pole(sat_sos,s,x))););
-// One sample. lift_wl and lift_wr are the finished sound without saturation.
-function sat_tick() local(k,t,x,y,u,v,g) (
-  sat_live ? (
-    t=sat_in+49152+sat_pos; t[0]=lift_wl; t[4096]=lift_wr;
-    lift_wl!=lift_wr ? sat_same=0 : sat_same+=1;
-    k=sat_pos&(sat_c-1);
-    x=sat_filter(sat_state,sat_out[k]); y=sat_filter(sat_state+6,sat_out[k+128]);
-    u=sat_filter(sat_state+12,lift_wl); v=sat_filter(sat_state+18,lift_wr);
-    sat_b=ft_flush(sat_b+sat_long*(.5*(u*u+v*v)-sat_b));
-    g=.5*(x*x+y*y); sat_r=ft_flush(sat_r+sat_long*(g-sat_r)); sat_q=ft_flush(sat_q+sat_short*(g-sat_q));
-    g=min(sqrt(sat_b/(sat_r+.000000000003)),2*sqrt(sat_b/(sat_q+.000000000003)));
-    sat_g+=sat_soft*(min(g,300)-sat_g); sat_gain=min(sat_g,1.2*g);
-    sat_m+=sat_glide*(sat_goal-sat_m); abs(sat_m-sat_goal)<.00000001 ? sat_m=sat_goal;
-    g=sat_m*sat_top_gain*sat_gain; x*=g; y*=g;
-    sat_pos=(sat_pos+1)&(sat_n-1);
-    sat_goal<=0 && sat_m<=0 ? sat_live=0;
-  ) : (x=y=0;);
-  // Loudness without and with the saturation, as for Lift itself.
-  sat_wlow_l+=lift_lp*(lift_wl-sat_wlow_l); sat_wlow_r+=lift_lp*(lift_wr-sat_wlow_r);
-  u=1.6*lift_wl-.6*sat_wlow_l; v=1.6*lift_wr-.6*sat_wlow_r; sat_before+=lift_long*(u*u+v*v-sat_before);
-  lift_wl+=x; lift_wr+=y;
-  sat_alow_l+=lift_lp*(lift_wl-sat_alow_l); sat_alow_r+=lift_lp*(lift_wr-sat_alow_r);
-  u=1.6*lift_wl-.6*sat_alow_l; v=1.6*lift_wr-.6*sat_alow_r; sat_after+=lift_long*(u*u+v*v-sat_after);
-  sat_trim+=sat_step; g=1+(sat_trim-1)*min(1,lift_max*10);
-  lift_wl*=g; lift_wr*=g;
-);
-function lift_reset() local(i,p) (
-  memset(lift,0,6*44); memset(lift_db,0,240); memset(lift_hole,0,240); memset(lift_view,0,240);
-  lift_clock=lift_age=lift_hold=lift_peak=lift_prev=lift_now=lift_max=lift_wait=0;
-  lift_usual=lift_level=-100; lift_free=lift_fit=lift_trim=1; lift_trim_step=0;
-  sat_reset();
-  lift_low_l=lift_low_r=lift_lo=lift_hi=lift_wlow_l=lift_wlow_r=lift_alow_l=lift_alow_r=lift_before=lift_after=0;
-  i=0; loop(6, p=lift+44*i; p[12]=p[13]=-100; p[14]=-90; p[15]=p[16]=99; i+=1;);
-);
-// Runs once per block, on the audio thread.
-function lift_config() local(k) (
-  k=0; loop(native_mc_sliders?lift_n:5, lift_v[k]=slider(lift_id(k)); k+=1;);
-  lift_goal=lift_v[0]<.05 ? 0 : min(9,lift_v[0]);
-  // Every start of playback learns the voice anew, so the same passage always sounds the same.
-  lift_goal>0 && (!lift_running || lift_rate!=srate || ((play_state&1) && !lift_played)) ? (
-    lift_rate=srate; lift_every=max(8,floor(srate/1500+.5)); lift_dt=lift_every/srate;
-    lift_down=lift_rise(42); lift_learn=lift_rise(150); lift_glide=lift_rise(22); lift_close=lift_rise(5);
-    lift_back_up=lift_rise(60); lift_back_down=lift_rise(30); lift_slow=lift_rise(400);
-    lift_energy=1-exp(-1/(.014*srate)); lift_long=1-exp(-1/(3*srate)); lift_lp=1-exp(-2*$pi*1700/srate);
-    lift_reset();
-  );
-  lift_played=play_state&1;
-  lift_running=lift_goal>0 || lift_max>0;
-  lift_running ? lift_open=lift_rise(lift_rise_ms(lift_v[1]));
-  lift_running ? sat_config();
-);
-// Centre, width and the overlap of the bells, only while a point moves.
-function lift_place(p,n,snap) local(f,q,r,g,k,v) (
-  f=log(max(20,min(20000,lift_v[n+1])));
-  q=max(.4,min(3,lift_v[n+3]*pow(2,(lift_v[2]-20)/65)));
-  snap ? (p[17]=f; p[18]=q;) : (
-    p[17]+=lift_glide*(f-p[17]); abs(f-p[17])<.00001 ? p[17]=f;
-    p[18]+=lift_glide*(q-p[18]); abs(q-p[18])<.0001 ? p[18]=q;
-  );
-  p[17]!=p[39] || p[18]!=p[43] ? (
-    p[39]=p[17]; p[43]=p[18];
-    g=tan($pi*min(.46,exp(p[17])/srate)); k=1/p[18]; v=1/(1+g*(g+k));
-    p[36]=g; p[40]=v; p[41]=g*v; p[42]=g*g*v; p[37]=1; lift_moved=1;
-  );
-  snap ? (p[20]=p[40]; p[21]=p[41]; p[22]=p[42]; p[23]=1/p[18];);
-  p[28]=(p[40]-p[20])/lift_every; p[29]=(p[41]-p[21])/lift_every;
-  p[30]=(p[42]-p[22])/lift_every; p[31]=(1/p[18]-p[23])/lift_every;
-);
-// Share of bell p at prewarped frequency t: the real part of a unity bandpass.
-function lift_share(p,t) local(x) (x=p[18]*(t/p[36]-p[36]/t); 1/(1+x*x););
-// About 1500 decisions per second.
-function lift_update() local(i,j,p,q,n,v,e,r,d,on,depth,guard,voice,nowdb,body,fall,t,g,sum) (
-  lift_clock=lift_every;
-  lift_max+=lift_glide*(lift_goal-lift_max); abs(lift_max-lift_goal)<.000001 ? lift_max=lift_goal;
-  lift_age+=lift_dt; lift_hold+=lift_dt;
-  (fall=lift_hold>=.016) ? (lift_hold=0; lift_prev=lift_peak; lift_peak=0;);
-  lift_peak=max(lift_peak,lift_now); lift_now=0;
-  v=max(lift_peak,lift_prev);
-  // A level far above the last 16 to 32 ms closes the quiet part at once, see lift_tick.
-  lift_trip=max(.00000001,1.7*v);
-  lift_wait=max(0,lift_wait-lift_dt);
-  lift_wait<.085 ? lift_free+=lift_glide*(1-lift_free);
-  nowdb=min(12,10/log(10)*log(v+.000000000001));
-  lift_level=max(nowdb,lift_level+lift_down*(nowdb-lift_level));
-  lift_usual=max(-90,lift_level>lift_usual ? lift_usual+lift_learn*(lift_level-lift_usual) : lift_usual-.3*lift_dt);
-  body=lift_usual-lift_level;
-  // Is this a voice? Breath, hiss and s sounds have little energy below 1.7 kHz and a high crest. A beat from the
-  // headphones dies away faster than a voice does.
-  voice=lift_step((max(lift_lo/(lift_hi+.000000000001),lift_step((3.5-v/(lift_hi+.000000000001))/1.15))-.22)/.42);
-  guard=min(min(voice,lift_step((nowdb-lift_level+10)/5)),
-        min(min(lift_step((body-1.5)/4),1-lift_step((body-24)/8)),lift_step((.095-lift_wait)/.065)));
-  lift_moved=0;
-  i=0; loop(6,
-    p=lift+44*i; n=5+4*i;
-    on=abs(lift_v[n]-1)<.5 && lift_v[n+2]>.001;
-    depth=on ? min(min(9,lift_v[n+2]),lift_max) : 0;
-    on || p[24]+p[25]>.00001 ? (
-      lift_place(p,n,!p[11]); p[11]=1;
-      fall ? (p[10]=p[9]; p[9]=0;);
-      p[9]=max(p[9],p[8]); p[8]=0;
-      v=min(12,10/log(10)*log(max(p[9],p[10])+.000000000001));
-      p[12]=e=max(v,p[12]+lift_down*(v-p[12]));
-      p[13]=r=max(-90,e>p[13] ? p[13]+lift_learn*(e-p[13]) : p[13]-.3*lift_dt);
-      // The noise under the voice: the lowest level of the last six to twelve seconds, at least 24 dB down.
-      lift_age>.05 ? p[15]=min(p[15],e);
-      p[14]=min(p[14]+12*lift_dt,min(r-24,min(p[15],p[16])));
-      lift_age>6.05 ? (p[16]=p[15]; p[15]=e;);
-      d=r-e;
-      t=min(guard,min(min(lift_step((v-lift_v[29])/8),lift_step((v-p[14]-4)/6)),1-lift_step((d-28)/9)));
-      t*=depth*lift_step((d-1.5)/5);
-      p[24]+=(t>p[24]?lift_open:lift_close)*(t-p[24]);
-      v=max(0,min(depth-p[24],p[34]))*lift_step((v-lift_v[29])/8);
-      p[25]+=(v>p[25]?lift_back_up:lift_back_down)*(v-p[25]);
-      p[38]=exp(log(10)*(p[24]+p[25])/20)-1;
-    ) : p[11] ? (p[11]=0; memset(p,0,8); p[35]=p[38]=p[24]=p[25]=p[19]=0; p[26]=-p[27]/lift_every; p[32]=-p[33]/lift_every;)
-      : (p[26]=p[32]=p[27]=p[33]=0;);
-    i+=1;
-  );
-  lift_age>6.05 ? lift_age=.05;
-  lift_moved ? (j=0; loop(6, q=lift+44*j; i=0; loop(6, p=lift+44*i;
-    lift_cross[j*6+i]=p[11] && q[11] ? lift_share(p,q[36]) : 0;
-    i+=1;); j+=1;););
-  // Overlapping bells add up. Solve for the gains that give each point its own dB at its own centre.
-  loop(2, j=0; loop(6, q=lift+44*j;
-    q[11] ? (
-      sum=0; i=0; loop(6, i!=j ? sum+=lift[44*i+35]*lift_cross[j*6+i]; i+=1;);
-      q[35]=max(0,q[38]-sum);
-    );
-    j+=1;););
-  j=0; loop(6, q=lift+44*j;
-    q[11] ? (
-      sum=0; i=0; loop(6, sum+=lift[44*i+35]*lift_cross[j*6+i]; i+=1;);
-      q[19]=20/log(10)*log(1+sum*lift_fit);
-      g=q[35]*lift_fit; t=q[24]/max(.000001,q[24]+q[25]);
-      q[26]=(g*t-q[27])/lift_every; q[32]=(g*(1-t)-q[33])/lift_every;
-    );
-    j+=1;);
-  // Match keeps the loudness of the last seconds. The reading weighs treble like the ear does.
-  t=min(1,sqrt((lift_before+.0000000001)/(lift_after+.0000000001)));
-  t=lift_trim+lift_slow*(t-lift_trim); lift_trim_step=(t-lift_trim)/lift_every;
-  sat_on ? (
-    t=sat_live ? min(1,sqrt((sat_before+.0000000001)/(sat_after+.0000000001))) : 1;
-    t=sat_trim+lift_slow*(t-sat_trim); sat_step=(t-sat_trim)/lift_every;
-    !sat_live && sat_trim>.99999 ? (sat_on=sat_step=0; sat_trim=1;);
-  );
-);
-// Once per hop, after the cut curve is finished: how much was taken around each point, how far do the bells
-// reach together, and which narrow peaks must stay down while their surroundings come up.
-function lift_hop() local(i,j,p,c,e,a,b,s,t,top,least,n0,n1) (
-  i=0; loop(6, p=lift+44*i;
-    p[37] && p[11] ? (p[37]=0; j=0; loop(240, lift_w[240*i+j]=lift_share(p,ds_grid[j]); j+=1;););
-    i+=1;);
-  least=0; j=0; loop(240,
-    c=-.5*(dsp_cut_l[j]+dsp_cut_r[j]);
-    ms_run && !ms_merge ? c-=.5*(ms_cut_m[j]+ms_cut_s[j]);
-    lift_e[j]=(dsp_main_l[j]+dsp_main_r[j])*exp(-log(10)*.1*c); least+=lift_e[j];
-    // A shelf with Sharp up cuts single notes too. What stands out of its curve counts as a peak.
-    sp_running ? (
-      t=.5*(sf_shown[j]+sf_shown[240+j]);
-      t>0 ? (
-        a=b=t; i=3; loop(4,
-          n0=max(0,j-i); n1=min(239,j+i);
-          a=min(a,.5*(sf_shown[n0]+sf_shown[240+n0])); b=min(b,.5*(sf_shown[n1]+sf_shown[240+n1])); i+=3;);
-        c+=t-max(a,b);
-      );
-    );
-    lift_c[j]=c;
-    j+=1;);
-  least*=.0000000001;   // below this a band is rounding noise, not sound
-  // Narrow peaks first. The typical cut of the audible notes nearby is read from 3/4 octave each way without the
-  // closest 5 bands, so a peak is measured against its surroundings and not against itself.
-  a=b=0; j=0; loop(18, a+=lift_c[j]*lift_e[j]; b+=lift_e[j]; j+=1;);
-  s=t=0; j=0; loop(5, s+=lift_c[j]*lift_e[j]; t+=lift_e[j]; j+=1;);
-  j=0; loop(240,
-    n1=j+18; n0=j-19;
-    n1<240 ? (a+=lift_c[n1]*lift_e[n1]; b+=lift_e[n1];);
-    n0>=0 ? (a-=lift_c[n0]*lift_e[n0]; b-=lift_e[n0];);
-    n1=j+5; n0=j-5-1;
-    n1<240 ? (s+=lift_c[n1]*lift_e[n1]; t+=lift_e[n1];);
-    n0>=0 ? (s-=lift_c[n0]*lift_e[n0]; t-=lift_e[n0];);
-    e=b-t;
-    lift_hole[j]=e>least+.000001*b ? lift_step((lift_c[j]-max(0,a-s)/e-.75)/2.5) : 0;
-    j+=1;);
-  top=0; j=0; loop(240,
-    s=0; i=0; loop(6, lift[44*i+11] ? s+=lift[44*i+35]*lift_w[240*i+j]; i+=1;);
-    lift_db[j]=s; top=max(top,s); j+=1;);
-  // Two points close together can add up to more than Max lift between their centres.
-  lift_fit=min(1,(exp(log(10)*lift_max/20)-1)/max(.000001,top));
-  i=0; loop(6, p=lift+44*i;
-    p[11] ? (
-      a=b=.000000000000000001; j=0; loop(240, (s=lift_w[240*i+j])>.02 ? (
-        t=ds_running ? ds_cut(ds_low,ds_grid[j])+ds_cut(ds_high,ds_grid[j]) : 0;
-        sp_running ? t+=.5*(sf_shown[j]+sf_shown[240+j]);
-        s*=1-lift_hole[j]; e=lift_e[j]*s; a+=s*(dsp_main_l[j]+dsp_main_r[j]); b+=t>0 ? e*exp(-log(10)*.1*t) : e;
-        ); j+=1;);
-      p[34]=lift_v[3]*.1/log(10)*log(a/b);
-    );
-    i+=1;);
-  j=0; loop(240,
-    t=20/log(10)*log(1+lift_db[j]*lift_fit); lift_db[j]=t*lift_hole[j]; lift_view[j]=t-lift_db[j];
-    // What is held down here, for Saturation.
-    t=max(0,-min(dsp_cut_l[j],dsp_cut_r[j]));
-    ms_run && !ms_merge ? t=max(t,-min(ms_cut_m[j],ms_cut_s[j]));
-    sat_loss[j]=t;
-    t=ds_running ? ds_cut(ds_low,ds_grid[j])+ds_cut(ds_high,ds_grid[j]) : 0;
-    sp_running ? t+=max(sf_shown[j],sf_shown[240+j]);
-    sat_shelf[j]=t;
-    j+=1;);
-);
-// The filters read the deeper cut. Everything else, the picture included, stays with the cut as it is set.
-function lift_press(on) local(j,t) (
-  on ? (
-    memcpy(lift_keep,dsp_cut_l,240); memcpy(lift_keep+240,dsp_cut_r,240); memcpy(lift_keep+480,ms_cut0,240);
-    j=0; loop(240, (t=lift_db[j])>0 ? (dsp_cut_l[j]-=t; dsp_cut_r[j]-=t; ms_cut0[j]-=t;); j+=1;);
-  ) : (
-    memcpy(dsp_cut_l,lift_keep,240); memcpy(dsp_cut_r,lift_keep+240,240); memcpy(ms_cut0,lift_keep+480,240);
-  );
-);
-function lift_bp(p,b,x) local(a,v,w) (
-  a=x-b[1]; v=p[20]*b[0]+p[21]*a; w=b[1]+p[21]*b[0]+p[22]*a;
-  b[0]=ft_flush(2*v-b[0]); b[1]=ft_flush(2*w-b[1]);
-  p[23]*v;
-);
-function lift_tick() local(p,x,y,u,v,a,b,g,h,t) (
-  lift_clock<=0 ? lift_update();
-  lift_clock-=1;
-  sat_live && (sat_pos&(sat_c-1))==0 ? sat_block();
-  x=dsp_dry_l; y=dsp_dry_r;
-  h=.5*(x*x+y*y); lift_now=max(lift_now,h);
-  lift_low_l+=lift_lp*(x-lift_low_l); lift_low_r+=lift_lp*(y-lift_low_r);
-  lift_lo+=lift_energy*(.5*(lift_low_l*lift_low_l+lift_low_r*lift_low_r)-lift_lo);
-  lift_hi+=lift_energy*(h-lift_hi);
-  lift_now>lift_trip ? (
-    lift_free=min(lift_free,sqr(lift_trip/lift_now));
-    lift_now>lift_trip*2 ? lift_wait=.125;
-  );
-  a=b=0; p=lift; t=sat_in+sat_pos;
-  loop(6,
-    p[11] ? (
-      p[20]+=p[28]; p[21]+=p[29]; p[22]+=p[30]; p[23]+=p[31];
-      u=lift_bp(p,p,x); v=lift_bp(p,p+2,y);
-      p[8]=max(p[8],.5*(u*u+v*v));
-      p[27]+=p[26]; p[33]+=p[32]; g=p[27]*lift_free+p[33];
-      u=lift_bp(p,p+4,lift_wl); v=lift_bp(p,p+6,lift_wr);
-      u*=g; v*=g; a+=u; b+=v;
-    ) : (u=v=0;);
-    sat_live ? (t[0]=u; t[4096]=v; t+=8192;);
-    p+=44;
-  );
-  // Loudness of the wet sound without and with the lift.
-  lift_wlow_l+=lift_lp*(lift_wl-lift_wlow_l); lift_wlow_r+=lift_lp*(lift_wr-lift_wlow_r);
-  u=1.6*lift_wl-.6*lift_wlow_l; v=1.6*lift_wr-.6*lift_wlow_r;
-  lift_before+=lift_long*(u*u+v*v-lift_before);
-  lift_wl+=a; lift_wr+=b;
-  lift_alow_l+=lift_lp*(lift_wl-lift_alow_l); lift_alow_r+=lift_lp*(lift_wr-lift_alow_r);
-  u=1.6*lift_wl-.6*lift_alow_l; v=1.6*lift_wr-.6*lift_alow_r;
-  lift_after+=lift_long*(u*u+v*v-lift_after);
-  lift_trim+=lift_trim_step; g=1+(lift_trim-1)*min(1,lift_max*10);
-  lift_wl*=g; lift_wr*=g;
-  sat_on ? sat_tick();
 );
 function ft_smoothstep(u) (u=max(0,min(1,u)); u*u*(3-2*u););
 function ft_db_rem(db) (
@@ -3930,7 +3377,7 @@ function sf_solve(t,ch) local(i,j,k,y,x,a,d,p,b,any,lo,hi,show,scale) (
   y=x=0; i=0;loop(64,y=max(y,sf_fit[i]);i+=1;);
   i=0;loop(BANDS,x=max(x,t[i]);i+=1;);
   scale=.974*min(1,x/max(.000001,y));
-  lift_running || time_precise()-paint_time<.3 ? (
+  time_precise()-paint_time<.3 ? (
     show=sf_shown+240*ch;
     i=0;loop(BANDS,
       k=2+floor(i*.25);
@@ -4234,12 +3681,7 @@ local(
       dsp_i+=1;
     );
   );
-  lift_running ? (
-    lift_hop();
-    !ft_native_mode ? lift_press(1);
-  );
   ft_on_hop(ft_is_ms_hop);
-  lift_running && !ft_native_mode ? lift_press(0);
   dsp_max_l=0;dsp_max_r=0;dsp_i=0;
   loop(BANDS,
     dsp_max_l=max(dsp_max_l,abs(dsp_cut_l[dsp_i]-dsp_last_cut_l[dsp_i]));
@@ -4265,8 +3707,6 @@ local(
   live ? (dsp_wet_ready=1;dsp_update_retilt(););
   dsp_wet_ready=1;
   time_precise()-paint_time<.3 ? publish_spectrum(1);
-  // The native filters read the curve right after this function and then put it back.
-  lift_running && ft_native_mode ? lift_press(1);
 );
 
 solo_slot=-1;
@@ -4875,8 +4315,6 @@ file_avail(0)<0 ? (
   !thr_ext_init ? (memset(pt_thr_ext,0,32); thr_ext_init=1;);
   file_mem(0,pt_thr_ext,32);
   file_mem(0,cursor_mem+35349,32);
-  file_mem(0,cursor_mem+35381,lift_n);
-  file_mem(0,lift_v,lift_n);
 ) : (
   file_mem(0,cursor_mem+35188,32)<32 ? memset(cursor_mem+35188,100,32);
   !file_var(0,cursor_mem[35220]) ? cursor_mem[35220]=0;
@@ -4899,9 +4337,6 @@ file_avail(0)<0 ? (
   file_mem(0,pt_thr_ext,32)<32 ? memset(pt_thr_ext,0,32);
   file_mem(0,cursor_mem+35349,32)<32 ? memset(cursor_mem+35349,0,32);
   thr_ext_init=1;
-  // Lift: the other bank, then this one. Older states end here and load Lift switched off.
-  file_mem(0,cursor_mem+35381,lift_n)<lift_n ? lift_defaults(cursor_mem+35381) : lift_loaded(cursor_mem+35381);
-  file_mem(0,lift_v,lift_n)<lift_n ? lift_defaults(lift_v) : lift_loaded(lift_v);
 );
 
 @slider
@@ -4922,8 +4357,7 @@ meter_monitor=time_precise()-paint_time<.3;
 !meter_monitor && momentary ? (solo_slot=-1; momentary=0; drag=0;);
 slider153 || lab_bypass ? solo_slot=-1;
 !meter_monitor && atomic_get(wheel_active) && time_precise()-wheel_time>.30 ? (
-  wheel_slot=wheel_param>=600 ? lift_id(wheel_param-600) : wheel_param;
-  atomic_setifequal(wheel_active,1,0)==1 && wheel_slot ? slider_automate(slider(wheel_slot),1);
+  atomic_setifequal(wheel_active,1,0)==1 ? slider_automate(slider(wheel_param),1);
 );
 meter_air_rate!=srate ? (
   meter_air_rate=srate;dsp_srbase=srate/(srate>=88200?2:1);
@@ -4937,8 +4371,7 @@ dsp_fast_coefficient=1-exp(-1/(.003*srate));
 dsp_slow_coefficient=1-exp(-1/(.045*srate));
 dsp_out_gain=pow(10,slider6/20);
 dsp_mix_next=slider5*.01;
-lift_config();
-dsp_wanted=(lift_running || (slider2<28 && slider1>.0001)) && (slider5>.0001 || slider153>=.5);
+dsp_wanted=slider2<28 && slider1>.0001 && (slider5>.0001 || slider153>=.5);
 !dsp_mix_initialized ? (
   dsp_mix_target=dsp_mix_next;
   dsp_mix_smooth=dsp_mix_next;
@@ -4965,13 +4398,7 @@ slider4>0 ? (
 );
 solo_index=max(0,min(31,floor(solo_slot)));
 solo_target=solo_slot>=0 && floor(slider(24+4*solo_index)+.5)>0 && !removed[solo_index];
-// 32-37 are the lift points
-solo_slot>=32 ? (
-  solo_target=lift_v[5+4*(solo_slot-32)]>.5;
-  solo_freq=max(20,min(.4999*srate,lift_v[6+4*(solo_slot-32)]));
-  solo_q=max(.4,min(3,lift_v[8+4*(solo_slot-32)]*pow(2,(lift_v[2]-20)/65)));
-  solo_shape=0;
-) : solo_target ? (
+solo_target ? (
   solo_freq=max(20,min(.4999*srate,slider(25+4*solo_index)));
   solo_q=max(.3,min(40,slider(27+4*solo_index)));
   solo_shape=pshape(solo_index);
@@ -5036,10 +4463,6 @@ ds_running ? (
 sp_running ? (
   ds_wl=dsp_wet_l; ds_wr=dsp_wet_r; sp_tick();
   dsp_wet_l=ds_wl; dsp_wet_r=ds_wr;
-);
-lift_running ? (
-  lift_wl=dsp_wet_l; lift_wr=dsp_wet_r; lift_tick();
-  dsp_wet_l=lift_wl; dsp_wet_r=lift_wr;
 );
 dsp_mix_ramp_remaining>0 ? (
   dsp_mix_smooth+=dsp_mix_ramp_step;dsp_mix_ramp_remaining-=1;
@@ -5362,8 +4785,6 @@ function legend_item(x,str,col) local(tw,th,cy,sh) (
   label(x+floor(16*k),floor(cy-th*.5),4,c_dim,str);
   x+floor(16*k)+tw+floor(18*k);
 );
-// A filled area in the graph gets a filled block, a line keeps its line.
-function legend_block(x,col) (box(floor(x),strip_y+floor(strip_h*.5)-floor(4*k),floor(12*k),floor(8*k),c_surf); ink(col,.55); gfx_rect(floor(x),strip_y+floor(strip_h*.5)-floor(4*k),floor(12*k),floor(8*k)););
 function gr_y(db) (top+height*bound(-db/gr_span,0,1));
 function change_gr() (carved=!carved;resize=1;repaint=1;);
 function present(slot) (slot>=0 && slider(24+4*slot)>.5 && !removed[slot]);
@@ -5495,44 +4916,8 @@ function read_meter(i,dt) local(raw,gr,crossing,level,tau,kk,e,a,b,next_level,tr
 );
 function clear_peaks() (memset(peaks,-120,240); memset(deadlines,0,240);memset(cut_peaks,0,240);memset(cut_until,0,240);held_cut=0;);
 
-// ---- Lift in the window ----
-// Cut hangs from the top of the graph, Lift grows from the bottom. lift_ui says which one the window edits.
-// Controls 600-637 are the Lift settings in the order of lift_v. Lift points are 0-5 and lsel is the selected one.
-function lift_kind(n) (n>635 ? 0 : n>629 ? 5 : n<605 || n>628 ? 0 : 1+(n-605)%4); // 1 state, 2 Hz, 3 dB, 4 Q, 5 Saturation
-function lift_put(j,v) local(m) (
-  m=lift_id(j); v=lift_round(j,v);
-  lift_get(j)!=v ? flash_t[200+j]=now+.40;
-  m ? (slider(m)!=v ? (slider(m)=v; sliderchange(slider(m)););) : lift_v[j]=v;
-);
-function lift_here(i) (i>=0 && i<6 && lift_get(5+4*i)>.5);
-function lift_top() (lift_get(0)<.05 ? 0 : min(9,lift_get(0)));
-function lift_amount(i) (lift_top()>0 ? min(lift_get(7+4*i),lift_top()) : lift_get(7+4*i));
-function lift_reach(i) (bound(lift_get(8+4*i)*pow(2,(lift_get(2)-20)/65),.4,3));
-function lift_y(db) (bottom-1-height*.055*bound(db,0,9));
-function lift_warp(f) (tan($pi*min(.46,bound(f,20,20000)/srate)));
-function lift_part(j,t) local(x) (x=lift_pq[j]*(t/lift_pf[j]-lift_pf[j]/t); 1/(1+x*x););
-// The shape Lift may reach, the same sum as in the sound: every point gets its own dB at its own centre.
-function lift_trace() local(i,j,sum,most,x) (
-  i=0; loop(6,
-    lift_pf[i]=lift_warp(lift_get(6+4*i)); lift_pq[i]=lift_reach(i); lift_pg[i]=0;
-    lift_pw[i]=abs(lift_get(5+4*i)-1)<.5 ? exp(log(10)*lift_amount(i)/20)-1 : 0;
-    i+=1;
-  );
-  loop(12, i=0; loop(6,
-    sum=0; j=0; loop(6, j!=i ? sum+=lift_pg[j]*lift_part(j,lift_pf[i]); j+=1;);
-    lift_pg[i]=max(0,lift_pw[i]-sum); i+=1;
-  ););
-  most=0; i=0; loop(241,
-    x=lift_warp(20*exp(log(1000)*i/240)); sum=0; j=0; loop(6, sum+=lift_pg[j]*lift_part(j,x); j+=1;);
-    lift_line[i]=sum; most=max(most,sum); i+=1;
-  );
-  x=min(1,(exp(log(10)*(lift_top()>0?lift_top():9)/20)-1)/max(.000001,most));
-  i=0; loop(241, lift_line[i]=20/log(10)*log(1+lift_line[i]*x); i+=1;);
-);
-
 // Fixed slot identities, including the tombstones used by old automation.
 function capture(p) local(i) (
-  i=0; loop(lift_n,p[381+i]=lift_get(i);i+=1;);
   i=1; loop(153,p[i-1]=slider(i);i+=1;);
   memcpy(p+153,removed,32);
   i=0;loop(32,p[188+i]=slider(154+i);i+=1;);
@@ -5562,13 +4947,12 @@ function restore(p) local(i) (
     native_mc_sliders && slider(316+i)!=p[349+i] ? (slider(316+i)=p[349+i];sliderchange(slider(316+i)););
     i+=1;
   );
-  i=0; loop(lift_n,lift_put(i,p[381+i]);i+=1;);
   lab_bypass=p[185]; saved_tilt=p[186]; bank_b=p[187]; solo_slot=-1; momentary=0;
 );
 function remember_tag(tag) (capture(pending); pending_tag=tag;);
 function checkpoint() (
-  head==16 ? (memcpy(history,history+rec_n,15*rec_n); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
-  memcpy(history+rec_n*head,pending,rec_n); hist_lbl[head]=pending_tag; head+=1; end_hist=head;
+  head==16 ? (memcpy(history,history+381,15*381); memcpy(hist_lbl,hist_lbl+1,15); head-=1;);
+  memcpy(history+381*head,pending,381); hist_lbl[head]=pending_tag; head+=1; end_hist=head;
 );
 function commit() (edit_revision=(edit_revision+1)%8388608; sliderchange(-1); repaint=1;);
 // Shelves that took the new sound during an edit: end their automation with it.
@@ -5587,20 +4971,20 @@ function adopted_end() local(j,pid) (
 function record() (checkpoint(); commit(); adopted_end(););
 function travel_history(stepdir) local(p) (
   head+stepdir>=0 && head+stepdir<=end_hist ? (
-    p=history+rec_n*(stepdir<0 ? head-1 : head);
-    capture(pending);restore(p);memcpy(p,pending,rec_n);head+=stepdir;commit();
+    p=history+381*(stepdir<0 ? head-1 : head);
+    capture(pending);restore(p);memcpy(p,pending,381);head+=stepdir;commit();
   );
 );
 function swap_bank() (
   remember_tag(901); has_other ? restore(other);
-  memcpy(other,pending,rec_n); has_other=1; bank_b=!pending[187]; record();
+  memcpy(other,pending,381); has_other=1; bank_b=!pending[187]; record();
 );
 // Controls 300-331 are the points' Sharpness, kept in the fraction of 187-218.
 // Controls 350-381 are the points' Max cut (25 = Off/Global), stored in pt_max_cut[] (JSFX) or slider251..282 (VST3/CLAP).
 // Virtual controls 400-431 edit just the slope within Shape & channel.
 // Controls 500-531 are the shelves' Edge in percent, stored in pt_edge[] (JSFX) or slider284..315 (VST3/CLAP).
 function sval(n) (
-  n>=600 ? lift_get(n-600) : n>=500 ? 100*pedge(n-500) : n>=400 ? slope_db(n-400) : n>=350 ? pmaxcut(n-350) : n>=300 ? 100*psharp(n-300) :
+  n>=500 ? 100*pedge(n-500) : n>=400 ? slope_db(n-400) : n>=350 ? pmaxcut(n-350) : n>=300 ? 100*psharp(n-300) :
   n>=26 && n<=150 && n%4==2 ? pthr(floor(n/4)-6) : slider(n)
 );
 function set_raw(m,x) (
@@ -5648,12 +5032,9 @@ function point_of(n) (
 );
 function set_value(n,v) local(m,x,i) (
   n==186 ? v=floor(10*bound(v,0,40)+.5)*.1;
-  i=n<600 ? point_of(n) : -1;
-  i>=0 && sval(n)!=v ? adopt(i,n>=400 || (n>=300 && n<350));
-  n>=600 ? (
-    i=n-600; m=lift_id(i); v=lift_round(i,v);
-    m ? set_raw(m,v) : lift_v[i]!=v ? (lift_v[i]=v; changed=1;);
-  ) : n>=500 ? (
+  i=point_of(n);
+  i>=0 && sval(n)!=v ? adopt(i,n>=500 || (n>=400 && n<500) || (n>=300 && n<350));
+  n>=500 ? (
     pshape(i) ? set_edge(i,bound(floor(v+.5),0,100)*.01);
   ) : n>=400 ? (
     i=n-400;
@@ -5676,11 +5057,11 @@ function set_value(n,v) local(m,x,i) (
   );
 );
 function finish(n) local(m,j,pid) (
-  m=n>=600 ? lift_id(n-600) : n>=500 ? 284+n-500 : n>=400 ? 187+n-400 : n>=350 ? 251+n-350 : n>=300 ? 187+n-300 : n;
+  m=n>=500 ? 284+n-500 : n>=400 ? 187+n-400 : n>=350 ? 251+n-350 : n>=300 ? 187+n-300 : n;
   pending_tag==0 ? pending_tag=n;
   checkpoint();
-  playing && (n>=600 ? m : n<350 || (n>=400 && n<500) || native_mc_sliders) ? (
-    n<600 && sel_count>1 && drag!=6 && drag!=8 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300) ? (
+  playing && (n<350 || (n>=400 && n<500) || native_mc_sliders) ? (
+    sel_count>1 && drag!=6 && drag!=8 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300) ? (
       j=0; loop(32,
         sel_arr[j] && present(j) ? (
           pid = n>=500 ? 284+j : n>=400 ? 187+j : n>=350 ? 251+j : n>=300 ? 187+j : n>=219 ? 219+j : n>=154 ? 154+j : 24+4*j+(n%4);
@@ -5701,24 +5082,6 @@ function finish(n) local(m,j,pid) (
   adopted_end();
 );
 function single(n,v) (remember_tag(n);set_value(n,v);finish(n););
-// Lift points keep their six places. An empty place takes the next new point.
-function lift_note(i) local(j,m) (j=5+4*i; loop(4, m=lift_id(j); playing && m ? slider_automate(slider(m),1); j+=1;); m=lift_id(30+i); playing && m ? slider_automate(slider(m),1););
-function lift_add(f,db) local(i,j) (
-  i=0; while(i<6 && lift_here(i)) (i+=1;);
-  i<6 ? (
-    remember_tag(902); j=5+4*i;
-    set_value(601+j,f); set_value(602+j,db); set_value(603+j,.8); set_value(600+j,1); set_value(630+i,0);
-    lsel=i; record(); lift_note(i);
-  ) : (notice=now+2; #status="All 6 lift points used";);
-);
-function lift_erase(i) (
-  lift_here(i) ? (remember_tag(903); set_value(605+4*i,0); set_value(630+i,0); solo_slot=-1; lsel=-1; record(); lift_note(i););
-);
-function lift_switch(i) (lift_here(i) ? (remember_tag(904); set_value(605+4*i,lift_get(5+4*i)>1.5?1:2); record(); lift_note(i);););
-function lift_start_points() local(j) (
-  remember_tag(907); j=5; loop(24, lift_put(j,lift_default(j)); j+=1;); j=30; loop(6, lift_put(j,0); j+=1;);
-  lsel=-1; solo_slot=-1; record();
-);
 function finish_wheel() (
   atomic_setifequal(wheel_active,1,0)==1 ? (
     !wheel_multi ? set_value(wheel_param,wheel_value);
@@ -5774,25 +5137,7 @@ function solo(i) (!slider153 && !lab_bypass ? solo_slot=solo_slot==i ? -1 : i;);
 // Each parameter has one range, reset value and scroll increment.
 function describe(n) local(kind) (
   low=0; high=100; reset=50; step=2; logarithmic=0; #unit="%";
-  n>=600 ? (
-    kind=lift_kind(n);
-    kind==0 ? (
-      reset=lift_default(n-600);
-      n==600 ? (#title="Max lift"; high=9; step=.5; #unit=" dB";) :
-      n==601 ? (#title="Lift speed"; step=5;) :
-      n==602 ? #title="Lift sharpness" :
-      n==603 ? #title="Give back" :
-      n==604 ? (#title="Strength"; low=-12; high=12; reset=0; step=.5; #unit=" dB";) :
-      n==636 ? (#title="Knee"; low=0; high=100; reset=25; step=2; #unit="%";) :
-      n==637 ? (#title="Type"; low=0; high=1; reset=0; step=1; #unit="";) :
-      (#title="Lift floor"; low=-90; high=-30; step=1; #unit=" dB";);
-    ) :
-    kind==5 ? (#title="Saturation"; reset=0;) :
-    kind==2 ? (#title="Lift point frequency"; low=20; high=20000; reset=lift_default(n-600); logarithmic=1; #unit=" Hz";) :
-    kind==3 ? (#title="Lift point amount"; high=reset=9; step=.5; #unit=" dB";) :
-    kind==4 ? (#title="Lift point Q"; low=.4; high=3; reset=.8; logarithmic=1; #unit="";) :
-      (#title="Lift point"; high=2; step=1; #unit="";);
-  ) : n>=500 ? (#title="Edge";step=5;) :
+  n>=500 ? (#title="Edge";step=5;) :
   n>=400 ? (#title="Steepness";low=6;high=96;reset=12;step=.5;#unit=" dB/oct";) :
   n>=350 ? (#title="Point max cut";low=0;high=25;reset=25;step=.5;#unit=" dB";) :
   n>=300 ? (#title="Point sharpness";low=-100;high=100;reset=0;step=4;#unit="%";) :
@@ -5861,19 +5206,7 @@ function fmt_speed(dst) local(a,r) (
 );
 function format_value(n) local(v,slot,eff) (
   describe(n); v=sval(n);
-  n>=600 ? (
-    slot=lift_kind(n);
-    slot==2 ? fmt_hz(v,#value) :
-    slot==3 ? sprintf(#value,"+%.1f dB",lift_amount((n-607)/4)) :
-    slot==4 ? sprintf(#value,"%.2f",v) :
-    n==600 ? (v<.05 ? #value="Off" : sprintf(#value,"+%.1f dB",v);) :
-    n==601 ? sprintf(#value,"%.0f ms",lift_rise_ms(v)) :
-    n==604 ? (abs(v)<.05 ? #value="0.0 dB" : sprintf(#value,"%+.1f dB",v);) :
-    n==636 ? sprintf(#value,"%.0f%%",v) :
-    n==637 ? (v<.5 ? #value="Voice" : #value="Full mix";) :
-    n>=630 && n<=635 && v<.5 ? #value="Off" :
-    n==629 ? sprintf(#value,"%.0f dB",v) : sprintf(#value,"%.0f%%",v);
-  ) : n>=500 ? (v<.5 ? #value="Off" : sprintf(#value,"%.0f%%",v);) :
+  n>=500 ? (v<.5 ? #value="Off" : sprintf(#value,"%.0f%%",v);) :
   n>=400 ? sprintf(#value,"%.1f dB/oct",v) :
   n>=350 ? (v>24.05 ? (#value=ds_kind(n-350)?"3 dB":"Off";) : sprintf(#value,"%.1f dB",v);) :
   n>=300 ? sprintf(#value,"%.0f%%",(v+100)*.5) :
@@ -5917,7 +5250,6 @@ function tag_name(tag,dst) (
   tag==904 ? strcpy(dst,"Bypass point") :
   tag==905 ? strcpy(dst,"Bypass") :
   tag==906 ? strcpy(dst,"Points") :
-  tag==907 ? strcpy(dst,"Lift points") :
   tag>0 ? (describe(tag); strcpy(dst,#title);) :
   strcpy(dst,"edit");
 );
@@ -5932,7 +5264,6 @@ function preset_pts_empty_from(start) local(i,ok) (
   loop(32-start, present(i) ? ok=0; i+=1;);
   ok;
 );
-function lift_plain() local(j,same) (same=1; j=0; loop(lift_n, abs(lift_get(j)-lift_default(j))>.01 ? same=0; j+=1;); same;);
 function check_preset_idx() local(i) (
   slider23>=.5 ? -1 :
   abs(slider1-50)<.05 && abs(slider2-22)<.05 && abs(slider3-50)<.05 && abs(slider4-50)<.05 &&
@@ -5940,7 +5271,7 @@ function check_preset_idx() local(i) (
   abs(slider9-(speed_curve==1?15:12))<.05 && abs(slider10-70)<.05 && abs(slider11-60)<.05 && abs(slider12-60)<.05 &&
   abs(slider13-(ft_val()==6?6:3))<.05 && abs(slider14-18)<.05 && abs(slider15-100)<.05 && abs(slider16)<.05 &&
   slider17==0 && abs(slider19-800)<.5 && abs(slider20-250)<.5 && abs(slider21-20)<.5 && abs(slider22-20000)<.5 &&
-  preset_pt_is(0,200,-8,.8) && preset_pt_is(1,3000,-10,1) && preset_pt_is(2,5000,-10,1.2) && preset_pts_empty_from(3) ? (lift_plain() ? 0 : -1) :
+  preset_pt_is(0,200,-8,.8) && preset_pt_is(1,3000,-10,1) && preset_pt_is(2,5000,-10,1.2) && preset_pts_empty_from(3) ? 0 :
   abs(slider1-35)<.05 && abs(slider2-16)<.05 && abs(slider3-45)<.05 && abs(slider4)<.05 &&
   abs(slider5-100)<.05 && abs(slider6)<.05 && abs(slider7-85)<.05 && abs(slider8-60)<.05 &&
   abs(slider14-9)<.05 && abs(slider21-110)<.5 && abs(slider22-20000)<.5 &&
@@ -6016,7 +5347,7 @@ function keeps_ratio(n) (n>=400 ? n<500 : n>=25 && n<=151 && n%4);
 function scroll_value(n,direction) local(v,slot,own,is_pt_m,j,pid,ov,nv) (
   describe(n);
   atomic_get(wheel_active) && n!=wheel_param ? finish_wheel();
-  is_pt_m = sel_count>1 && n<600 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300);
+  is_pt_m = sel_count>1 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300);
   !atomic_get(wheel_active) && !drag ? (
     remember_tag(n);
     wheel_steps=0; wheel_multi=is_pt_m;
@@ -6061,7 +5392,7 @@ function scroll_value(n,direction) local(v,slot,own,is_pt_m,j,pid,ov,nv) (
     );
     wheel_value=sval(n);
   ) : (
-    v=atomic_get(wheel_active) ? wheel_value : lift_kind(n)==3 ? lift_amount((n-607)/4) : sval(n);
+    v=atomic_get(wheel_active) ? wheel_value : sval(n);
     n>=350 && n<400 ? (
       v>24.05 ? (v = direction>0 ? bound(.5+step*max(0,direction-1),.5,24) : 25;) : (
         v=v+step*direction;
@@ -6079,13 +5410,12 @@ function scroll_value(n,direction) local(v,slot,own,is_pt_m,j,pid,ov,nv) (
       );
     );
     wheel_value=bound(v,low,high);
-    // At the Max lift line a point follows the line: 9 is kept.
-    set_value(n,lift_kind(n)==3 && direction>0 && lift_top()>0 && v>=lift_top()-.01 ? 9 : wheel_value);
+    set_value(n,wheel_value);
   );
   wheel_param=n; wheel_time=now; atomic_set(wheel_active,1);
 );
 function start_drag(n,mode) local(i,slot,own) (
-  remember_tag(n); drag=mode; param=n; origin=lift_kind(n)==3 ? lift_amount((n-607)/4) : n>=400 && n<500 ? min(96,sval(n)) : sval(n); start_x=mouse_x; start_y=mouse_y;
+  remember_tag(n); drag=mode; param=n; origin=n>=400 && n<500 ? min(96,sval(n)) : sval(n); start_x=mouse_x; start_y=mouse_y;
   drag_guard_lo=guard_lo; drag_span=guard_span;
   changed=0; axis=0; drag_travel=0;
   // Dragging Listens to starts cleanly from own cut width if 0
@@ -6098,7 +5428,6 @@ function start_drag(n,mode) local(i,slot,own) (
       drag_orig_f[i]=slider(25+4*i);
       drag_orig_g[i]=pthr(i);
       drag_orig_v[i]=
-        n>=600 ? origin :
         n>=500 ? sval(500+i) : n>=400 ? min(96,sval(400+i)) : n>=350 ? sval(350+i) :
         n>=300 ? sval(300+i) :
         n>=219 ? (sval(219+i)<.005 ? own_octaves(slider(27+4*i)) : sval(219+i)) :
@@ -6116,16 +5445,6 @@ function number_entry(n,ax,ay) local(v,slot) (
     entry=n; entry_x=ax; entry_y=ay; entry_fresh=1; drag=0;
     v=sval(n);
     n>=219 && n<=250 && v<.005 ? (slot=n-219; v=own_octaves(slider(27+4*slot)););
-    n>=600 ? (
-      slot=lift_kind(n);
-      n==600 && v<.05 ? strcpy(#number,"Off") :
-      n==601 ? sprintf(#number,"%.0f",lift_rise_ms(v)) :
-      n==604 ? sprintf(#number,"%.1f",v) :
-      n==636 ? sprintf(#number,"%.0f",v) :
-      n>=630 && n<=635 && v<.5 ? strcpy(#number,"Off") :
-      slot==3 ? sprintf(#number,"%.1f",lift_amount((n-607)/4)) :
-      sprintf(#number,slot==4 ? "%.2f" : slot==2 && v>=100 || (n>600 && n<604) || n==629 ? "%.0f" : "%.1f",v);
-    ) :
     n>=500 ? sprintf(#number,"%.0f",v) :
     n>=400 ? sprintf(#number,"%.1f",v) :
     n>=350 ? (v>24.05 ? strcpy(#number,"Off") : sprintf(#number,"%.1f",v);) :
@@ -6159,11 +5478,7 @@ local(len,s0,s1,tlen,i,ch,c0,c1,semi,oct,p,q,v,ok,mult,ndig,has_dot,ulen,is_pct,
       v=25; parsed_special=1; ok=1;
     ) : eid==2 && !strcmp(#p_low,"off") ? (
       v=28; parsed_special=1; ok=1;
-    ) : (eid==600 || (eid>=630 && eid<=635)) && !strcmp(#p_low,"off") ? (
-      v=0; parsed_special=1; ok=1;
-    ) : lift_kind(eid)==3 && !strcmp(#p_low,"max") ? (
-      v=9; parsed_special=1; ok=1;
-    ) : (eid==4 || (eid>=500 && eid<600)) && !strcmp(#p_low,"off") ? (
+    ) : (eid==4 || eid>=500) && !strcmp(#p_low,"off") ? (
       v=0; parsed_special=1; ok=1;
     ) : eid>=219 && eid<=250 && (!strcmp(#p_low,"off") || !strcmp(#p_low,"own") || !strcmp(#p_low,"auto")) ? (
       v=0; parsed_special=1; ok=1;
@@ -6216,10 +5531,10 @@ local(len,s0,s1,tlen,i,ch,c0,c1,semi,oct,p,q,v,ok,mult,ndig,has_dot,ulen,is_pct,
         ulen==0 ? (ok=1; mult=1;) : (
           strcpy_substr(#p_unit,#p_low,p,ulen);
           is_pct = (eid==1 || eid==3 || eid==4 || eid==5 || eid==7 || eid==8 || eid==11 || eid==12 ||
-                    eid==15 || eid==16 || (eid>=154 && eid<=185) || (eid>=300 && eid<=331) || (eid>=500 && eid<600) || eid==602 || eid==603 || (eid>=630 && eid<=636));
-          is_db  = (eid==2 || eid==6 || eid==13 || eid==14 || (eid>=350 && eid<500) || eid==600 || eid==604 || eid==629 || lift_kind(eid)==3 ||
+                    eid==15 || eid==16 || (eid>=154 && eid<=185) || (eid>=300 && eid<=331) || eid>=500);
+          is_db  = (eid==2 || eid==6 || eid==13 || eid==14 || (eid>=350 && eid<500) ||
                     (eid>=24 && eid<=151 && eid%4==2));
-          is_ms  = (eid==9 || eid==10 || eid==20 || eid==601);
+          is_ms  = (eid==9 || eid==10 || eid==20);
           is_oct = (eid>=219 && eid<=250);
           is_pct && !strcmp(#p_unit,"%") ? (ok=1; mult=1;) :
           is_db && !strcmp(#p_unit,"db") ? (ok=1; mult=1;) :
@@ -6238,8 +5553,8 @@ local(len,s0,s1,tlen,i,ch,c0,c1,semi,oct,p,q,v,ok,mult,ndig,has_dot,ulen,is_pct,
 );
 function apply_sel_val(n,v) local(i,kind) (
   describe(n);
-  n<400 || n>=600 || v!=0 ? v=bound(v,low,high);
-  sel_count>1 && n<600 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300) ? (
+  n<400 || v!=0 ? v=bound(v,low,high);
+  sel_count>1 && ((n>=25 && n<=151) || (n>=154 && n<=185) || (n>=219 && n<=250) || n>=300) ? (
     remember_tag(n);
     i=0; loop(32,
       sel_arr[i] && present(i) ? (
@@ -6258,9 +5573,6 @@ function apply_sel_val(n,v) local(i,kind) (
 );
 function apply_entry_val(v) (
   entry==8 && sharp_curve>=2 ? v*=1.5 :
-  entry==601 ? v=lift_rise_back(v) :
-  lift_kind(entry)==3 && lift_top()>0 && v>=lift_top()-.01 ? v=9 :
-  entry>=600 ? 0 :
   entry>=500 ? v=bound(v,0,100) :
   entry>=400 ? v=bound(v,6,96) :
   entry>=350 ? (v = parsed_special ? 25 : bound(v,0,24);) :
@@ -6269,17 +5581,12 @@ function apply_entry_val(v) (
 );
 function strip_cell_for_param(n) local(s) (
   s=selected;
-  lift_kind(n)==5 ? 4 :
-  lift_kind(n)>1 ? lift_kind(n)-2 :
   s<0 ? -1 :
   n==25+4*s ? 0 : n==26+4*s ? 1 : n==27+4*s ? 2 :
   n==300+s ? 4 : n==154+s ? 5 : n==350+s ? 6 : n==400+s ? 12 : n==500+s ? 3 : -1;
 );
 function next_entry_field(cur) local(s,nxt) (
   s=selected; nxt=0;
-  lift_kind(cur)==5 ? nxt=606+4*(cur-630) :
-  lift_kind(cur)==4 ? nxt=630+(cur-608)/4 :
-  lift_kind(cur)>1 ? nxt=cur+1 :
   s>=0 ? (
     cur==25+4*s ? nxt=26+4*s :
     cur==26+4*s ? nxt=27+4*s :
@@ -6303,7 +5610,7 @@ function read_key(c) local(v,is_freq,nxt,nxt_c) (
         strcpy_substr(#number,#number,0,max(0,strlen(#number)-1));
     ) :
     c==13 || c==9 ? (
-      is_freq=(entry==19 || entry==21 || entry==22 || (entry>=24 && entry<=151 && entry%4==1) || lift_kind(entry)==2);
+      is_freq=(entry==19 || entry==21 || entry==22 || (entry>=24 && entry<=151 && entry%4==1));
       parse_audio_val(#number,is_freq,entry) ? apply_entry_val(parsed_val);
       last_click=0;
       c==9 ? (
@@ -6320,22 +5627,10 @@ function read_key(c) local(v,is_freq,nxt,nxt_c) (
       strcat(#number,sprintf(#letter,"%c",c));
     );
   ) : (
-    c==27 ? (solo_slot=-1; momentary=0; sel_clear(); lsel=-1; tip_id=0; upd_card=0;);
+    c==27 ? (solo_slot=-1; momentary=0; sel_clear(); tip_id=0; upd_card=0;);
     // Ctrl+Z (26) undo, Ctrl+Y (25) redo
     c==26 ? travel_history(-1) :
     c==25 ? travel_history(1) :
-    lift_ui ? (
-      lift_here(lsel) ? (
-        c==98 || c==66 ? lift_switch(lsel) :
-        c==115 || c==83 ? solo(32+lsel) :
-        c==6579564 || c==8 || c==127 ? lift_erase(lsel) :
-        c==1818584692 || c==1919379572 ? single(606+4*lsel,bound(lift_get(6+4*lsel)*pow(2,(c==1919379572?1:-1)*fine/24),20,20000)) :
-        c==30064 || c==1685026670 ? (
-          v=lift_amount(lsel)+(c==30064?.5:-.5)*fine;
-          single(607+4*lsel,lift_top()>0 && v>=lift_top()-.01 ? 9 : bound(v,.1,9));
-        );
-      );
-    ) :
     sel_count>0 ? (
       c==98 || c==66 ? toggle_selected();
       c==115 || c==83 ? (selected>=0 ? solo(selected););
@@ -6398,7 +5693,7 @@ function guide_text(n) (
   n==33 ? guide_lines("Delete point","Hear","This spot goes back to the plain gold line.","Note","Undo brings it back with all its settings. Key: Del.","","","","");
   n==34 ? guide_lines("Efficient or Live","Live","Immediate response with no added delay. Lookahead is remembered for Efficient.","Efficient","Lower-CPU mixing mode. Your DAW aligns the track automatically.","Lookahead","Applies in Efficient only.","Switch","Changing mode during playback briefly realigns audio.");
   n==35 ? guide_lines("Advanced","Inside","Triggers, timing, attacks, resolution, stereo and tilt controls.","Hear","Nothing changes when you open or close this drawer.","Note","Gold dot means a setting inside was changed from default.","","");
-  n==36 ? guide_lines("Delta","Hear","Only what changes: what Cut takes away and what Lift adds.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Max lift at Off: only the cuts. Mix and Output do not change it. Click again to leave.");
+  n==36 ? guide_lines("Delta","Hear","Only what is being taken away.","Good","You hear whistles, boxiness, harsh esses.","Too much","You hear words, notes or punch. Lower Depth or raise the line.","Note","Mix and Output do not change it. Click again to leave.");
   n==37 ? (
     guide_lines("Help","Use","Hover any control for a quick tip, or keep ? on for full guides.","Reset","Click any value to type it directly. Drag to adjust, double-click or Alt-click to reset.","Select","Drag empty graph to box-select (Shift adds, Ctrl toggles, Esc clears).","Note","Updates are under the download icon beside ?. Click ? again to close.");
     #guide_title="Help   -   Spectral Temper 1.6.0";
@@ -6425,24 +5720,6 @@ function guide_text(n) (
   n==59 && selected>=0 && pshape(selected) ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. Right-click for a list.","Hear","Q sets how far the flat side reaches past the dot. Steepness sets how fast it turns back.","Up","Leaves more of the sound on the other side untouched.","Reset","Double-click for 12 dB/oct.") :
   n==59 ? guide_lines("Steepness","Set","Drag, or click to type 6 to 96 dB/oct. Right-click for a list.","Q","Sets the width. Steepness sets how fast the point fades at that width.","Sound","Affects threshold and cut. Listens to keeps its own width.","Reset","Double-click for 12 dB/oct. With Q is the curve of older points: it follows Q.");
   n==58 ? guide_lines("Edge","Hear","Extra cut at the very end of a shelf: the lowest rumble or the top air.","Up","More at that end, up to 12 dB extra at 100%.","Limit","Max cut stays the limit for everything the shelf does.","Reset","Double-click for 50%. Type 0 or off to switch it off.");
-  n==61 ? guide_lines("Cut / Lift","Cut","Turns down what sticks out. Hangs from the top of the graph, gold points.","Lift","Turns up quiet parts. Grows from the bottom of the graph, green points.","Click","Changes what you see and edit. Both keep working in the sound.","Dot","A dot beside a word shows that this one is in use.");
-  n==62 ? guide_lines("Max lift","Hear","Quiet words, endings and soft lines come closer. Loud words stay where they are.","Up","3 dB is clear, 6 dB is obvious, 9 dB is the heavy, always close sound.","Down","At 0 it is Off and the sound is exactly the same as without Lift.","Start","3 dB on a lead vocal. No lift point can go above this line.");
-  n==63 ? guide_lines("Lift floor","Hear","When the whole range of a point is quieter than this, it is left alone: room, hiss, bleed.","Up","Leaves more alone. Use it when the pauses come up too much.","Down","Very soft words are lifted too. Check the pauses.","Start","-68 dB for a clean take, around -55 dB for a noisy room.");
-  n==64 ? guide_lines("Lift speed","Hear","How fast a quiet word is picked up.","Up","Slower, up to 70 ms: calm on long notes.","Down","Faster, down to 7 ms: catches short words in fast rap.","Start","25 ms. It always lets go at once, so a loud word never jumps out.");
-  n==65 ? guide_lines("Give back","Hear","Returns the body that Cut or a shelf took away, where the lift points are.","Up","Fuller. A narrow peak that Cut holds down stays down.","Down","At 0 only quiet parts are lifted.","Start","50%. Put a wide lift point across the cut or beside it.");
-  n==66 ? guide_lines("Lift sharpness","Hear","How wide all lift points reach.","Up","Narrower: every point works in its own part of the voice.","Down","Wider: one soft, even lift.","Start","20%. The Q of a point changes that point only.");
-  n==67 ? guide_lines("Strength","Hear","Overall level of the saturation added by the lift points.","Up","Up to +12 dB: stronger, more obvious colour on the lifted parts.","Down","Down to -12 dB: gentler, more subtle warmth.","Start","0.0 dB. Nothing is heard until a lift point has some Saturation.");
-  n==68 ? guide_lines("Lift point","Drag","Left / right: where. Up / down: how much. At the line it follows Max lift.","Width","Wheel over the point, or drag the small handles beside it.","Alt","Alt+click: bypass. Alt+drag: listen to that range only.","Reset","Double-click: follow Max lift. Right-click: menu. Delete key: remove.");
-  n==69 ? guide_lines("Amount","Hear","The most this point may lift. The line of Max lift is the limit for all points.","Up","At the line the point follows Max lift.","Down","This range is lifted less than the others.","Reset","Double-click: follow Max lift again.");
-  n==70 ? guide_lines("Q of a lift point","Hear","How wide this point reaches.","Up","Narrower, up to 3.","Down","Wider, down to 0.4: smooth, for body and air.","Start","0.8. Lift sharpness moves all points together.");
-  n==71 ? guide_lines("LIFT","See","The strongest lift of the last second.","Note","0.0 dB on loud words is right: they need no lift.","","","","");
-  n==72 ? guide_lines("Now","Quiet parts","How much this point lifts now because the voice went quiet here.","Give back","How much it returns now of what Cut took here. Set it with Give back.","","","","");
-  n==73 ? guide_lines("Lift points","Use","Pick a lift point, or put the six starting points back.","Max 6","Double-click the graph to add one. Right-click a point for its menu.","","","","");
-  n==74 ? guide_lines("Graph, Lift","Green","Fill shows lift now. Line shows the most Lift may do. Dashed line is Max lift.","Violet","Curve shows saturation added now. Dotted outline shows what was held back.","Add","Double-click anywhere to add a lift point. Drag a green point to move it.","Note","A note, held peak or shelf keeps its space free under the dotted outline.");
-  n==75 ? guide_lines("Saturation","Hear","Adds second and third harmonics from what this lift point brings up.","Up","More colour from this point. The strongest point sets the total level.","Safe","Leaves room for notes, peaks that Cut holds down, and shelves.","Reset","Double-click or type off to switch this point back to 0%.");
-  n==76 ? guide_lines("SAT","See","Loudest saturation added in the last second, in dBFS on the graph scale.","Off","Shows Off until Lift is on and at least one point has Saturation.","","","","");
-  n==77 ? guide_lines("Knee","Hear","How the saturation comes in as a lift point adds more sound.","Up","Hard: quiet parts stay clean, then colour arrives quickly.","Down","Soft: colour grows gently with the added sound.","Start","25%. Works together with Strength and each point's Saturation.");
-  n==78 ? guide_lines("Type","Voice","Tuned for vocals and single instruments: brings out presence gently.","Full mix","Tuned for buses and full mixes: focuses warmth in the upper mids.","Switch","Click Voice or Full mix. Fades smoothly if audio is playing.","Start","Voice. Alt-click or Ctrl-click resets to Voice.");
   n==57 ? guide_lines("Filter type","Heron","Steady harsh tone or peak. Live instant, Efficient most precise.","Canopy","Broad shaping from lows to highs. More nearby sound comes down.","Swallow","Moving or sliding whistle. Set Q above 5 to let the cut move.","Compare","Use Delta to check what leaves the track.");
 );
 
@@ -6523,8 +5800,8 @@ function draw_help_card(n) local(rows,vis_rows,kw,maxw,max_tw,tw,th,w,h,x,y,rh,r
   floating(x,y,w,h,c_hair);
   label(x+floor(14*k),y+floor(10*k),2,c_text,#guide_title);
   // Right-aligned live value if hovering a parameter, latency mode or Updates
-  (n>=1 && n<=22) || (n>=62 && n<=67) || n==77 || n==78 ? (
-    format_value(n<62 ? n : n==62 ? 600 : n==63 ? 629 : n==64 ? 601 : n==65 ? 603 : n==66 ? 602 : n==67 ? 604 : n==77 ? 636 : 637);
+  n>=1 && n<=22 ? (
+    format_value(n);
     label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,#value);
   ) : n==55 ? (
     label_r(x+w-floor(14*k),y+floor(12*k),4,c_dim,"1.6.0");
@@ -6584,12 +5861,6 @@ function draw_tooltip(n) local(tw,th,w,h,x,y,max_w,len,cur_d,need_d,cur_ms,need_
   ) :
   n==56 ? (
     strcpy(#tip_str,"Point max cut: drag right from Off (0.5-24 dB) or click to type.");
-  ) : n==72 ? (
-    strcpy(#tip_str,"Quiet parts: lift now because the voice got quiet. Give back: what returns now of the cut.");
-  ) : n==76 ? (
-    strcpy(#tip_str,"Peak saturation added in the last second, on the graph dB scale.");
-  ) : n==61 ? (
-    strcpy(#tip_str,"Cut turns down what sticks out. Lift turns up quiet parts. Click to edit one, both keep working.");
   ) : n==59 ? (
     strcpy(#tip_str,"Steepness in dB/oct. Drag, click to type, or right-click for a list. Double-click for 12 dB/oct.");
   ) : n==58 ? (
@@ -6700,7 +5971,6 @@ function apply_preset_idx(pidx) local(i) (
     slider13=ft_val()==6 ? 6 : 3;slider14=18;slider15=100;slider16=0;slider17=0;slider19=800;slider20=250;
     slider21=20;slider22=20000;slider186=0;
     preset_set_pt(0,200,-8,.8); preset_set_pt(1,3000,-10,1); preset_set_pt(2,5000,-10,1.2);
-    i=0; loop(lift_n, lift_put(i,lift_default(i)); i+=1;);
     #status="Init";
   ) : pidx>=6 ? (
   pidx==6 ? (
@@ -6827,19 +6097,6 @@ function apply_preset_idx(pidx) local(i) (
 function preset_pick(v) (
   v>=1 && v<=16 ? apply_preset_idx(v-1);
 );
-function lift_point_pick(v,i) (
-  v==1 ? lift_switch(i) : v==2 ? solo(32+i) :
-  v>=3 && v<=5 ? single(608+4*i,v==3?2:v==4?1.2:.6) :
-  v==6 ? single(607+4*i,9) : v==7 ? single(608+4*i,.8) : v==8 ? lift_erase(i);
-);
-function lift_plot_pick(v,f) (
-  v==1 ? lift_add(f,9) : v==2 ? lift_start_points() : v==3 ? clear_peaks() : v==4 ? freeze=!freeze :
-  v==5 ? hide_peaks=!hide_peaks : v==6 ? (flat=!flat; clear_peaks(););
-);
-function lift_list_pick(v,cnt) (
-  v==cnt+1 ? lift_start_points() : v>0 && v<=cnt ? lsel=slots[v-1];
-);
-function sat_type_pick(v) (v==1 ? single(637,0) : v==2 ? single(637,1););
 function plot_pick(choice,f) (
   choice==1 ? add_point(f,0,.8) :
   choice==2 ? clear_peaks() : choice==3 ? freeze=!freeze :
@@ -6963,27 +6220,6 @@ function point_menu(i) local(n,v) (
   v=popup(#menu,2,i);
   point_pick(v,i,n);
 );
-function lift_point_menu(i) local(v) (
-  lsel=i; rc_x=mx; rc_y=my;
-  sprintf(#menu,"%s lift point %d|Listen to this range|Q  Narrow    2|Q  Medium    1.2|Q  Wide    0.6||Amount: follow Max lift|Reset Q||Delete lift point %d",
-    lift_get(5+4*i)>1.5?"Enable":"Bypass",i+1,i+1);
-  v=popup(#menu,14,i);
-  lift_point_pick(v,i);
-);
-function lift_list() local(i,cnt,v) (
-  cnt=0; i=0; #menu="";
-  loop(6,
-    lift_here(i) ? (
-      fmt_hz(lift_get(6+4*i),#sub);
-      sprintf(#item,"%d    %s     +%.1f dB     Q %.2f   %s|",i+1,#sub,lift_amount(i),lift_get(8+4*i),lift_get(5+4*i)>1.5?"off":"");
-      strcat(#menu,#item); slots[cnt]=i; cnt+=1;
-    );
-    i+=1;
-  );
-  strcat(#menu,cnt?"|Put back the six starting points":"Put back the six starting points");
-  v=popup_at(#menu,16,cnt,vt_x1,strip_y+strip_h+2);
-  lift_list_pick(v,cnt);
-);
 function channel_pick(v,i) (v>0 && v<=3 ? set_chan_sel(v-1););
 function channel_menu(i) local(c,v) (
   c=pchan(i);
@@ -7038,28 +6274,19 @@ function drag_pt_thr(orig,dy) local(base_d,px36,rem_px,need_lo) (
     bound(-36-(-dy-px36)*need_lo/rem_px,-60,36);
   ) : bound(orig+base_d,-60,36);
 );
-// What Listen works on: a cut point, or 32 + lift point
-function ear_slot() (lift_ui ? (lift_here(lsel) ? 32+lsel : -1) : selected);
-function ear_hz() (lift_ui ? 606+4*lsel : 25+4*selected);
-function place_pt_listen() local(rad_sel,cx,cy) (
-  pt_lst_vis = lift_ui ? lift_here(lsel) : selected>=0 && present(selected);
+function place_pt_listen() local(rad_sel) (
+  pt_lst_vis = selected>=0 && present(selected);
   pt_lst_vis ? (
-    cx=lift_ui ? lift_x[lsel] : hx[selected]; cy=lift_ui ? lift_h[lsel] : hy[selected];
     rad_sel = floor(9*k+.5);
     pt_lst_w = floor(24*k+.5); pt_lst_h = floor(20*k+.5);
-    pt_lst_x = bound(floor(cx-pt_lst_w*.5+.5),left+2,right-pt_lst_w-2);
-    pt_lst_y = floor(cy+rad_sel+floor(5*k+.5));
+    pt_lst_x = bound(floor(hx[selected]-pt_lst_w*.5+.5),left+2,right-pt_lst_w-2);
+    pt_lst_y = floor(hy[selected]+rad_sel+floor(5*k+.5));
     pt_lst_y+pt_lst_h > bottom-floor(4*k) ? (
-      pt_lst_y = max(top+floor(4*k),floor(cy-rad_sel-floor((pshape(selected)?11:5)*k+.5)-pt_lst_h));
+      pt_lst_y = max(top+floor(4*k),floor(hy[selected]-rad_sel-floor((pshape(selected)?11:5)*k+.5)-pt_lst_h));
     );
   );
 );
-function main_id(i) (
-  i==6 ? 5 : i==7 ? 6 :
-  lift_ui ? (i==0?600:i==1?629:i==2?601:i==3?603:i==4?602:604) : i==0?1:i==1?2:i==2?3:i==3?14:i==4?8:13
-);
-function sat_any() local(i,ok) (ok=0; i=0; loop(6, lift_here(i) && lift_get(5+4*i)<1.5 && lift_get(30+i)>.05 ? ok=1; i+=1;); ok;);
-function lift_main_id(i) (i==0?600:i==1?629:i==2?601:i==3?603:i==4?602:i==5?604:i==6?636:i==7?637:i==8?5:6);
+function main_id(i) (i==0?1:i==1?2:i==2?3:i==3?14:i==4?8:i==5?13:i==6?5:6);
 
 function bandwidth(i) local(n,h,a,b,c,j,det,own,a2,b2,tw,th) (
   n=24+4*i; h=width*span(slider(n+3))/log(1000);
@@ -7190,74 +6417,23 @@ function layout_strip() local(j,x,shelf,cp,act_w,right_x,seg_w,t0,t1,t2,sp,sl_n,
   );
 );
 
-// Second row for a lift point: 0 Freq, 1 Amount, 2 Q, 3 what it does now, 4 Saturation, 9 Listen, 10 Bypass, 11 Delete.
-function layout_lift_strip() local(j,x,cp,act_w,sp,right_x,t0,t1,t2,rest,sat_min,sat_need,sat_w,pass) (
-  j=0; loop(13, strip_x[j]=-200; strip_w[j]=0; j+=1;);
-  bdg_w=floor((narrow?30:36)*k+.5);
-  act_w=max(21,floor(27*k+.5)); sp=narrow ? 2 : g_in;
-  right_x=tray_x+tray_w-floor((narrow?4:6)*k+.5);
-  j=11; loop(3, right_x-=act_w; strip_x[j]=right_x; strip_w[j]=act_w; right_x-=sp; j-=1;);
-  cp=cell_pad=floor((narrow?5:10)*k+.5);
-  t0=ceil(max(txw(6,"12.5 kHz"),txw(4,"FREQ")));
-  t1=ceil(max(txw(4,"AMOUNT")+floor(5*k+.5)+txw(6,"+9.0 dB"),txw(4,"follows Max lift")));
-  t2=ceil(txw(6,"0.80"))+2;
-  sat_min=floor((narrow?84:112)*k+.5);
-  sat_need=ceil(txw(4,"SAT")+txw(7,"100%"))+2*floor(8*k+.5)+floor(4*k+.5);
-  sat_min=max(sat_min,sat_need);
-  strip_dials=1; pass=0;
-  loop(2,
-    dial_w=strip_dials ? floor(27*k+.5) : 0;
-    rest=right_x-(tray_x+bdg_w)-6*cp-3*dial_w-t0-t1-t2;
-    pass==0 && rest<sat_min ? strip_dials=0;
-    pass+=1;
-  );
-  x=tray_x+bdg_w;
-  strip_x[0]=x; strip_w[0]=2*cp+dial_w+t0; x+=strip_w[0];
-  strip_x[1]=x; strip_w[1]=2*cp+dial_w+t1; x+=strip_w[1];
-  strip_x[2]=x; strip_w[2]=2*cp+dial_w+t2; x+=strip_w[2];
-  sl_pad=max(4,floor((narrow?5:8)*k+.5));
-  rest=max(0,right_x-x);
-  sat_w=rest>floor(280*k) ? floor(168*k+.5) : rest>floor(150*k) ? min(floor(150*k+.5),max(sat_min,floor(rest*.5+.5))) : rest;
-  strip_x[4]=x; strip_w[4]=sat_w; x+=sat_w;
-  strip_x[3]=x; strip_w[3]=max(0,right_x-x);
-  line_a=tray_y+floor((tray_h-h_small-h_value)*.5+.5); line_b=line_a+h_small; line_c=line_a+h_value;
-);
-// One row of the "now" picture: name, bar, value
-function lift_now_row(x,y,w,name,v,col) local(nw,vw,bx,bw,bh) (
-  nw=ceil(max(txw(4,"Quiet parts"),txw(4,"Give back")))+floor(8*k); vw=ceil(txw(7,"+9.9 dB"))+floor(8*k);
-  label(x,y,4,c_dim,name);
-  bx=x+nw; bw=w-nw-vw; bh=max(3,floor(4*k+.5));
-  bw>floor(20*k) ? (
-    box(bx,y+floor((h_small-bh)*.5),bw,bh,c_hair);
-    v>.03 ? box(bx,y+floor((h_small-bh)*.5),max(1,bw*bound(v/9,0,1)),bh,col);
-  );
-  sprintf(#value,v<.05?"0.0 dB":"+%.1f dB",v);
-  label_r(x+w,y,7,v>.05?col:c_dim,#value);
-);
-
 // Dedicated UI memory starts after the four-channel delay queue.
 cuts_vis=1253376;cut_peaks=cuts_vis+240;cut_until=cut_peaks+240;grid_y=cut_until+240;
-cache=cursor_mem+32768;curve=cache+400;band_x=curve+400;view_tilt=band_x+240;
+cache=cursor_mem+32768;curve=cache+360;band_x=curve+400;view_tilt=band_x+240;
 hx=view_tilt+240;hy=hx+32;sums=hy+32;slots=sums+32;grid_x=slots+32;inset=grid_x+16;
-other=cursor_mem+35000;pending=other+rec_n;history=pending+rec_n; // 381 values of Cut, then the 38 of Lift
-hist_lbl=history+16*rec_n;flash_t=hist_lbl+32;
+other=cursor_mem+35000;pending=other+381;history=pending+381;
+hist_lbl=history+16*381;flash_t=hist_lbl+32;
 drag_orig_f=flash_t+260;drag_orig_g=drag_orig_f+32;drag_orig_v=drag_orig_g+32;
 strip_x=drag_orig_v+32;strip_w=strip_x+16;
 card_x=strip_w+16;card_w=card_x+12;
 more_x=card_w+12;more_y=more_x+16;more_w=more_y+16;more_id_arr=more_w+16;
 sel_arr=more_id_arr+16;marq_orig_sel=sel_arr+32;wheel_orig_v=marq_orig_sel+32;
 // Per point, while this window is open: a Steepness of 12 that was set by hand
-keep_12=wheel_orig_v+32;
-// Lift: place of the six points, the allowed shape, the moving picture, and what lift_trace needs.
-lift_x=keep_12+32;lift_h=lift_x+6;lift_pf=lift_h+6;lift_pq=lift_pf+6;lift_pw=lift_pq+6;lift_pg=lift_pw+6;
-lift_line=lift_pg+6;lift_bars=lift_line+241;
-sat_bars=lift_bars+240;sat_ask_bars=sat_bars+240;lcard_x=sat_ask_bars+240;lcard_w=lcard_x+12;
-!lift_ui_init ? (lsel=-1; memset(sat_bars,-84,240); memset(sat_ask_bars,-84,240); held_sat=held_sat_ask=-84; sat_until=0; lift_ui_init=1;);
 
 // Style tokens (flat dark, zero teal/navy mush, color-blind safe)
 c_ground=0x0F1217; c_well=0x0B0E12; c_surf=0x171B22; c_raised=0x202630; c_hover=0x2A313D; c_hair=0x2C333F;
 c_text=0xE9EDF2; c_dim=0x98A3B3; c_dis=0x5A6475;
-c_gold=0xF2C45C; c_sound=0x5FA8C8; c_peak=0xC9D3DE; c_cut=0xF0776B; c_listen=0x6CD9BE; c_side=0xB9A0F0; c_sat=0xB9A0F0;
+c_gold=0xF2C45C; c_sound=0x5FA8C8; c_peak=0xC9D3DE; c_cut=0xF0776B; c_listen=0x6CD9BE; c_side=0xB9A0F0;
 
 now=time_precise(); delta_time=last_frame>0 ? min(.2,now-last_frame) : .033;
 paint_time=now; last_frame=now; playing=(play_state&1) && !native_audio_idle;
@@ -7327,15 +6503,7 @@ right=gfx_w-floor(62*k+.5);
 width=max(120,right-left);
 bottom=dock-floor(21*k+.5);
 height=max(80,bottom-top);
-cut_badge_w=ceil(max(txw(5,"-24.0 dB"),floor(64*k)))+2;
-lift_ui && !narrow ? (
-  sat_badge_w=ceil(max(txw(5,"-84.0 dB"),floor(64*k)))+2;
-  badge_sep=floor(10*k+.5);
-  badge_w=cut_badge_w+badge_sep+sat_badge_w;
-) : (
-  sat_badge_w=0; badge_sep=0; badge_w=cut_badge_w;
-);
-badge_x=gfx_w-pad-badge_w;
+badge_w=ceil(max(txw(5,"-24.0 dB"),floor(64*k)))+2; badge_x=gfx_w-pad-badge_w;
 
 // Header right-aligned toolbar geometry (exact whole pixels, zero collision!)
 // Buttons take their measured width; Efficient | Live takes whatever is left, so there is never a gap.
@@ -7395,11 +6563,9 @@ vt_x1=pad;
 vt_end=vt_x1+vt_w1;
 
 // Main bar 8 cards: proportional shares (Depth=138, Thr=138, gap16, Spd=140, Max=92, Shp=228, gap16, Knee=100, Mix=92, Out=100)
-// The Cut / Lift switch stands left of the cards, as wide as the Pts button.
-sw_x=pad; sw_w=vt_w1; sw_h=floor(bar_h*.5);
-mb_avail=gfx_w-2*pad-sw_w-6*g_out-2*floor(16*k+.5);
+mb_avail=gfx_w-2*pad-5*g_out-2*floor(16*k+.5);
 mb_tot=138+138+140+92+228+100+92+100;
-cx_cur=pad+sw_w+g_out;
+cx_cur=pad;
 j=0; loop(8,
   sh_w = j==0||j==1?138 : j==2?140 : j==3?92 : j==4?228 : j==5||j==7?100 : 92;
   card_x[j]=floor(cx_cur+.5);
@@ -7408,20 +6574,6 @@ j=0; loop(8,
   cx_cur=card_x[j]+cw_j+(j==1||j==4 ? floor(16*k+.5) : g_out);
   j+=1;
 );
-// Lift side 10 cards in 3 groups: Lift (5) | Saturation (3: Strength, Knee, Type) | Mix/Output (2)
-lmb_avail=gfx_w-2*pad-sw_w-8*g_out-2*floor(16*k+.5);
-lmb_tot=102+92+92+88+94+98+78+96+84+92;
-cx_cur=pad+sw_w+g_out;
-j=0; loop(10,
-  sh_w = j==0?102 : j==1||j==2||j==9?92 : j==3?88 : j==4?94 : j==5?98 : j==6?78 : j==7?96 : 84;
-  lcard_x[j]=floor(cx_cur+.5);
-  cw_j=j==9 ? (gfx_w-pad-lcard_x[j]) : floor(lmb_avail*sh_w/lmb_tot+.5);
-  lcard_w[j]=cw_j;
-  cx_cur=lcard_x[j]+cw_j+(j==4||j==7 ? floor(16*k+.5) : g_out);
-  j+=1;
-);
-type_lbl_h=max(floor(20*k+.5),floor(7*k+.5)+13)+2;
-type_mid_y=type_lbl_h+floor((bar_h-type_lbl_h-floor(4*k+.5))*.5);
 
 // More drawer 5 groups ABOVE main bar (13 rows, includes Resolution, zero duplicates)
 more ? (
@@ -7471,32 +6623,24 @@ native_result>0 ? (
   menu_kind==9 ? speed_upgrade_pick(native_result) :
   menu_kind==10 ? sharp_upgrade_pick(native_result) :
   menu_kind==11 ? control_pick(native_result,menu_arg) :
-  menu_kind==12 ? strip_val_pick(native_result,menu_arg) :
-  menu_kind==14 ? lift_point_pick(native_result,menu_arg) :
-  menu_kind==15 ? lift_plot_pick(native_result,menu_arg) :
-  menu_kind==16 ? lift_list_pick(native_result,menu_arg) :
-  menu_kind==17 ? sat_type_pick(native_result);
+  menu_kind==12 ? strip_val_pick(native_result,menu_arg);
   native_result=0; repaint=1;
 );
 
 // Keep selection synchronized with active points
 selected>=0 && sel_count==0 && present(selected) ? sel_only(selected);
 sel_sync();
-lift_here(lsel) ? 0 : lsel=-1;
-!(solo_slot>=32 ? lift_here(solo_slot-32) : present(solo_slot)) || slider153 || lab_bypass ? (solo_slot=-1;momentary=0;);
-entry && ((entry>=24 && entry<=151) || (entry>=154 && entry<=185) || (entry>=219 && entry<=250) || (entry>=300 && entry<600)) && sel_count==0 ? entry=0;
-entry>=605 && entry<=628 && lsel<0 ? entry=0;
+!present(solo_slot) || slider153 || lab_bypass ? (solo_slot=-1;momentary=0;);
+entry && ((entry>=24 && entry<=151) || (entry>=154 && entry<=185) || (entry>=219 && entry<=250) || entry>=300) && sel_count==0 ? entry=0;
 
 // Top strip point-inspector tray layout (all 12 controls in one balanced row)
-layout_strip(); lift_ui && lsel>=0 ? layout_lift_strip();
+layout_strip();
 
 grip_l=x_at(slider21); grip_r=x_at(slider22);
 wheel=mouse_wheel/120; mouse_wheel=0;
 in_plot=hit(left,top,width,height);
-on_curve=!lift_ui && in_plot && abs(my-guard_y(threshold(hz_at(mx))))<6;
-on_threshold=!lift_ui && hit(right+2,guard_y(slider2)-12,gfx_w-right-2,24);
-on_max=lift_ui && (hit(right+2,lift_y(lift_top())-12,gfx_w-right-2,24) || (in_plot && abs(my-lift_y(lift_top()))<5));
-sw_hit=hit(sw_x,bar_y_top,sw_w,bar_h);
+on_curve=in_plot && abs(my-guard_y(threshold(hz_at(mx))))<6;
+on_threshold=hit(right+2,guard_y(slider2)-12,gfx_w-right-2,24);
 
 changed_controls=0;
 need_curve=resize || repaint;
@@ -7508,22 +6652,7 @@ j=1;loop(native_mc_sliders?347:251,
   );j+=1;
 );
 update_guard_lo();
-j=0; loop(lift_n,
-  cache[348+j]!=lift_get(j) ? (cache[348+j]=lift_get(j); repaint=1; changed_controls=1; lift_stale=1;);
-  j+=1;
-);
-resize || lift_rate_ui!=srate ? (lift_stale=1; lift_rate_ui=srate;);
-lift_stale ? (lift_stale=0; lift_trace(););
-lhover=-1; near=sqr(14*k); j=0;
-loop(6,
-  lift_x[j]=x_at(lift_get(6+4*j)); lift_h[j]=lift_y(lift_amount(j));
-  lift_ui && lift_here(j) ? (
-    dist=sqr(mx-lift_x[j])+sqr(my-lift_h[j]);
-    dist<near ? (near=dist; lhover=j;);
-  );
-  j+=1;
-);
-hover=-1; near=lift_ui ? -1 : sqr(14*k); count=0; j=0;
+hover=-1; near=sqr(14*k); count=0; j=0;
 loop(32,
   present(j) ? (
     count+=1; need_curve ? node_place(j);
@@ -7558,14 +6687,6 @@ sel_count>0 && hit(tray_x,tray_y,tray_w,tray_h) ? (
   );
   hover=-1; in_plot=on_curve=0;
 );
-lift_ui && lsel>=0 && hit(tray_x,tray_y,tray_w,tray_h) ? (
-  j=0; loop(12,
-    hit(strip_x[j],tray_y,strip_w[j],tray_h) ? strip_cell=j;
-    j+=1;
-  );
-  strip_cell>=0 && strip_cell<3 ? control=606+4*lsel+strip_cell :
-  strip_cell==4 ? (control=630+lsel; drag_tw=max(48,strip_w[4]-2*sl_pad););
-);
 more && my>=dock && my<bar_y_top ? (
   j=0; loop(13,
     hit(more_x[j],more_y[j],more_w[j],m_row_h) ? (control=more_id_arr[j]; drag_tw=more_w[j];
@@ -7575,29 +6696,19 @@ more && my>=dock && my<bar_y_top ? (
   );
 );
 my>=bar_y_top && my<bar_y_top+bar_h ? (
-  lift_ui ? (
-    j=0; loop(10,
-      hit(lcard_x[j],bar_y_top,lcard_w[j],bar_h) ? (
-        control=lift_main_id(j);
-        drag_tw=max(24,lcard_w[j]-floor(24*k));
-      );
-      j+=1;
+  j=0; loop(8,
+    hit(card_x[j],bar_y_top,card_w[j],bar_h) ? (
+      control=main_id(j);
+      drag_tw=max(24,card_w[j]-floor(24*k));
     );
-  ) : (
-    j=0; loop(8,
-      hit(card_x[j],bar_y_top,card_w[j],bar_h) ? (
-        control=main_id(j);
-        drag_tw=max(24,card_w[j]-floor(24*k));
-      );
-      j+=1;
-    );
+    j+=1;
   );
 );
 
 // Listen headphone button directly below the selected point
 place_pt_listen();
 pt_lst_hit = pt_lst_vis && !drag && in_plot && strip_cell<0 && !control && hit(pt_lst_x,pt_lst_y,pt_lst_w,pt_lst_h);
-pt_lst_hit ? (hover=lhover=-1; on_curve=on_max=0;);
+pt_lst_hit ? (hover=-1; on_curve=0;);
 
 // Width grips on selected point's band
 qgrip=0;
@@ -7606,15 +6717,8 @@ selected>=0 && hover<0 && !pt_lst_hit && strip_cell<0 && in_plot && !drag && abs
   pshape(selected)!=1 && abs(mx-(hx[selected]-qh))<7 ? qgrip=1 :
   pshape(selected)!=2 && abs(mx-(hx[selected]+qh))<7 ? qgrip=2;
 );
-lgrip=0;
-lift_ui && lsel>=0 && lhover<0 && !pt_lst_hit && in_plot && !drag && abs(my-lift_h[lsel])<16 ? (
-  qh=max(14,width*span(lift_reach(lsel))/log(1000));
-  abs(mx-(lift_x[lsel]-qh))<7 ? lgrip=1 : abs(mx-(lift_x[lsel]+qh))<7 ? lgrip=2;
-  lgrip ? on_max=0;
-);
-lhover>=0 ? on_max=0;
 grab=-1;
-in_plot && !lift_ui && !hide_peaks && hover<0 && !pt_lst_hit && !qgrip ? (
+in_plot && !hide_peaks && hover<0 && !pt_lst_hit && !qgrip ? (
   j=bound(floor(24*log(hz_at(mx)/20)/log(2)+.5),1,238);
   kk=max(1,j-3); near=145;
   loop(min(239-kk,7),
@@ -7628,8 +6732,7 @@ in_plot && !lift_ui && !hide_peaks && hover<0 && !pt_lst_hit && !qgrip ? (
 // Wheel handling
 atomic_get(wheel_active) && (just_down || right_click || now-wheel_time>.30) ? finish_wheel();
 wheel && !entry ? (
-  momentary || drag==6 || (pt_lst_hit && solo_slot==ear_slot()) ? scroll_value(2+ear_hz(),wheel) :
-  lhover>=0 ? (lsel=lhover; scroll_value(608+4*lsel,wheel);) :
+  momentary || drag==6 || (pt_lst_hit && solo_slot==selected) ? scroll_value(27+4*selected,wheel) :
   hover>=0 ? (
     !sel_arr[hover] ? sel_only(hover);
     scroll_value((mouse_cap&20)==20?300+hover:(mouse_cap&16)?219+hover:(mouse_cap&4)?154+hover:27+4*hover,wheel);
@@ -7639,28 +6742,12 @@ wheel && !entry ? (
 
 // Right-click handling
 right_click && !entry ? (
-  ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) && control && (lift_ui || selected>=0) ? (
+  ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) && control && selected>=0 ? (
     rc_x=strip_x[strip_cell]; rc_y=tray_y+tray_h+floor(4*k);
     strip_cell==12 ? steep_menu(control) : strip_cell==3 ? edge_menu(control) : (
       choice=popup("Type value...|Reset to default",12,control);
       strip_val_pick(choice,control);
     );
-  ) :
-  lhover>=0 || (lift_ui && lsel>=0 && (pt_lst_hit || strip_cell==3 || strip_cell>=9)) ? lift_point_menu(lhover>=0?lhover:lsel) :
-  on_max ? (
-    rc_x=right-floor(180*k); rc_y=bound(lift_y(lift_top())-floor(78*k),top+4,bottom-max(70,floor(78*k)));
-    choice=popup("Type value...|Reset to default",11,600);
-    control_pick(choice,600);
-  ) :
-  lift_ui && in_plot ? (
-    sprintf(#menu,"Add lift point here|Put back the six starting points||Clear held peaks|Toggle freeze|Toggle peak trace|Toggle view slope");
-    choice=popup(#menu,15,hz_at(mx));
-    lift_plot_pick(choice,hz_at(mx));
-  ) :
-  control==637 && strip_cell<0 ? (
-    rc_x=mx-floor(60*k); rc_y=bar_y_top-max(70,floor(78*k));
-    choice=popup("Voice|Full mix",17,637);
-    sat_type_pick(choice);
   ) :
   control>0 && control!=17 && control!=18 && strip_cell<0 ? (
     rc_x=mx-floor(80*k); rc_y=my<bar_y_top ? dock-max(70,floor(78*k)) : bar_y_top-max(70,floor(78*k));
@@ -7694,19 +6781,15 @@ just_down ? (
   repaint=1;
   upd_card ? (upd_card=0;last_click=0;) :
   entry ? (
-    double && entry_fresh && !(mouse_cap&8) && (control==entry || (on_threshold && entry==2) || (on_max && entry==600)) ? (
+    double && entry_fresh && !(mouse_cap&8) && (control==entry || (on_threshold && entry==2)) ? (
       entry=0; last_click=0;
-      describe(control ? control : on_max ? 600 : 2);
-      ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) ? apply_sel_val(control,reset) : single(control ? control : on_max ? 600 : 2,reset);
+      describe(control ? control : 2);
+      ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) ? apply_sel_val(control,reset) : single(control ? control : 2,reset);
     ) : hit(entry_bx,entry_by,entry_bw,entry_bh) ? (
       last_click=0;
     ) : (
       entry=0; last_click=0;
     );
-  ) :
-  sw_hit ? (
-    choice=my>=bar_y_top+sw_h;
-    choice!=lift_ui ? (lift_ui=choice; sel_clear(); lsel=-1; solo_slot=-1; momentary=0; last_click=0;);
   ) :
   engine_hover ? (
     requested=mx<engine_x+engine_w*.5;
@@ -7740,7 +6823,7 @@ just_down ? (
   ) :
   hit(q_x,ty,q_w,thh) ? (upd_card=0; guide=!guide;) :
   // MAX CUT readout click toggles curtain/carved
-  !lift_ui && hit(badge_x,strip_y,badge_w,strip_h) ? change_gr() :
+  hit(badge_x,strip_y,badge_w,strip_h) ? change_gr() :
   // Header View & Freeze buttons (right of Efficient|Live)
   hit(vt_x0,ty,vt_w0,thh) ? (
     native_host ? (
@@ -7761,22 +6844,22 @@ just_down ? (
     ft_pick=popup_at(#ft_menu,6,ft_id(),ft_x,ty+thh+2);
     ft_pick>=1 && ft_pick<=3 ? option_pick(ft_pick,ft_id());
   ) :
-  hit(vt_x1,strip_y,vt_w1,strip_h) ? (lift_ui ? lift_list() : choose_point()) :
+  hit(vt_x1,strip_y,vt_w1,strip_h) ? choose_point() :
   // Second row point controls
   strip_cell==7 ? (
     set_shape_sel(shape_seg);
   ) :
   strip_cell==8 ? set_chan_sel(chan_seg) :
   strip_cell==9 ? (
-    !slider153 && !lab_bypass && ear_slot()>=0 ? (
-      listen_was_on=(solo_slot==ear_slot());
+    !slider153 && !lab_bypass && selected>=0 ? (
+      listen_was_on=(solo_slot==selected);
       listen_press_t=now;
-      solo_slot=ear_slot(); momentary=!listen_was_on;
-      start_drag(ear_hz(),6);
+      solo_slot=selected; momentary=!listen_was_on;
+      start_drag(25+4*selected,6);
     );
   ) :
-  strip_cell==10 ? (lift_ui ? lift_switch(lsel) : toggle_selected()) :
-  strip_cell==11 ? (lift_ui ? lift_erase(lsel) : erase_selected()) :
+  strip_cell==10 ? toggle_selected() :
+  strip_cell==11 ? erase_selected() :
   ((strip_cell>=0 && strip_cell<=6) || strip_cell==12) && control ? (
     describe(control);
     double && (mouse_cap&8) ? number_entry(control,strip_x[strip_cell],tray_y+tray_h+floor(4*k)) :
@@ -7795,8 +6878,6 @@ just_down ? (
   control ? (
     control==17 || control==18 ? (
       (mouse_cap&16) || (mouse_cap&4) ? (describe(control); single(control,reset);) : mode_menu(control);
-    ) : control==637 ? (
-      (mouse_cap&16) || (mouse_cap&4) ? single(637,0) : single(637,my>=bar_y_top+type_mid_y?1:0);
     ) : (
       describe(control);
       double && (mouse_cap&8) ? number_entry(control,mx-floor(80*k),my<bar_y_top ? dock-max(70,floor(78*k)) : bar_y_top-max(70,floor(78*k))) :
@@ -7808,36 +6889,15 @@ just_down ? (
   ) :
   // Selected point Listen headphone button (short click latches; drag or >400 ms hold is momentary)
   pt_lst_hit ? (
-    !slider153 && !lab_bypass && ear_slot()>=0 ? (
-      listen_was_on=(solo_slot==ear_slot());
+    !slider153 && !lab_bypass && selected>=0 ? (
+      listen_was_on=(solo_slot==selected);
       listen_press_t=now;
-      solo_slot=ear_slot(); momentary=!listen_was_on;
-      start_drag(ear_hz(),6);
+      solo_slot=selected; momentary=!listen_was_on;
+      start_drag(25+4*selected,6);
     );
   ) :
-  // Lift points: the same gestures as cut points
-  lhover>=0 ? (
-    lsel=lhover;
-    (mouse_cap&16) ? (start_drag(606+4*lsel,8); alt_listening=0;) :
-    double ? single(607+4*lsel,9) :
-    (start_drag(606+4*lsel,11); start_gain=lift_amount(lsel); start_q=lift_get(8+4*lsel); lift_moves=0;);
-  ) :
-  lgrip ? start_drag(608+4*lsel,12) :
-  on_max && in_plot ? (
-    double ? lift_add(hz_at(mx),9) : (drag_click_mod=(mouse_cap&28); lift_from_line=1; start_drag(600,13););
-  ) :
-  on_max ? (
-    double && (mouse_cap&8) ? number_entry(600,right-floor(180*k),bound(lift_y(lift_top())-floor(78*k),top+4,bottom-max(70,floor(78*k)))) :
-    (double || (mouse_cap&16) || (mouse_cap&4)) ? single(600,0) : (drag_click_mod=(mouse_cap&28); lift_from_line=0; start_drag(600,13););
-  ) :
-  lift_ui && in_plot ? (
-    double ? (
-      freq=(bottom-1-my)/(height*.055);
-      lift_add(hz_at(mx),lift_top()<=0 || freq>=lift_top()-.2 ? 9 : max(.1,freq));
-    ) : (lsel=-1; solo_slot=-1; momentary=0;);
-  ) :
   // Low/High edge handles
-  !lift_ui && my>=bottom-floor(20*k) && my<=bottom+2 && min(abs(mx-grip_l),abs(mx-grip_r))<floor(15*k) ? (
+  my>=bottom-floor(20*k) && my<=bottom+2 && min(abs(mx-grip_l),abs(mx-grip_r))<floor(15*k) ? (
     edge_id=abs(mx-grip_l)<abs(mx-grip_r)?21:22;
     (double || (mouse_cap&16) || (mouse_cap&4)) ? single(edge_id,edge_id==21?20:20000) : start_drag(edge_id,4);
   ) :
@@ -7910,7 +6970,7 @@ slider_end_motion ? fine=held_fine;
       tw_d = drag_tw>20 ? drag_tw : floor(140*k);
       amount = axis==1 ? dx/tw_d : dy/floor(180*k);
       // Multi-select relative scrub for strip parameters (cells 0..6)
-      sel_count>1 && param<600 && ((param>=25 && param<=151) || (param>=154 && param<=185) || (param>=219 && param<=250) || param>=300) ? (
+      sel_count>1 && ((param>=25 && param<=151) || (param>=154 && param<=185) || (param>=219 && param<=250) || param>=300) ? (
         keeps_ratio(param) ? (
           own_j=logarithmic ? log(high/low) : high-low;
           amount=together(amount*own_j,drag_orig_v,0,low,high,logarithmic)/own_j;
@@ -7944,30 +7004,11 @@ slider_end_motion ? fine=held_fine;
             own_j=own_octaves(slider(27+4*(param-219)));
             nv<=own_j*.95 ? nv=0;
           );
-          lift_kind(param)==3 && amount>0 && lift_top()>0 && nv>=lift_top()-.01 ? nv=9;
         );
         set_value(param,bound(nv,low,high));
       );
     );
   ) :
-  drag==11 ? (
-    // Up and down starts after 3 px, so moving a point sideways keeps its amount.
-    abs(start_y-my)>3 ? lift_moves=1;
-    !(mouse_cap&4) || axis==1 ? set_value(param,bound(origin*pow(1000,dx/width),20,20000));
-    (mouse_cap&4) ? (
-      axis==2 ? set_value(param+2,bound(start_q*pow(2,dy/60),.4,3));
-    ) : lift_moves ? (
-      nv=start_gain+dy/(height*.055);
-      set_value(param+1,lift_top()>0 && nv>=lift_top()-.01 ? 9 : bound(nv,.1,9));
-    );
-  ) :
-  drag==12 ? (
-    abs(mx-start_x)>=4 || changed ? (
-      qd=max(.0005,abs(mx-lift_x[lsel])/width*log(1000));
-      set_value(param,bound(1/(exp(qd)-exp(-qd))/pow(2,(lift_get(2)-20)/65),.4,3));
-    );
-  ) :
-  drag==13 ? (drag_travel>=4 ? set_value(600,bound(origin+dy/(height*.055),0,9));) :
   drag==2 ? (drag_travel>=4 ? set_value(2,bound(origin+dy*drag_span/(height-20),-12,28));) :
   drag==3 ? (
     ctrl_pt_click>=0 ? (
@@ -8030,7 +7071,7 @@ slider_end_motion ? fine=held_fine;
   drag==8 ? (
     // Alt+drag (>= 4 px) switches to momentary Listen sweep (keeps latched Listen if already on)
     drag_travel>=4 && !slider153 && !lab_bypass ? (
-      !alt_listening ? (alt_listening=1; solo_slot!=ear_slot() ? (solo_slot=ear_slot(); momentary=1;););
+      !alt_listening ? (alt_listening=1; solo_slot!=selected ? (solo_slot=selected; momentary=1;););
       set_value(param,bound(origin*pow(1000,dx/width),20,20000));
     );
   ) :
@@ -8055,10 +7096,7 @@ slider_end_motion ? fine=held_fine;
 !down && drag ? (
   drag==5 ? (abs(my-start_y)>3 ? add_point(grab_hz,(start_y-my)*drag_span/(height-20),2);) :
   drag==8 && !alt_listening && drag_travel<4 ? (
-    lift_ui ? lift_switch(lsel) : toggle_point(selected);
-  ) :
-  drag==13 && drag_travel<4 && !changed ? (
-    !drag_click_mod && !lift_from_line ? number_entry(600,right-floor(180*k),bound(lift_y(lift_top())-floor(78*k),top+4,bottom-max(70,floor(78*k))));
+    toggle_point(selected);
   ) :
   drag==9 ? (
     drag_travel<4 ? (marq_mode==0 ? (sel_clear(); solo_slot=-1; momentary=0;);) : last_click=0;
@@ -8083,7 +7121,6 @@ slider_end_motion ? fine=held_fine;
   ) :
   changed ? (
     finish(param);
-    drag==11 ? lift_note(lsel);
     drag==3 && playing ? (other_param=param+1;slider_automate(slider(other_param),1);other_param=param+2;slider_automate(slider(other_param),1););
   );
   drag_travel>=4 ? last_click=0;
@@ -8094,7 +7131,7 @@ slider_end_motion ? fine=held_fine;
     ) : (now-listen_press_t>.40) ? (
       !listen_was_on ? (solo_slot=-1; momentary=0;) : momentary=0;
     ) : (
-      listen_was_on ? solo_slot=-1 : solo_slot=ear_slot();
+      listen_was_on ? solo_slot=-1 : solo_slot=selected;
       momentary=0;
     );
   ) : momentary ? (solo_slot=-1; momentary=0;);
@@ -8104,7 +7141,7 @@ slider_end_motion ? fine=held_fine;
 key=gfx_getchar();
 while(key>0) (read_key(key);repaint=1;key=gfx_getchar(););
 key==-1 ? (finish_wheel();solo_slot=-1;momentary=0;);
-layout_strip(); lift_ui && lsel>=0 ? layout_lift_strip();
+layout_strip();
 // Undo, a preset or the host can change a shape too
 
 // Identify hovered control ID for both ? guide card and hover tooltip
@@ -8121,21 +7158,13 @@ cur_help_id =
   hit(vt_x0,ty,vt_w0,thh)?50 :
   hit(vt_x2,ty,vt_w2,thh)?42 :
   hit(ft_x,ty,ft_w,thh)?57 :
-  sw_hit?61 :
-  lift_ui && hit(vt_x1,strip_y,vt_w1,strip_h)?73 :
-  lift_ui && hit(badge_x,strip_y,badge_w,strip_h)?(narrow ? (my>=strip_y+floor(strip_h*.5)?76:71) : (mx>=badge_x+cut_badge_w+floor(badge_sep*.5)?76:71)) :
-  lift_ui && strip_cell==3?72 :
-  control==600 || on_max?62 : control==629?63 : control==601?64 : control==603?65 : control==602?66 : control==604?67 :
-  control==636?77 : control==637?78 :
-  control>=630 && control<=635?75 :
-  control>=605?(lift_kind(control)==2?25:lift_kind(control)==3?69:70) :
   hit(vt_x1,strip_y,vt_w1,strip_h)?47 :
   strip_cell==12?59 : strip_cell==3?58 :
   strip_cell==7?51 : strip_cell==8?53 : strip_cell==9?32 : strip_cell==10?24 : strip_cell==11?33 :
   power?38 : control==186?49 :
   control>=350?56 : control>=300?54 : control>=154?48 :
   control?(control>=25?24+control%4:control) :
-  pt_lst_hit?32 : lhover>=0?68 : lgrip?70 : lift_ui?(in_plot?74:0) : hover>=0?41 : qgrip?27 :
+  pt_lst_hit?32 : hover>=0?41 : qgrip?27 :
   my>=bottom-floor(20*k) && my<=bottom+2 && min(abs(mx-grip_l),abs(mx-grip_r))<floor(15*k) ?
     (abs(mx-grip_l)<abs(mx-grip_r)?21:22) :
   on_threshold?2 : on_curve?40 : grab>=0?30 :
@@ -8143,19 +7172,18 @@ cur_help_id =
   in_plot?28 : 0;
 
 // Hover tooltip dwell timer (only when ? is off, not dragging, About/menu closed, not over empty graph)
-tip_cand = (!guide && !entry && !drag && !native_about_open && !native_menu_open && mx>=0 && my>=0 && cur_help_id>0 && cur_help_id!=28 && cur_help_id!=40 && cur_help_id!=74) ? cur_help_id : 0;
+tip_cand = (!guide && !entry && !drag && !native_about_open && !native_menu_open && mx>=0 && my>=0 && cur_help_id>0 && cur_help_id!=28 && cur_help_id!=40) ? cur_help_id : 0;
 tip_cand!=tip_id || abs(mx-tip_mx)>4 || abs(my-tip_my)>4 ? (
   tip_id=tip_cand; tip_since=now; tip_mx=mx; tip_my=my;
 );
 tip_show = tip_id>0 && (now-tip_since)>=.45;
 flash_active=0; j=1; loop(22, flash_t[j]>now ? flash_active=1; j+=1;);
-j=200; loop(lift_n, flash_t[j]>now ? flash_active=1; j+=1;);
 flash_t[186]>now ? flash_active=1;
 
-meter_active=held_cut<0 || held_lift>0 || held_sat>-83.5 || held_sat_ask>-83.5;
+meter_active=held_cut<0;
 !meter_active ? (
   j=0; loop(240,
-    (bars[j]>-84 || stage_one[j]>-84 || peaks[j]>-120 || cuts[j]<0 || cut_peaks[j]<0 || sat_bars[j]>-83.5 || sat_ask_bars[j]>-83.5) ? meter_active=1;
+    (bars[j]>-84 || stage_one[j]>-84 || peaks[j]>-120 || cuts[j]<0 || cut_peaks[j]<0) ? meter_active=1;
     j+=1;
   );
 );
@@ -8163,10 +7191,10 @@ meter_fading = !playing && !freeze && meter_active;
 
 repaint=repaint || resize || changed || wheel || momentary || was_down!=down || old_mx!=mx || old_my!=my || was_playing!=playing ||
   was_fading!=meter_fading || pending_menu ||
-  prev_solo!=solo_slot || prev_selected!=selected || prev_lsel!=lsel || prev_lift_ui!=lift_ui || prev_sel_count!=sel_count || was_flat!=flat || old_freeze!=freeze ||
+  prev_solo!=solo_slot || prev_selected!=selected || prev_sel_count!=sel_count || was_flat!=flat || old_freeze!=freeze ||
   old_upd_state!=native_update_state || old_upd_card!=upd_card || old_about_open!=native_about_open || old_menu_open!=native_menu_open ||
   was_tip!=tip_show || flash_active || had_flash || now-last_full>.7;
-was_down=down; old_mx=mx; old_my=my; prev_solo=solo_slot; prev_selected=selected; prev_lsel=lsel; prev_lift_ui=lift_ui; prev_sel_count=sel_count;
+was_down=down; old_mx=mx; old_my=my; prev_solo=solo_slot; prev_selected=selected; prev_sel_count=sel_count;
 was_flat=flat; old_freeze=freeze; old_upd_state=native_update_state; old_upd_card=upd_card; old_about_open=native_about_open; old_menu_open=native_menu_open; was_playing=playing; was_fading=meter_fading; was_tip=tip_show; had_flash=flash_active;
 
 gfx_clear=-1;
@@ -8225,7 +7253,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   );
 
   // Full chrome vs plot-only blit
-  chrome=(repaint && (drag!=3 || just_down || resize || changed_controls || sel_count>0 || lift_ui)) ||
+  chrome=(repaint && (drag!=3 || just_down || resize || changed_controls || sel_count>0)) ||
          guide || tip_show || entry || notice>now || had_notice || flash_active || had_flash;
   had_notice=notice>now;
   gfx_x=gfx_y=0; gfx_a=1; gfx_mode=2;
@@ -8273,48 +7301,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
       now>hold_until ? held_cut=min(0,held_cut+12*delta_time);
     );
   );
-  !freeze && (playing || meter_fading) ? (
-    max_lift=0; j=0;
-    loop(240,
-      g=playing && !fading_out && lift_running ? lift_view[j] : 0;
-      lift_bars[j]+=(g-lift_bars[j])*(1-exp(-delta_time/(g>lift_bars[j]?.035:.110)));
-      lift_bars[j]<.02 && g<=0 ? lift_bars[j]=0;
-      max_lift=max(max_lift,lift_bars[j]); j+=1;
-    );
-    max_lift>=held_lift ? (held_lift=max_lift; lift_until=now+1;) :
-    now>lift_until || fading_out ? held_lift=max(max_lift,held_lift-12*delta_time);
-    max_sat=-84; max_sat_ask=-84; j=0;
-    loop(240,
-      sv=playing && !fading_out && sat_on && sat_live ? sat_view[j] : 0;
-      sa=playing && !fading_out && sat_on && sat_live ? sat_ask[j] : 0;
-      tilt_j=flat ? 0 : view_tilt[j];
-      s_db=sv>.00000001 ? bound(20/log(10)*log(sv)+tilt_j,-84,0) : -84;
-      a_db=sa>.00000001 ? bound(20/log(10)*log(sa)+tilt_j,-84,0) : -84;
-      sat_bars[j]+=(s_db-sat_bars[j])*(1-exp(-delta_time/(s_db>sat_bars[j]?.04:.14)));
-      sat_ask_bars[j]+=(a_db-sat_ask_bars[j])*(1-exp(-delta_time/(a_db>sat_ask_bars[j]?.04:.14)));
-      s_db<-83.9 && sat_bars[j]<-83.7 ? sat_bars[j]=-84;
-      a_db<-83.9 && sat_ask_bars[j]<-83.7 ? sat_ask_bars[j]=-84;
-      sv>.00000001 ? max_sat=max(max_sat,20/log(10)*log(sv)) : 0;
-      sa>.00000001 ? max_sat_ask=max(max_sat_ask,20/log(10)*log(sa)) : 0;
-      j+=1;
-    );
-    fading_out ? (
-      sat_until=0;
-      held_sat=-84+(held_sat+84)*exp(-delta_time/.18);
-      held_sat<-83.8 ? held_sat=-84;
-      held_sat_ask=-84+(held_sat_ask+84)*exp(-delta_time/.18);
-      held_sat_ask<-83.8 ? held_sat_ask=-84;
-    ) : (
-      max_sat>=held_sat ? (held_sat=max_sat; sat_until=now+1;) :
-      now>sat_until ? held_sat=max(max_sat,held_sat-12*delta_time);
-      max_sat_ask>=held_sat_ask ? held_sat_ask=max_sat_ask :
-      held_sat_ask=max(max_sat_ask,held_sat_ask-12*delta_time);
-    );
-  );
-  // While Lift is edited, Cut stays visible in the background.
-  gr_alpha=lab_bypass || slider5<.5 ? .28 : lift_ui ? .38 : 1;
-  lift_alpha=lab_bypass || slider5<.5 ? .3 : lift_ui ? .85 : .45;
-  sat_alpha=lab_bypass || slider5<.5 ? .28 : lift_ui ? .95 : .42;
+  gr_alpha=lab_bypass || slider5<.5 ? .28 : 1;
   j=0; loop(240,
     cuts_vis[j]=.2*cuts[max(0,j-1)]+.6*cuts[j]+.2*cuts[min(239,j+1)];
     !freeze && (playing || meter_fading) ? (
@@ -8366,62 +7353,6 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   );
   gfx_mode=0;
 
-  // What Lift does now grows from the bottom.
-  held_lift>0 ? (
-    j=0; loop(241,
-      kk=min(239,j); x=j==240?right:band_x[kk]; y=lift_y(lift_bars[kk]);
-      j && min(y,last_bar)<bottom-1.5 ? (
-        a=floor(px+.5); b=floor(x+.5); parts=max(1,ceil((b-a)/2)); p=0; lo=a;
-        loop(parts,
-          hi=a+floor((b-a)*(p+1)/parts);
-          sy=floor(last_bar+(y-last_bar)*(p+.5)/parts+.5);
-          hi>lo && sy<bottom ? (ink(c_listen,.30*lift_alpha); gfx_rect(lo,sy,hi-lo,bottom-sy););
-          lo=hi; p+=1;
-        );
-        ink(c_listen,.95*lift_alpha); gfx_line(px,last_bar,x,y,1);
-      );
-      px=x; last_bar=y; j+=1;
-    );
-  );
-  // Added saturation sound in violet, and what was held back as a dotted outline.
-  held_sat>-83.5 || held_sat_ask>-83.5 ? (
-    dash_pos=0; j=0;
-    loop(241,
-      kk=min(239,j); x=j==240?right:band_x[kk];
-      sv=sat_bars[kk]; sa=sat_ask_bars[kk];
-      y=bar_y(sv); ay=bar_y(sa);
-      j ? (
-        min(y,last_bar)<bottom-1 ? (
-          a=floor(px+.5); b=floor(x+.5); parts=max(1,ceil((b-a)/2)); p=0; lo=a;
-          loop(parts,
-            hi=a+floor((b-a)*(p+1)/parts);
-            sy=floor(last_bar+(y-last_bar)*(p+.5)/parts+.5);
-            hi>lo && sy<bottom ? (ink(c_sat,.18*sat_alpha); gfx_rect(lo,sy,hi-lo,bottom-sy););
-            lo=hi; p+=1;
-          );
-          ink(c_sat,.95*sat_alpha); gfx_line(px,last_bar,x,y,1);
-          ink(c_sat,.38*sat_alpha); gfx_line(px,last_bar+1,x,y+1,1);
-        );
-        // Dotted outline where harmonics wanted to sit higher than what was added
-        (sa>sv+.5 || last_sa>last_sv+.5) && max(sa,last_sa)>-83.5 && min(ay,last_ay)<bottom-1 ? (
-          seg_len=sqrt(sqr(x-px)+sqr(ay-last_ay));
-          parts=max(1,ceil(seg_len/3));
-          ink(c_sat,.82*sat_alpha);
-          p=0; loop(parts,
-            t0=p/parts; t1=(p+1)/parts;
-            d_at=dash_pos+seg_len*t0;
-            d_at-6*floor(d_at/6)<3 ? (
-              gfx_line(px+(x-px)*t0,last_ay+(ay-last_ay)*t0,px+(x-px)*t1,last_ay+(ay-last_ay)*t1,1);
-            );
-            p+=1;
-          );
-          dash_pos+=seg_len;
-        ) : (dash_pos=0;);
-      );
-      px=x; last_bar=y; last_ay=ay; last_sv=sv; last_sa=sa; j+=1;
-    );
-  );
-
   // Crisp faint gridlines
   // All shelf reduction is folded directly into the one normal red gain reduction curve.
   j=1; loop(8, ink(0xFFFFFF,j%3==2?.07:.035); gfx_rect(grid_x[j],top,1,height); j+=1;);
@@ -8459,7 +7390,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   );
 
   // Coral cut ticks drawn on top of fills at right inner edge
-  !carved && !lift_ui ? (
+  !carved ? (
     ink(c_cut,1);
     label_r(right-floor(8*k),floor(gr_y(-6)-floor(6*k)),4,c_cut,"-6");
     label_r(right-floor(8*k),floor(gr_y(-12)-floor(6*k)),4,c_cut,"-12");
@@ -8494,54 +7425,8 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     );
   );
 
-  // Lift: the allowed shape, the Max lift line and the selected range
-  lift_ui ? (
-    lift_ghost=lift_top()<=0;
-    j=lhover>=0 ? lhover : lsel;
-    j>=0 ? (
-      a=width*span(lift_reach(j))/log(1000); c=solo_slot==32+j?c_text:c_listen;
-      x=max(left,lift_x[j]-a); y=min(right,lift_x[j]+a);
-      ink(c,.09); gfx_rect(floor(x),top,max(1,floor(y-x)),height,1);
-      j==lsel ? (
-        a=max(14,a); h=floor(18*k); ry=bound(lift_h[j]-h*.5,top,bottom-h);
-        lift_x[j]-a>left ? rbox(lift_x[j]-a-2,ry,4,h,2,c,lgrip||drag==12?1:.78);
-        lift_x[j]+a<right ? rbox(lift_x[j]+a-2,ry,4,h,2,c,lgrip||drag==12?1:.78);
-        ink(c_listen,.14);
-        gfx_line(bound(floor(lift_x[j]+.5),tray_x+floor(12*k),tray_x+tray_w-floor(12*k)),strip_y+strip_h+floor(4*k),floor(lift_x[j]+.5),floor(lift_h[j]-floor(11*k)),1);
-      );
-    );
-    // The gold line of Cut, only as a shadow
-    j=0; loop(121, x=left+width*j/120; y=guard_y(curve[j*3]);
-      j ? (ink(c_gold,.20); gfx_line(px,py,x,y,1);); px=x; py=y; j+=1;);
-    y=floor(lift_y(lift_top()));
-    ink(c_listen,on_max||drag==13?1:.62); x=left;
-    while(x<right) (gfx_line(x,y,min(right,x+6),y); x+=11;);
-    j=0; loop(241, x=left+width*j/240; y=lift_y(lift_line[j]);
-      j && (!lift_ghost || j%6<3) ? (
-        ink(c_well,.75); gfx_line(px,py-1,x,y-1,1); gfx_line(px,py+2,x,y+2,1);
-        ink(c_listen,lift_ghost?.45:1); gfx_line(px,py,x,y,1); !lift_ghost ? gfx_line(px,py+1,x,y+1,1);
-      );
-      px=x; py=y; j+=1;);
-    // Points, numbered discs like the cut points
-    i=0; loop(6,
-      lift_here(i) ? (
-        x=lift_x[i]; y=lift_h[i]; is_sel=i==lsel;
-        rad=floor((is_sel?9:lhover==i?8:7)*k+.5);
-        pc=solo_slot==32+i?c_text:c_listen; is_on=lift_get(5+4*i)<1.5 && !lift_ghost;
-        is_sel || lhover==i ? (ink(pc,lhover==i?.22:.15); gfx_circle(x,y,solo_slot==32+i?rad+floor(7*k)+2*sin(now*5):rad+floor(6*k),1,1););
-        ink(c_well,1); gfx_circle(x,y,rad+2,1,1);
-        is_on ? (ink(pc,1); gfx_circle(x,y,rad,1,1);) :
-          (ink(pc,.72); gfx_circle(x,y,rad,0,1); gfx_circle(x,y,rad-1,0,1););
-        sprintf(#text,"%d",i+1);
-        center(x-rad,y-rad,2*rad+1,2*rad+1,7,is_on?c_ground:pc,#text);
-        is_sel ? (ink(c_text,.85); gfx_circle(x,y,rad+floor(3*k),0,1););
-      );
-      i+=1;
-    );
-  );
-
   // Smooth gold threshold curve (dark halo pass + crisp 2-pass AA gold stroke)
-  !lift_ui ? (j=0; loop(361,
+  j=0; loop(361,
     inset[j] ? (x=hx[inset[j]-1];y=hy[inset[j]-1];) : (x=left+width*j/360;y=guard_y(curve[j]););
     j && (!slider23 || (j%6)<3) ? (
       ink(c_well,.75); gfx_line(px,py-1,x,y-1,1); gfx_line(px,py+2,x,y+2,1);
@@ -8549,11 +7434,10 @@ repaint || (!freeze && (playing || meter_fading)) ? (
       ink(c_gold,slider23?.48:1); gfx_line(px,py,x,y,1); gfx_line(px,py+1,x,y+1,1);
     );
     px=x; py=y; j+=1;
-  ););
+  );
 
   // Gold numbered discs (iconic SFS identity, crisp flat aesthetic)
   j=0; loop(32,
-    present(j) && lift_ui ? (ink(c_gold,.28); gfx_circle(hx[j],hy[j],floor(4*k+.5),1,1);) :
     present(j) ? (
       x=hx[j]; y=hy[j]; id=24+4*j;
       is_sel=sel_arr[j]; active=(j==focus || is_sel);
@@ -8600,7 +7484,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   // Selected point Listen headphone button directly below the disc (filled = latched, pulsing outline = momentary)
   pt_lst_vis ? (
     pt_lst_dis = slider153 || lab_bypass;
-    pt_lst_on = !pt_lst_dis && solo_slot==ear_slot();
+    pt_lst_on = !pt_lst_dis && solo_slot==selected;
     pt_lst_lat = pt_lst_on && !momentary;
     pt_lst_mom = pt_lst_on && momentary;
     pt_lst_bg = pt_lst_dis ? c_surf : pt_lst_lat ? c_listen : pt_lst_mom ? 0x1B3532 : pt_lst_hit ? c_hover : c_surf;
@@ -8622,24 +7506,6 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     ink(c_gold,.72); gfx_rect(mx_lo,my_lo,mx_hi-mx_lo,my_hi-my_lo,0);
   );
 
-  // Right scale and handle: Max lift from the bottom up, or the gold threshold
-  lift_ui ? (
-    j=0; loop(4,
-      db=3*j; y=lift_y(db);
-      abs(y-lift_y(lift_top()))>floor(17*k) ? (
-        sprintf(#text,db?"+%d":"0",db);
-        gfx_setfont(4); gfx_measurestr(#text,tw,th);
-        label_r(gfx_w-pad-floor(6*k),floor(y-th*.5),4,c_listen,#text);
-      ); j+=1;
-    );
-    lift_top()<=0 ? #text="Off" : sprintf(#text,"+%.1f",lift_top());
-    y=floor(lift_y(lift_top())+.5);
-    bh_t=floor(22*k+.5); bw_t=max(floor(42*k),gfx_w-right-floor(8*k));
-    rbox(right+floor(5*k),y-floor(bh_t*.5),bw_t,bh_t,rad_i,c_listen,1);
-    ink(c_listen,1); gfx_triangle(right,y,right+floor(6*k),y-floor(5*k),right+floor(6*k),y+floor(5*k));
-    center(right+floor(5*k),y-floor(bh_t*.5),bw_t,bh_t,6,c_ground,#text);
-    label_r(gfx_w-pad-floor(6*k),floor(lift_y(9)-floor(17*k)-h_small),4,c_dim,"Lift dB");
-  ) : (
   // Right gold threshold scale + flat rounded gold handle badge
   tk_step=(height-20)*10/guard_span<floor(18*k) ? 20 : 10;
   db=20;
@@ -8658,68 +7524,34 @@ repaint || (!freeze && (playing || meter_fading)) ? (
   rbox(right+floor(5*k),y-floor(bh_t*.5),bw_t,bh_t,rad_i,c_gold,1);
   ink(c_gold,1); gfx_triangle(right,y,right+floor(6*k),y-floor(5*k),right+floor(6*k),y+floor(5*k));
   center(right+floor(5*k),y-floor(bh_t*.5),bw_t,bh_t,6,c_ground,#text);
-  );
 
   // Low/High edge handles
-  !lift_ui ? (
   edge_grip(grip_l,1,hit(grip_l,bottom-floor(20*k),floor(14*k),floor(20*k)) || (drag==4 && param==21));
   edge_grip(grip_r,-1,hit(grip_r-floor(14*k),bottom-floor(20*k),floor(14*k),floor(20*k)) || (drag==4 && param==22));
-  );
 
-  lift_ui && lift_top()<=0 && drag!=13 ? (
-    strcpy(#lift_off,"Lift is off. Turn up Max lift to start.");
-    gfx_setfont(1); gfx_measurestr(#lift_off,hint_w,hint_h); hint_w+=floor(28*k); hint_h=floor(28*k);
-    rbox(floor(left+(width-hint_w)*.5),lift_y(9)-floor(48*k),hint_w,hint_h,rad_f,c_raised,1);
-    center(left,lift_y(9)-floor(48*k),width,hint_h,1,c_listen,#lift_off);
-  );
   // Empty-state hint centered above the gold line
-  !count && !lift_ui ? (
+  !count ? (
     hy_hint=bound(floor(guard_y(slider2)-floor(30*k)),top+floor(12*k),bottom-floor(30*k));
     center(left,hy_hint,width,floor(20*k),1,c_dim,"Double-click the gold line to add a point. Pull down to tame.");
   );
 
-  // Live CUT (or LIFT + SAT) readout at the right end of the second row
-  // Clear only the live numeric box so the static label never flickers and pixels stay inside real_host still mask
+  // Live CUT readout at the right end of the second row (updates live; inside y=50..80, x=990..1112 at 1120x680)
+  // Clear only the live numeric box so the static "CUT" never flickers and pixels stay inside real_host still mask
   mc_y=strip_y+floor(20*k+.5);
-  lift_ui && narrow ? (
-    box(badge_x,strip_y+floor(2*k+.5),badge_w,strip_h-floor(4*k+.5),c_ground);
-    label(badge_x+2,strip_y+floor(6*k+.5),4,c_dim,"LIFT");
-    sprintf(#text,held_lift<.05?"0.0":"+%.1f",held_lift);
-    label_r(gfx_w-pad,strip_y+floor(6*k+.5),7,held_lift<.05?c_dim:lab_bypass||slider5<.5?c_dis:c_listen,#text);
-    label(badge_x+2,strip_y+floor(21*k+.5),4,c_dim,"SAT");
-    !sat_any() || lift_top()<=0 ? #text="Off" : held_sat<=-83.5 ? #text="--" : sprintf(#text,"%.0f",held_sat);
-    label_r(gfx_w-pad,strip_y+floor(21*k+.5),7,!sat_any()||lift_top()<=0||held_sat<=-83.5?c_dim:lab_bypass||slider5<.5?c_dis:c_sat,#text);
-  ) : lift_ui ? (
-    box(badge_x,mc_y,badge_w,floor(19*k),c_ground);
-    sprintf(#text,held_lift<.05?"0.0 dB":"+%.1f dB",held_lift);
-    gfx_setfont(5); gfx_measurestr(#text,tw,th);
-    label(badge_x+cut_badge_w-tw,mc_y,5,held_lift<.05?c_dim:lab_bypass||slider5<.5?c_dis:c_listen,#text);
-    !sat_any() || lift_top()<=0 ? #text="Off" : held_sat<=-83.5 ? #text="--" : sprintf(#text,"%.1f dB",held_sat);
-    gfx_setfont(5); gfx_measurestr(#text,tw,th);
-    label(gfx_w-pad-tw,mc_y,5,!sat_any()||lift_top()<=0||held_sat<=-83.5?c_dim:lab_bypass||slider5<.5?c_dis:c_sat,#text);
-  ) : (
-    box(badge_x,mc_y,badge_w,floor(19*k),c_ground);
-    sprintf(#text,"%5.1f dB",held_cut>-.05?0:held_cut);
-    gfx_setfont(5); gfx_measurestr(#text,tw,th);
-    label(gfx_w-pad-tw,mc_y,5,gr_alpha<1?c_dis:held_cut<-.05?c_cut:c_dim,#text);
-  );
+  box(badge_x,mc_y,badge_w,floor(19*k),c_ground);
+  sprintf(#text,"%5.1f dB",held_cut>-.05?0:held_cut);
+  gfx_setfont(5); gfx_measurestr(#text,tw,th);
+  label(gfx_w-pad-tw,mc_y,5,gr_alpha<1?c_dis:held_cut<-.05?c_cut:c_dim,#text);
 
   // Listen / Bypass / Delta subtle graph frame highlight
   listen=lab_bypass || slider153 || solo_slot>=0;
-  accent=lab_bypass?c_gold:slider153?c_cut:solo_slot>=32?c_text:c_listen;
+  accent=lab_bypass?c_gold:slider153?c_cut:c_listen;
   listen ? rstroke(left,top,width,height,rad_i,accent,.85);
 
   chrome ? (
-    now_w=0;
     // ---- HEADER ----
-    // Static "CUT" or "LIFT" / "SAT" micro-labels (top of right readout)
-    lift_ui && !narrow ? (
-      label_r(badge_x+cut_badge_w,mc_y-h_small,4,c_dim,"LIFT");
-      box(badge_x+cut_badge_w+floor(badge_sep*.5),strip_y+floor(10*k+.5),1,strip_h-floor(20*k+.5),c_hair);
-      label_r(gfx_w-pad,mc_y-h_small,4,sat_any()&&lift_top()>0?c_sat:c_dim,"SAT");
-    ) : !lift_ui ? (
-      label_r(gfx_w-pad,mc_y-h_small,4,c_dim,"CUT");
-    );
+    // Static "CUT" micro-label (top of right readout)
+    label_r(gfx_w-pad,mc_y-h_small,4,c_dim,"CUT");
 
     // 5-bar clean logo mark
     hdr_logo ? (
@@ -8846,8 +7678,8 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     button(q_x,ty,q_w,thh,"?",guide,0);
 
     // ---- SECOND ROW (strip_y..strip_y+strip_h) ----
-    button(vt_x1,strip_y,vt_w1,strip_h,"",slider23 && !lift_ui,0);
-    slider23 && !lift_ui ? (
+    button(vt_x1,strip_y,vt_w1,strip_h,"",slider23,0);
+    slider23 ? (
       center(vt_x1,line_mid-h_small,vt_w1,h_small,7,c_gold,"Pts");
       center(vt_x1,line_mid,vt_w1,h_small,7,c_gold,"off");
     ) : (
@@ -8856,64 +7688,6 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     );
     rbox(tray_x,tray_y,tray_w,tray_h,rad_c,c_surf,1);
 
-    lift_ui && lsel>=0 ? (
-      // The selected lift point
-      lx=max(9,floor(12*k+.5)); x=tray_x+floor((narrow?4:9)*k)+lx;
-      ink(c_listen,1); gfx_circle(x,line_mid,lx,1,1);
-      sprintf(#text,"%d",lsel+1);
-      center(x-lx,line_mid-lx,2*lx+1,2*lx+1,narrow?7:6,c_ground,#text);
-      j=0; loop(3,
-        sx=strip_x[j]; id=606+4*lsel+j;
-        j>0 ? box(sx,chip_y,1,chip_h,c_hair);
-        hot_c=strip_cell==j || (drag==1 && param==id);
-        format_value(id);
-        sl_norm=j==0 ? log(sval(id)/20)/log(1000) : j==1 ? lift_amount(lsel)/9 : log(sval(id)/.4)/log(3/.4);
-        vc=j==1?c_listen:c_text;
-        strip_dials ? dial(sx+cell_pad+floor(11*k),line_mid,sl_norm,vc,0,hot_c);
-        tx=sx+cell_pad+dial_w; sub_c=hot_c?c_text:c_dim;
-        j==1 ? (
-          label(tx,line_a+floor((h_value-h_small)*.7+.5),4,sub_c,"AMOUNT");
-          label(tx+ceil(txw(4,"AMOUNT"))+floor(5*k+.5),line_a,6,vc,#value);
-          label(tx,line_c,4,c_dim,lift_top()<=0 ? "Max lift is off" : lift_get(7+4*lsel)>=lift_top()-.01 ? "follows Max lift" : "own limit");
-        ) : (
-          label(tx,line_a,4,sub_c,j?"Q":"FREQ");
-          label(tx,line_b,6,vc,#value);
-        );
-        j+=1;
-      );
-      box(strip_x[4],chip_y,1,chip_h,c_hair);
-      // Cell 4: per-point Saturation slider (630..635)
-      sx=strip_x[4]; sw=strip_w[4]; id=630+lsel;
-      hot_c=strip_cell==4 || (drag==1 && param==id);
-      format_value(id);
-      sat_v=lift_get(30+lsel);
-      vc=sat_v>.05 && lift_top()>0 ? c_sat : sat_v>.05 ? c_text : 0xC3CBD6;
-      #sl_lbl=txw(4,"SATURATION")+txw(7,"100%")+2*sl_pad+floor(6*k)>sw ? "SAT" : "SATURATION";
-      y=tray_y+floor(19*k+.5)-floor(h_small*.5);
-      label(sx+sl_pad,y,4,hot_c?c_text:c_dim,#sl_lbl);
-      label_r(sx+sw-sl_pad,y,7,vc,#value);
-      fader(sx+sl_pad,tray_y+floor(32.5*k)-floor(max(3,3*k)*.5),sw-2*sl_pad,bound(sat_v/100,0,1),0,vc,hot_c,0);
-      // What it does right now: quiet parts and give back
-      strip_w[3]>floor(120*k) ? (
-        box(strip_x[3],chip_y,1,chip_h,c_hair);
-        x=strip_x[3]+floor(14*k); tx=min(strip_w[3]-floor(28*k),floor(330*k));
-        now_x=x; now_w=tx;
-      );
-      act_y=chip_y; act_h=chip_h;
-      lst_dis=slider153||lab_bypass; lst_on=!lst_dis && solo_slot==32+lsel;
-      lst_lat=lst_on && !momentary; lst_mom=lst_on && momentary;
-      rbox(strip_x[9],act_y,strip_w[9],act_h,rad_i,lst_dis?c_surf:lst_lat?c_listen:lst_mom?0x1B3532:(strip_cell==9?c_hover:c_raised),1);
-      lst_on ? rstroke(strip_x[9],act_y,strip_w[9],act_h,rad_i,c_listen,lst_mom?.55+.45*sin(now*9):.95);
-      ico_phones(strip_x[9]+floor(strip_w[9]*.5),line_mid+1,max(4,floor(4.5*k+.5)),lst_dis?c_dis:lst_lat?c_ground:lst_mom?c_listen:c_text,lst_dis?.5:1);
-      is_pt_byp=lift_get(5+4*lsel)>1.5;
-      rbox(strip_x[10],act_y,strip_w[10],act_h,rad_i,is_pt_byp?0x1B3532:(strip_cell==10?c_hover:c_raised),1);
-      ico_power(strip_x[10]+floor(strip_w[10]*.5),act_y+floor(act_h*.5),max(4,floor(4.5*k)),is_pt_byp?c_listen:0xC3CBD6,1);
-      rbox(strip_x[11],act_y,strip_w[11],act_h,rad_i,strip_cell==11?0x3D2124:c_raised,1);
-      ico_x(strip_x[11]+floor(strip_w[11]*.5),act_y+floor(act_h*.5),max(3,floor(4*k)),strip_cell==11?c_cut:0xC3CBD6,1);
-      cx_c=bound(floor(lift_x[lsel]+.5),tray_x+floor(12*k),tray_x+tray_w-floor(12*k)); cy_c=strip_y+strip_h;
-      ink(c_ground,1); gfx_triangle(cx_c-floor(7*k),cy_c-2,cx_c+floor(7*k),cy_c-2,cx_c,cy_c+floor(6*k));
-      ink(c_listen,1); gfx_triangle(cx_c-floor(5*k),cy_c-1,cx_c+floor(5*k),cy_c-1,cx_c,cy_c+floor(4*k));
-    ) :
     sel_count==0 ? (
       // Empty state: status / routing / clean color legend
       lx=tray_x+floor(12*k);
@@ -8921,31 +7695,15 @@ repaint || (!freeze && (playing || meter_fading)) ? (
       route_w=route ? floor(104*k) : 0;
       room=tray_x+tray_w-lx-route_w-floor(8*k);
       listen || notice>now ? (
-        listen ? #badge=lab_bypass?"BYPASS":slider153?"DELTA":solo_slot>=32?sprintf(#text,"LISTEN LIFT %d",solo_slot-31):sprintf(#text,"LISTEN P%02d",solo_slot+1);
+        listen ? #badge=lab_bypass?"BYPASS":slider153?"DELTA":sprintf(#text,"LISTEN P%02d",solo_slot+1);
         stw=min(floor(196*k),max(64,room));
         rbox(lx,tools_y,stw,tool_h,rad_i,listen?accent:c_raised,1);
         center(lx,tools_y,stw,tool_h,6,listen?c_ground:c_text,listen?#badge:#status);
       ) : room>floor(180*k) ? (
         lx=legend_item(lx,"Sound",c_sound);
         room>floor(260*k) ? lx=legend_item(lx,hide_peaks?"Peaks off":"Held peaks",c_peak);
-        lift_ui ? (
-          room>floor(320*k) ? (x=lx; lx=legend_item(lx,"Lifted",c_listen); legend_block(x,c_listen););
-          room>floor(430*k) ? lx=legend_item(lx,"Max line",c_listen);
-          room>floor(530*k) ? (x=lx; lx=legend_item(lx,"Being cut",c_cut); legend_block(x,c_cut););
-          room>floor(640*k) ? lx=legend_item(lx,"Saturation",c_sat);
-          room>floor(760*k) ? (
-            x=lx; lx=legend_item(lx,"Held back",c_sat);
-            box(floor(x),strip_y+floor(strip_h*.5)-floor(2*k),floor(12*k),max(3,floor(4*k)),c_surf);
-            ink(c_sat,.85);
-            gfx_rect(floor(x),strip_y+floor(strip_h*.5)-1,floor(3*k),max(2,floor(2*k)));
-            gfx_rect(floor(x+5*k),strip_y+floor(strip_h*.5)-1,floor(3*k),max(2,floor(2*k)));
-            gfx_rect(floor(x+10*k),strip_y+floor(strip_h*.5)-1,floor(2*k),max(2,floor(2*k)));
-          );
-        ) : (
-          room>floor(360*k) ? lx=legend_item(lx,"Trigger line",c_gold);
-          room>floor(460*k) ? lx=legend_item(lx,carved?"Carved":"Being cut",c_cut);
-          room>floor(560*k) && lift_top()>0 ? legend_item(lx,"Lifted",c_listen);
-        );
+        room>floor(360*k) ? lx=legend_item(lx,"Trigger line",c_gold);
+        room>floor(460*k) ? legend_item(lx,carved?"Carved":"Being cut",c_cut);
       );
       route && tray_x+tray_w-route_w-floor(6*k)>lx ? (
         sprintf(#text,"%s%s%s",slider17==1?"ROOM ":slider17==2?"MATCH ":"",slider16?"M/S ":"",slider15!=100?"UNLINK":"");
@@ -9117,10 +7875,10 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     more ? (
       box(0,dock,gfx_w,drawer_h,c_ground);
       ink(c_hair,.7); gfx_rect(pad,dock,gfx_w-2*pad,1);
-      label(mg_x0+floor(4*k),dock+floor(4*k),7,c_dim,lift_ui?"WHAT TRIGGERS CUT":"WHAT TRIGGERS IT");
-      label(mg_x1+floor(4*k),dock+floor(4*k),7,c_dim,lift_ui?"CUT TIMING":"TIMING");
-      label(mg_x2+floor(4*k),dock+floor(4*k),7,c_dim,lift_ui?"CUT DETAIL":"ATTACKS & DETAIL");
-      label(mg_x3+floor(4*k),dock+floor(4*k),7,c_dim,lift_ui?"CUT STEREO":"STEREO");
+      label(mg_x0+floor(4*k),dock+floor(4*k),7,c_dim,"WHAT TRIGGERS IT");
+      label(mg_x1+floor(4*k),dock+floor(4*k),7,c_dim,"TIMING");
+      label(mg_x2+floor(4*k),dock+floor(4*k),7,c_dim,"ATTACKS & DETAIL");
+      label(mg_x3+floor(4*k),dock+floor(4*k),7,c_dim,"STEREO");
       label(mg_x4+floor(4*k),dock+floor(4*k),7,c_dim,"TILT");
       j=0; loop(13,
         rx=more_x[j]; ry=more_y[j]; rw=more_w[j]; id=more_id_arr[j];
@@ -9167,115 +7925,38 @@ repaint || (!freeze && (playing || meter_fading)) ? (
       );
     );
 
-    // ---- CUT / LIFT SWITCH: Cut above, Lift below, as in the graph ----
-    rbox(sw_x,bar_y_top,sw_w,bar_h,rad_c,c_surf,1);
-    j=0; loop(2,
-      y=bar_y_top+j*sw_h; h=j?bar_h-sw_h:sw_h; c=j?c_listen:c_cut; is_on=lift_ui==j;
-      hot=sw_hit && (my>=bar_y_top+sw_h)==j;
-      is_on || hot ? rbox(sw_x+2,y+2,sw_w-4,h-4,rad_i,is_on?(j?0x1B3532:0x3D2124):c_raised,1);
-      is_on ? rbox(sw_x+2,y+floor(h*.25),max(2,floor(3*k)),h-2*floor(h*.25),1,c,1);
-      tw=ceil(txw(is_on?6:1,j?"Lift":"Cut")); dot_x=max(2,floor(2*k));
-      center(sw_x+floor(2*k)-dot_x,y,sw_w-floor(2*k),h,is_on?6:1,is_on?c:hot?c_text:c_dim,j?"Lift":"Cut");
-      (j ? lift_top()>0 : slider2<28 && slider1>.0001) ? (ink(c,1); gfx_circle(sw_x+floor((sw_w+2*k+tw)*.5)-dot_x+max(5,floor(6*k)),y+floor(h*.5),max(2,floor(2*k)),1,1););
+    // ---- MAIN BAR (ALWAYS VISIBLE! 8 flat rounded cards in 3 groups, wide Sharpness) ----
+    j=0; loop(8,
+      cx=card_x[j]; cw=card_w[j]; id=main_id(j);
+      format_value(id);
+      hot=(control==id || (drag==1 && param==id));
+      rbox(cx,bar_y_top,cw,bar_h,rad_c,hot?c_raised:c_surf,1);
+      // 400 ms soft gold highlight when changed via preset/undo/A-B
+      flash_t[id]>now ? rbox(cx,bar_y_top,cw,bar_h,rad_c,c_gold,.20*(flash_t[id]-now)/.40);
+      // Label at top-left
+      lp_x=cx+floor(10*k);
+      label(lp_x,bar_y_top+floor(8*k),4,c_dim,#title);
+      id==3 && cw>=floor(88*k) ? (
+        slider11>=.5 ? sprintf(#zone,cw>=floor(118*k)?"Lows +%.0f%%":"L+%.0f%%",slider11) : #zone="Flat";
+        label_r(cx+cw-floor(10*k),bar_y_top+floor(8*k),4,c_dim,#zone);
+      );
+      id==8 && sharp_curve>=2 && cw>=floor(140*k) ? (
+        #zone = slider8<28.1 ? "Wide" : slider8<=75 ? "General" : "Surgical";
+        label_r(cx+cw-floor(10*k),bar_y_top+floor(8*k),4,c_dim,#zone);
+      );
+      // Value readout + 1:1 flat fader
+      col_v = id==2 ? c_gold : (listen && (id==5 || id==6)) ? c_dis : c_text;
+      fnt_v = j<2 ? 3 : 5;
+      gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th);
+      tw>cw-floor(16*k) ? (fnt_v=6; gfx_setfont(6); gfx_measurestr(#value,tw,th););
+      tw>cw-floor(12*k) ? (fnt_v=4; gfx_setfont(4); gfx_measurestr(#value,tw,th););
+      label(lp_x,bar_y_top+floor((j<2?24:28)*k),fnt_v,col_v,#value);
+      fader(cx+floor(12*k),bar_y_top+bar_h-floor(17*k),cw-floor(24*k),
+        (slider(id)-low)/(high-low),
+        id==3?.5:bound(-low/(high-low),0,1),
+        col_v,hot,low<0 || id==3);
       j+=1;
     );
-    // ---- MAIN BAR (Cut: 8 cards in 3 groups; Lift: 10 cards in 3 groups incl. Strength, Knee, Type) ----
-    lift_ui ? (
-      sat_active=sat_any() && lift_top()>0;
-      j=0; loop(10,
-        cx=lcard_x[j]; cw=lcard_w[j]; id=lift_main_id(j);
-        format_value(id);
-        is_sat_card=(id==604 || id==636 || id==637);
-        hot=(control==id || (drag==1 && param==id));
-        rbox(cx,bar_y_top,cw,bar_h,rad_c,hot?c_raised:c_surf,1);
-        jj=id>=600 ? id-400 : id;
-        flash_t[jj]>now ? rbox(cx,bar_y_top,cw,bar_h,rad_c,is_sat_card?c_sat:id>=600?c_listen:c_gold,.20*(flash_t[jj]-now)/.40);
-        lp_x=cx+floor(8*k+.5);
-        inner_w=cw-2*floor(8*k+.5);
-        id==602 && txw(4,"Lift sharpness")>inner_w ? #title=(txw(4,"Lift sharp")<=inner_w?"Lift sharp":"Sharp") :
-        id==601 && txw(4,"Lift speed")>inner_w ? #title="Speed" :
-        id==629 && txw(4,"Lift floor")>inner_w ? #title="Floor" :
-        id==603 && txw(4,"Give back")>inner_w ? #title="Back" :
-        id==600 && txw(4,"Max lift")>inner_w ? #title="Lift" :
-        id==604 && txw(4,"Strength")>inner_w ? #title="Str" : 0;
-        lbl_col=is_sat_card && sat_active ? c_sat : c_dim;
-        label(lp_x,bar_y_top+floor(7*k+.5),4,lbl_col,#title);
-        id==637 ? (
-          // 2-state Type segmented pill: Voice / Full mix
-          ty_cur=floor(lift_get(37)+.5);
-          seg_y0=bar_y_top+type_lbl_h;
-          seg_h=max(14,floor((bar_h-type_lbl_h-floor(7*k+.5))*.5));
-          seg_x=cx+floor(6*k+.5); seg_w=cw-2*floor(6*k+.5);
-          jj=0; loop(2,
-            sy_t=seg_y0+jj*(seg_h+2);
-            is_on_t=ty_cur==jj;
-            is_hot_t=hot && (my>=bar_y_top+type_mid_y)==jj;
-            rbox(seg_x,sy_t,seg_w,seg_h,rad_i,is_on_t?(sat_active?0x2D2540:c_hover):is_hot_t?c_raised:c_ground,1);
-            #seg_lbl=jj?"Full mix":"Voice";
-            seg_fnt=txw(7,#seg_lbl)<=seg_w-4 && is_on_t ? 7 : 4;
-            center(seg_x,sy_t,seg_w,seg_h,seg_fnt,is_on_t?(sat_active?c_sat:c_text):is_hot_t?c_text:c_dim,#seg_lbl);
-            jj+=1;
-          );
-        ) : (
-          col_v = is_sat_card ? (sat_active ? c_sat : c_dim) :
-                  id>=600 ? (lift_top()>0 || id==600 ? c_listen : c_dim) :
-                  (listen && (id==5 || id==6)) ? c_dis : c_text;
-          fnt_v = j==0 ? 5 : 5;
-          gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th);
-          tw>inner_w ? (fnt_v=6; gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th););
-          tw>inner_w ? (fnt_v=7; gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th););
-          tw>inner_w ? (fnt_v=4; gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th););
-          label(lp_x,bar_y_top+floor(26*k+.5),fnt_v,col_v,#value);
-          fader(cx+floor(10*k+.5),bar_y_top+bar_h-floor(16*k+.5),cw-2*floor(10*k+.5),
-            (sval(id)-low)/(high-low),
-            id==601||id==604?.5:id>600?0:bound(-low/(high-low),0,1),
-            col_v,hot,id==601||id==604||low<0);
-        );
-        j+=1;
-      );
-    ) : (
-      j=0; loop(8,
-        cx=card_x[j]; cw=card_w[j]; id=main_id(j);
-        format_value(id);
-        hot=(control==id || (drag==1 && param==id));
-        rbox(cx,bar_y_top,cw,bar_h,rad_c,hot?c_raised:c_surf,1);
-        // 400 ms soft gold highlight when changed via preset/undo/A-B
-        jj=id>=600 ? id-400 : id;
-        flash_t[jj]>now ? rbox(cx,bar_y_top,cw,bar_h,rad_c,id>=600?c_listen:c_gold,.20*(flash_t[jj]-now)/.40);
-        // Label at top-left
-        lp_x=cx+floor(10*k);
-        label(lp_x,bar_y_top+floor(8*k),4,c_dim,#title);
-        id==3 && cw>=floor(88*k) ? (
-          slider11>=.5 ? sprintf(#zone,cw>=floor(118*k)?"Lows +%.0f%%":"L+%.0f%%",slider11) : #zone="Flat";
-          label_r(cx+cw-floor(10*k),bar_y_top+floor(8*k),4,c_dim,#zone);
-        );
-        id==8 && sharp_curve>=2 && cw>=floor(140*k) ? (
-          #zone = slider8<28.1 ? "Wide" : slider8<=75 ? "General" : "Surgical";
-          label_r(cx+cw-floor(10*k),bar_y_top+floor(8*k),4,c_dim,#zone);
-        );
-        // Value readout + 1:1 flat fader
-        col_v = id>=600 ? (lift_top()>0 || id==600 ? c_listen : c_dim) : id==2 ? c_gold : (listen && (id==5 || id==6)) ? c_dis : c_text;
-        fnt_v = j<2 ? 3 : 5;
-        gfx_setfont(fnt_v); gfx_measurestr(#value,tw,th);
-        tw>cw-floor(16*k) ? (fnt_v=6; gfx_setfont(6); gfx_measurestr(#value,tw,th););
-        tw>cw-floor(12*k) ? (fnt_v=4; gfx_setfont(4); gfx_measurestr(#value,tw,th););
-        label(lp_x,bar_y_top+floor((j<2?24:28)*k),fnt_v,col_v,#value);
-        fader(cx+floor(12*k),bar_y_top+bar_h-floor(17*k),cw-floor(24*k),
-          (sval(id)-low)/(high-low),
-          id==601?.5:id>600?0:id==3?.5:bound(-low/(high-low),0,1),
-          col_v,hot,(low<0 && id!=629) || id==3);
-        j+=1;
-      );
-    );
-  );
-
-  // The two live numbers of the selected lift point move with the sound, so they are drawn in every frame.
-  lift_ui && now_w>0 && lift_here(lsel) ? (
-    y=tools_y+floor(tool_h*.5);
-    box(now_x,y-h_small-1,now_w,2*h_small+2,c_surf);
-    p=lift+44*lsel; g=playing && lift_running;
-    lift_now_row(now_x,y-h_small-1,now_w,"Quiet parts",g?p[24]*min(1,p[27]>0?lift_free:1):0,c_listen);
-    lift_now_row(now_x,y+1,now_w,"Give back",g?p[25]:0,c_listen);
   );
 
   // ---- FLOATING LAYER (drawn AFTER all chrome) ----
@@ -9295,7 +7976,7 @@ repaint || (!freeze && (playing || meter_fading)) ? (
 
   // Live value pill near the point: while it is dragged, and under the mouse when other points move the line there
   j=drag ? selected : hover;
-  others=!lift_ui && !slider23 && j>=0 && present(j) && slider(24+4*j)==1 && abs(sums[j]-slider2-pthr(j))>1;
+  others=!slider23 && j>=0 && present(j) && slider(24+4*j)==1 && abs(sums[j]-slider2-pthr(j))>1;
   others ? sprintf(#others,"   with others %+.1f dB",sums[j]-slider2) : #others="";
   pill=selected>=0 && (drag==3 || drag==7 || (drag==6 && drag_travel>=4) || (drag==8 && alt_listening));
   pill || (!drag && !entry && others) ? (
@@ -9319,34 +8000,11 @@ repaint || (!freeze && (playing || meter_fading)) ? (
     center(px_d,py_d,pw_d,ph_d,6,c_text,#text);
   );
 
-  lift_ui && lsel>=0 && ((drag==11 && drag_travel>=3) || drag==12 || (drag==6 && drag_travel>=4) || (drag==8 && alt_listening)) ? (
-    f_p=lift_get(6+4*lsel); pitch(f_p); fmt_hz(f_p,#sub);
-    drag==12 || (drag==11 && (mouse_cap&4) && axis==2) ? sprintf(#text,"Q %.2f",lift_get(8+4*lsel)) :
-    drag!=11 ? sprintf(#text,"Listen   %s   %s",#sub,#note) :
-    sprintf(#text,"%s   %s+%.1f dB   %s",#sub,lift_top()>0 && lift_get(7+4*lsel)>=lift_top()-.01?"Max ":"",lift_amount(lsel),#note);
-    gfx_setfont(6); gfx_measurestr(#text,tw,th);
-    pw_d=tw+floor(20*k); ph_d=floor(24*k);
-    px_d=bound(floor(lift_x[lsel]-pw_d*.5),left+4,right-pw_d-4);
-    py_d=bound(floor(lift_h[lsel]-ph_d-floor(16*k)),top+4,bottom-ph_d-4);
-    pt_lst_vis && pt_lst_y<lift_h[lsel] && py_d+ph_d>pt_lst_y-floor(4*k) ? py_d=max(top+4,floor(pt_lst_y-ph_d-floor(6*k)));
-    floating(px_d,py_d,pw_d,ph_d,c_hair);
-    center(px_d,py_d,pw_d,ph_d,6,c_text,#text);
-  );
-
   // Anchored inline value entry (click any numeric value to type, Enter commits, Esc cancels)
   entry ? (
     describe(entry);
-    is_freq_e=(entry==19 || entry==21 || entry==22 || (entry>=24 && entry<=151 && entry%4==1) || lift_kind(entry)==2);
+    is_freq_e=(entry==19 || entry==21 || entry==22 || (entry>=24 && entry<=151 && entry%4==1));
     #ehint = is_freq_e ? "Hz / kHz / note" :
-             entry==600 ? "0-9 dB / Off" :
-             entry==601 ? "7-70 ms" :
-             entry==604 ? "-12..+12 dB" :
-             entry==629 ? "-90..-30 dB" :
-             entry==636 ? "0-100%" :
-             lift_kind(entry)==3 ? "0-9 dB / Max" :
-             lift_kind(entry)==4 ? "0.4-3" :
-             lift_kind(entry)==5 ? "0-100% / Off" :
-             entry>=600 ? "0-100%" :
              entry>=500 ? "0-100% / Off" :
              entry>=400 ? "6-96 dB/oct" :
              entry>=350 ? "0-24 dB / Off" :

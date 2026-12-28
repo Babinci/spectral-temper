@@ -799,7 +799,7 @@ inline void peaks(double* b,double* x){
 
 struct Engine {
   NSEEL_VMCTX vm; EEL_F** blocks;
-  NSEEL_CODEHANDLE lift_update=nullptr,sat_block=nullptr,lift_release=nullptr,shelf=nullptr,shelves=nullptr,hop=nullptr,listen_block=nullptr,live_listen=nullptr,res_step=nullptr;
+  NSEEL_CODEHANDLE shelf=nullptr,shelves=nullptr,hop=nullptr,listen_block=nullptr,live_listen=nullptr,res_step=nullptr;
 #define SFS_VARS(X) X(live) X(solo_target) X(solo_blend) X(solo_running) X(ear_dry) X(ear_band) X(ear_gain) \
   X(ear_pos) X(ear_h) X(det_l) X(det_r) X(dsp_position) X(mono_run) X(sc_mono_run) \
   X(look_n) X(tap_l) X(tap_r) X(tap_head) X(dsp_ring_l) X(dsp_ring_r) X(dsp_sc_l) \
@@ -812,13 +812,7 @@ struct Engine {
   X(dsp_cut_l) X(dsp_cut_r) X(dsp_point_filter) X(dsp_point_log_freq) X(dsp_point_q) X(point_channel) \
   X(ft_is_ms_hop) X(ds_running) X(ft_bins) X(ft_peaks) X(ft_room_l) X(ft_room_r) X(ds_low) X(ds_high) X(ds_clock) X(ds_shift) X(ds_key) X(sp_running) X(sp_n) X(sp_list) X(sp_bank) X(sp_clock) X(ms_merge) X(ms_cut0) \
   X(jump_left) X(jump_len) X(jump_fill) X(jump_l) X(jump_r) X(jump_dl) X(jump_dr) \
-  X(jump_prev_l) X(jump_prev_r) X(jump_last_l) X(jump_last_r) \
-  X(lift) X(lift_running) X(lift_clock) X(lift_now) X(lift_lp) X(lift_low_l) X(lift_low_r) X(lift_lo) X(lift_hi) \
-  X(lift_energy) X(lift_trip) X(lift_free) X(lift_wait) X(lift_wlow_l) X(lift_wlow_r) X(lift_alow_l) X(lift_alow_r) \
-  X(lift_before) X(lift_after) X(lift_long) X(lift_trim) X(lift_trim_step) X(lift_max) \
-  X(sat_on) X(sat_live) X(sat_pos) X(sat_n) X(sat_c) X(sat_in) X(sat_out) X(sat_state) X(sat_sos) X(sat_same) \
-  X(sat_b) X(sat_r) X(sat_q) X(sat_g) X(sat_gain) X(sat_m) X(sat_goal) X(sat_long) X(sat_short) X(sat_soft) X(sat_glide) \
-  X(sat_top_gain) X(sat_wlow_l) X(sat_wlow_r) X(sat_alow_l) X(sat_alow_r) X(sat_before) X(sat_after) X(sat_trim) X(sat_step)
+  X(jump_prev_l) X(jump_prev_r) X(jump_last_l) X(jump_last_r)
 #define SFS_DECL(n) EEL_F* n=nullptr;
   SFS_VARS(SFS_DECL)
   EEL_F* ram(double addr){ int valid=0; return NSEEL_VM_getramptr(vm,(unsigned int)(int64_t)addr,&valid); }
@@ -862,13 +856,7 @@ extern "C" void* sfs_block_create(NSEEL_VMCTX vm){
   e->res_step=NSEEL_code_compile_ex(vm,"res_step();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
   e->shelf=NSEEL_code_compile_ex(vm,"ds_update();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
   e->shelves=NSEEL_code_compile_ex(vm,"sp_update();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
-  e->lift_update=NSEEL_code_compile_ex(vm,"lift_update();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
-  e->sat_block=NSEEL_code_compile_ex(vm,"sat_block();",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
-  e->lift_release=NSEEL_code_compile_ex(vm,"lift_press(0);",0,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
-  if(!e->lift_update || !e->sat_block || !e->lift_release || !e->shelf || !e->shelves || !e->hop || !e->listen_block || !e->live_listen || !e->res_step){
-    if(e->lift_update) NSEEL_code_free(e->lift_update);
-    if(e->sat_block) NSEEL_code_free(e->sat_block);
-    if(e->lift_release) NSEEL_code_free(e->lift_release);
+  if(!e->shelf || !e->shelves || !e->hop || !e->listen_block || !e->live_listen || !e->res_step){
     if(e->shelf) NSEEL_code_free(e->shelf);
     if(e->shelves) NSEEL_code_free(e->shelves);
     if(e->hop) NSEEL_code_free(e->hop); if(e->listen_block) NSEEL_code_free(e->listen_block); if(e->live_listen) NSEEL_code_free(e->live_listen);
@@ -880,84 +868,7 @@ extern "C" void* sfs_block_create(NSEEL_VMCTX vm){
 }
 extern "C" void sfs_block_free(void* p){
   auto* e=(Engine*)p; if(!e) return;
-  NSEEL_code_free(e->lift_update); NSEEL_code_free(e->sat_block); NSEEL_code_free(e->lift_release); NSEEL_code_free(e->shelf); NSEEL_code_free(e->shelves); NSEEL_code_free(e->hop); NSEEL_code_free(e->listen_block); NSEEL_code_free(e->live_listen); NSEEL_code_free(e->res_step); delete e;
-}
-// Lift: one sample of lift_tick(). The decisions stay in lift_update() and lift_hop(); the memory layout is the script's.
-namespace lift {
-inline double bell(const double* p,double* b,double x){
-  const double a=x-b[1], v=p[20]*b[0]+p[21]*a, w=b[1]+p[21]*b[0]+p[22]*a;
-  b[0]=shelf::clean(2*v-b[0]); b[1]=shelf::clean(2*w-b[1]);
-  return p[23]*v;
-}
-inline void render(Engine& e,double* p,double x,double y,double& l,double& r){
-  const double lp=*e.lift_lp, fast=*e.lift_energy, slow=*e.lift_long, h=.5*(x*x+y*y);
-  double &lowL=*e.lift_low_l, &lowR=*e.lift_low_r;
-  *e.lift_now=emax(*e.lift_now,h);
-  lowL+=lp*(x-lowL); lowR+=lp*(y-lowR);
-  *e.lift_lo+=fast*(.5*(lowL*lowL+lowR*lowR)-*e.lift_lo);
-  *e.lift_hi+=fast*(h-*e.lift_hi);
-  if(*e.lift_now>*e.lift_trip){
-    const double q=*e.lift_trip/(*e.lift_now);
-    *e.lift_free=emin(*e.lift_free,q*q);
-    if(*e.lift_now>*e.lift_trip*2) *e.lift_wait=.125;
-  }
-  const double open=*e.lift_free;
-  // Saturation reads what each point adds, see sat_tick().
-  double* t=t_(*e.sat_live) ? e.ram(*e.sat_in)+(int)*e.sat_pos : nullptr;
-  double a=0,b=0;
-  for(int i=0;i<6;++i,p+=44) if(t_(p[11])){
-    p[20]+=p[28]; p[21]+=p[29]; p[22]+=p[30]; p[23]+=p[31];
-    double u=bell(p,p,x), v=bell(p,p+2,y);
-    p[8]=emax(p[8],.5*(u*u+v*v));
-    p[27]+=p[26]; p[33]+=p[32]; const double g=p[27]*open+p[33];
-    u=bell(p,p+4,l); v=bell(p,p+6,r);
-    u*=g; v*=g; a+=u; b+=v; if(t){ t[8192*i]=u; t[8192*i+4096]=v; }
-  } else if(t) t[8192*i]=t[8192*i+4096]=0;
-  const auto loud=[&](double z,double& low){ low+=lp*(z-low); return 1.6*z-.6*low; };
-  double u=loud(l,*e.lift_wlow_l), v=loud(r,*e.lift_wlow_r);
-  *e.lift_before+=slow*(u*u+v*v-*e.lift_before);
-  l+=a; r+=b;
-  u=loud(l,*e.lift_alow_l); v=loud(r,*e.lift_alow_r);
-  *e.lift_after+=slow*(u*u+v*v-*e.lift_after);
-  *e.lift_trim+=*e.lift_trim_step;
-  const double g=1+(*e.lift_trim-1)*emin(1,*e.lift_max*10);
-  l*=g; r*=g;
-}
-inline double pole(const double* q,double* s,double x){
-  const double y=q[0]*x+s[0]; s[0]=shelf::clean(s[1]-q[1]*y); s[1]=shelf::clean(-q[0]*x-q[2]*y); return y;
-}
-// One sample of sat_tick(). Its block of tones is ready before the first of its samples.
-inline void saturate(Engine& e,double& l,double& r){
-  double x=0,y=0;
-  if(t_(*e.sat_live)){
-    const int at=(int)*e.sat_pos, k=at&((int)*e.sat_c-1);
-    double* t=e.ram(*e.sat_in)+49152+at; const double *o=e.ram(*e.sat_out)+k,*q=e.ram(*e.sat_sos); double* s=e.ram(*e.sat_state);
-    t[0]=l; t[4096]=r;
-    if(l!=r) *e.sat_same=0; else *e.sat_same+=1;
-    const auto band=[q](double* z,double v){ return pole(q+6,z+4,pole(q+3,z+2,pole(q,z,v))); };
-    x=band(s,o[0]); y=band(s+6,o[128]);
-    const double u=band(s+12,l), v=band(s+18,r);
-    double &B=*e.sat_b,&R=*e.sat_r,&Q=*e.sat_q,&m=*e.sat_m;
-    B=shelf::clean(B+*e.sat_long*(.5*(u*u+v*v)-B));
-    double g=.5*(x*x+y*y); R=shelf::clean(R+*e.sat_long*(g-R)); Q=shelf::clean(Q+*e.sat_short*(g-Q));
-    g=emin(std::sqrt(B/(R+.000000000003)),2*std::sqrt(B/(Q+.000000000003)));
-    *e.sat_g+=*e.sat_soft*(emin(g,300)-*e.sat_g); *e.sat_gain=emin(*e.sat_g,1.2*g);
-    m+=*e.sat_glide*(*e.sat_goal-m); if(std::fabs(m-*e.sat_goal)<.00000001) m=*e.sat_goal;
-    g=m**e.sat_top_gain**e.sat_gain; x*=g; y*=g;
-    *e.sat_pos=(at+1)&((int)*e.sat_n-1);
-    if(*e.sat_goal<=0 && m<=0) *e.sat_live=0;
-  }
-  const double lp=*e.lift_lp, slow=*e.lift_long;
-  const auto loud=[&](double z,double& low){ low+=lp*(z-low); return 1.6*z-.6*low; };
-  double u=loud(l,*e.sat_wlow_l), v=loud(r,*e.sat_wlow_r);
-  *e.sat_before+=slow*(u*u+v*v-*e.sat_before);
-  l+=x; r+=y;
-  u=loud(l,*e.sat_alow_l); v=loud(r,*e.sat_alow_r);
-  *e.sat_after+=slow*(u*u+v*v-*e.sat_after);
-  *e.sat_trim+=*e.sat_step;
-  const double g=1+(*e.sat_trim-1)*emin(1,*e.lift_max*10);
-  l*=g; r*=g;
-}
+  NSEEL_code_free(e->shelf); NSEEL_code_free(e->shelves); NSEEL_code_free(e->hop); NSEEL_code_free(e->listen_block); NSEEL_code_free(e->live_listen); NSEEL_code_free(e->res_step); delete e;
 }
 // ins: code input count num_code_ins (missing ones are zero); writes spl0/spl1 to outs[0..1], other outs keep spl2/spl3.
 extern "C" void sfs_block_process(void* p,const double* const* ins,double* const* outs,int num_ins,int num_outs,int frames){
@@ -997,15 +908,13 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
   const bool spOn=t_(*e.sp_running);
   const double* spList=spOn ? e.ram(*e.sp_list) : nullptr;
   const auto slot=[&](int j){ return e.ram(*e.sp_bank+spList[j]*shelf::slotSize); };
-  const bool liftOn=t_(*e.lift_running);
-  double* lifted=liftOn ? e.ram(*e.lift) : nullptr;
   const double* keyL=t_(*e.ds_key) ? sc_l : det_l;
   const double* keyR=t_(*e.ds_key) ? sc_r : det_r;
   int available = 0, index = 0;
   for(int i=0;i<frames;i++){
     // The sample at each hop boundary still uses the general path. This loop
     // consumes one prepared tile without crossing a hop.
-    if(!dsOn && !spOn && !liftOn && available>0 && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
+    if(!dsOn && !spOn && available>0 && (num_ins==2 || num_ins==4) && num_outs==2 && !t_(*e.res_phase)
        && *e.slider4<=0 && *e.dsp_mix_ramp_remaining<=0 && !t_(*e.solo_target) && *e.solo_blend<=0
        && !t_(*e.lab_bypass) && *e.bypass_mix<=0 && *e.look_n==0){
       int op=(int)*e.dsp_out_position;
@@ -1125,13 +1034,6 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         wet_l=x[0]+x[1]; wet_r=x[0]-x[1];
       }
     }
-    if(liftOn){
-      if(*e.lift_clock<=0) NSEEL_code_execute(e.lift_update);
-      *e.lift_clock-=1;
-      if(t_(*e.sat_live) && !((int)*e.sat_pos&((int)*e.sat_c-1))) NSEEL_code_execute(e.sat_block);
-      lift::render(e,lifted,eff_dry_l,eff_dry_r,wet_l,wet_r);
-      if(t_(*e.sat_on)) lift::saturate(e,wet_l,wet_r);
-    }
     if(*e.dsp_mix_ramp_remaining>0){
       *e.dsp_mix_smooth+=*e.dsp_mix_ramp_step; *e.dsp_mix_ramp_remaining-=1;
       if(*e.dsp_mix_ramp_remaining<=0) *e.dsp_mix_smooth=*e.dsp_mix_target;
@@ -1189,7 +1091,6 @@ extern "C" void sfs_block_process(void* p,const double* const* ins,double* const
         e.ft.bank.room[0]=dsOn ? e.ram(*e.ft_room_l) : nullptr;
         e.ft.bank.room[1]=dsOn ? e.ram(*e.ft_room_r) : nullptr;
         e.ft.on_hop(cl,cr,ms_h,pon,pf,pq,pch,(int)*e.dsp_hop,shared,t_(*e.sp_running));
-        if(t_(*e.lift_running)) NSEEL_code_execute(e.lift_release);
       }
     }
     if(t_(*e.res_phase)) NSEEL_code_execute(e.res_step);
@@ -1241,118 +1142,6 @@ EEL_F NSEEL_CGEN_CALL sfs_ms_curves(void* o,INT_PTR,EEL_F** a){
   l.store(); r.store(); c0.store(); return 0;
 }
 
-// sfs_tones(x,n,mix,c): sat_sing(), eight tones at a time. Per tone the last two samples and 2 cos w.
-SFS_CLONES void tones(double* x,int n,double* mix,int c){
-  constexpr int W=8;
-  for(;n>0;n-=W,x+=3*W){
-    const int k=std::min(n,W);
-    alignas(32) double a[W]={},b[W]={},d[W]={};
-    for(int j=0;j<k;++j){ a[j]=x[3*j]; b[j]=x[3*j+1]; d[j]=x[3*j+2]; }
-    for(int i=0;i<c;i+=2){
-      double u=0,v=0;
-      for(int j=0;j<W;++j) b[j]=d[j]*a[j]-b[j];
-      for(int j=0;j<W;++j) a[j]=d[j]*b[j]-a[j];
-      for(int j=0;j<W;++j) u+=b[j];
-      for(int j=0;j<W;++j) v+=a[j];
-      mix[i]+=u; mix[i+1]+=v;
-    }
-    for(int j=0;j<k;++j){ x[3*j]=a[j]; x[3*j+1]=b[j]; }
-  }
-}
-EEL_F NSEEL_CGEN_CALL sfs_tones(void* o,INT_PTR,EEL_F** a){
-  EEL_F** B=(EEL_F**)o; const int n=(int)(*a[1]+.5),c=(int)(*a[3]+.5);
-  View x(B,*a[0],3*n),mix(B,*a[2],c,false);
-  for(int i=0;i<c;++i) mix[i]=0;
-  tones(&x[0],n,&mix[0],c);
-  x.store(); mix.store(); return 0;
-}
-
-// Saturation, one for one the script's sat_read(), sat_room(), sat_loss_map(), sat_allow() and sat_next_peak().
-inline double soft(double x){ x=emax(0,emin(1,x)); return x*x*(3-2*x); }
-inline double dB10(double x){ return 10/std::log(10.)*std::log(x); }
-SFS_CLONES double powers(const double* __restrict b,double* __restrict m,int n){
-  double top=0;
-  for(int k=0;k<=n;++k) m[k]=b[2*k]*b[2*k]+b[2*k+1]*b[2*k+1];
-  for(int k=0;k<=n;++k) top=m[k]>top ? m[k] : top;
-  return top;
-}
-EEL_F NSEEL_CGEN_CALL sfs_sat_read(void* o,INT_PTR,EEL_F** a){
-  EEL_F** B=(EEL_F**)o; const int at=(int)*a[2],n=(int)*a[3];
-  View b(B,*a[0],n+2,false),p(B,*a[1],n),w(B,*a[4],n),m(B,*a[5],n/2+3,false);
-  auto& fft=ns().fft; double *in=fft.in,*out=&b[0];
-  for(int i=0;i<n-at;++i) in[i]=p[at+i]*w[i];
-  for(int i=n-at;i<n;++i) in[i]=p[at+i-n]*w[i];
-  pffftd_transform_ordered(fft.get(bits_of(n)),in,fft.out,fft.work,PFFFT_FORWARD);
-  for(int i=0;i<n;++i) out[i]=2*fft.out[i];
-  out[n]=out[1]; out[1]=out[n+1]=0;
-  const double top=powers(out,&m[0],n/2);
-  double s=0; for(int k=0;k<=n/2;++k) s+=m[k];
-  m[n/2+1]=s; m[n/2+2]=top;
-  b.store(); m.store(); return 0;
-}
-SFS_CLONES void room(const double* __restrict s,const double* __restrict m,double* __restrict wide,double* __restrict tight,double* __restrict q,int n){
-  for(int k=0;k<=n;++k){
-    const double x=s[k+20]-s[k-21]-s[k+6]+s[k-7], y=s[k+4]-s[k-5];
-    wide[k]=(x>0?x:0)/28+.00000000000001; tight[k]=(y>0?y:0)/9+.00000000000001; q[k]=m[k]/wide[k];
-  }
-}
-EEL_F NSEEL_CGEN_CALL sfs_sat_room(void* o,INT_PTR,EEL_F** a){
-  EEL_F** B=(EEL_F**)o; const int n=(int)*a[5]; const bool held=*a[6]!=0;
-  View m(B,*a[0],n+1),wide(B,*a[1],n+1,false),tight(B,*a[2],n+1,false),r(B,*a[3],n+1,false),q(B,*a[4],n+1,false),ridge(B,*a[7],n+1),h(B,*a[8],n+1);
-  double sums[2048+42]; double* s=sums+21; double t=0; s[-21]=0;
-  for(int k=-20;k<=n+20;++k){ t+=m[k<0 ? -1-k : k>n ? 2*n+1-k : k]; s[k]=t; }
-  room(s,&m[0],&wide[0],&tight[0],&q[0],n);
-  const double lim=held ? 2.238721 : 39.8107;
-  for(int k=0;k<=n;++k){
-    double p=ridge[k];
-    if(q[k]>lim){ const double x=dB10(q[k]); double b=soft((x-16)*.2);
-      if(held && h[k]>0) b=emax(b,soft((x-3.5)*.25)*soft(10*h[k]));
-      p=emax(p,b); }
-    r[k]=p;
-  }
-  wide.store(); tight.store(); r.store(); q.store(); return 0;
-}
-// Largest of 15 neighbours. Away from the ends in four steps of pairs.
-SFS_CLONES void widest(const double* __restrict d,double* __restrict h,double* __restrict t,int n){
-  for(int k=0;k<n;++k) t[k]=d[k]>d[k+1] ? d[k] : d[k+1];                 // 2
-  for(int k=0;k+2<n;++k) h[k]=t[k]>t[k+2] ? t[k] : t[k+2];               // 4
-  for(int k=0;k+6<n;++k) t[k]=h[k]>h[k+4] ? h[k] : h[k+4];               // 8
-  for(int k=7;k+7<=n;++k) h[k]=t[k-7]>t[k] ? t[k-7] : t[k];              // 15
-}
-EEL_F NSEEL_CGEN_CALL sfs_sat_loss(void* o,INT_PTR,EEL_F** a){
-  EEL_F** B=(EEL_F**)o; const int n=(int)*a[3];
-  View loss(B,*a[0],240),band(B,*a[1],n+1),d(B,*a[2],n+1,false),ridge(B,*a[4],n+1,false),h(B,*a[5],n+1,false);
-  double top=0; for(int i=0;i<240;++i) top=emax(top,loss[i]);
-  if(top<=0) for(int k=0;k<=n;++k) d[k]=ridge[k]=h[k]=0;
-  else {
-    for(int k=0;k<=n;++k){
-      int j=(int)band[k]; double m=emax(loss[j],loss[std::min(239,j+1)]);
-      if(k<n) for(const int e=(int)band[k+1];++j<=e;) m=emax(m,loss[j]);
-      d[k]=m;
-    }
-    for(int k=0;k<=n;++k){ const double x=emax(d[std::max(0,k-10)],d[std::min(n,k+10)]); ridge[k]=d[k]>x ? soft((d[k]-x-.55)/1.25) : 0; }
-    double t[2049]; widest(&d[0],&h[0],t,n);
-    for(int k=0;k<=n;++k){ if(k==7) k=n-6; double m=0; for(int j=std::max(0,k-7);j<=std::min(n,k+7);++j) m=emax(m,d[j]); h[k]=m; }
-  }
-  d.store(); ridge.store(); h.store(); return top>0;
-}
-EEL_F NSEEL_CGEN_CALL sfs_sat_allow(void* o,INT_PTR,EEL_F** a){
-  EEL_F** B=(EEL_F**)o; const int k=(int)*a[3],n=(int)*a[4],age=(int)*a[5],now=(int)*a[6],lo=std::max(0,k-7),hi=std::min(n,k+7);
-  double A=0,I=0,over=0,least=1000,most=0,m=0;
-  for(int r=0;r<age;++r){
-    View p(B,*a[0]+2049*r+lo,hi-lo+1),q(B,*a[1]+2049*r+k,1),d(B,*a[2]+2049*r+k,1);
-    for(int j=lo;j<=hi;++j){ const double v=p[j-lo]; if(v>A) A=v; if(v>I && std::abs(j-k)<5) I=v; }
-    least=emin(least,d[0]); most=emax(most,d[0]); over=emax(over,q[0]); if(r==now) m=d[0];
-  }
-  return 1-A+(A>I && m>0 ? (A-I)*soft(m)*(1-soft((most-least)*2.5))*soft((1-dB10(emax(over,.00000000000001)))*.25) : 0);
-}
-EEL_F NSEEL_CGEN_CALL sfs_sat_peak(void* o,INT_PTR,EEL_F** a){
-  int k=(int)*a[1]; const int n=(int)*a[2]; const double lim=*a[3];
-  View m((EEL_F**)o,*a[0],n+1);
-  while(k<n && !(m[k]>lim && m[k]>m[k-1] && m[k]>=m[k+1])) ++k;
-  return k;
-}
-
 extern "C" void* sfs_scratch_create(){ return new NativeScratch(); }
 extern "C" void sfs_scratch_free(void* p){ delete static_cast<NativeScratch*>(p); }
 extern "C" void* sfs_scratch_bind(void* p){
@@ -1364,12 +1153,6 @@ extern "C" void* sfs_scratch_bind(void* p){
 extern "C" void sfs_native_register(){
   NSEEL_addfunc_varparm("sfs_ms_sum",5,NSEEL_PProc_RAM,&sfs_ms_sum);
   NSEEL_addfunc_varparm("sfs_ms_curves",8,NSEEL_PProc_RAM,&sfs_ms_curves);
-  NSEEL_addfunc_varparm("sfs_tones",4,NSEEL_PProc_RAM,&sfs_tones);
-  NSEEL_addfunc_varparm("sfs_sat_read",6,NSEEL_PProc_RAM,&sfs_sat_read);
-  NSEEL_addfunc_varparm("sfs_sat_room",9,NSEEL_PProc_RAM,&sfs_sat_room);
-  NSEEL_addfunc_varparm("sfs_sat_loss",6,NSEEL_PProc_RAM,&sfs_sat_loss);
-  NSEEL_addfunc_varparm("sfs_sat_allow",7,NSEEL_PProc_RAM,&sfs_sat_allow);
-  NSEEL_addfunc_varparm("sfs_sat_peak",4,NSEEL_PProc_RAM,&sfs_sat_peak);
   NSEEL_addfunc_varparm("sfs_bands",1,NSEEL_PProc_RAM,&sfs_bands);
   NSEEL_addfunc_varparm("sfs_detector",1,NSEEL_PProc_RAM,&sfs_detector);
   NSEEL_addfunc_varparm("sfs_stream",10,NSEEL_PProc_RAM,&sfs_stream);

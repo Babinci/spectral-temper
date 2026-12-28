@@ -55,10 +55,6 @@ Right-click the graph and add a **High shelf** where the cymbals start to crowd 
 
 **Edge** adds cut at the very bottom of a low shelf or the very top of a high shelf. **Max cut** is the limit for all of it together. You can use as many shelves as you have points. [Measured curves and settings](docs/EDGE.md)
 
-## Bring up what is too quiet
-
-Click **Lift** at the lower left of the graph and raise **Max lift** until the quiet words and endings come forward. Loud words stay where they are. Six green points set how much each range may rise. Each of them can add **Saturation**, soft harmonics of the part it lifts. Lift is off until you turn it up.
-
 ## Sound quality
 
 How quickly the cut moves matters. A deep, steady cut can leave the vocal clear. A small cut that follows every cycle of a bass note can add a buzz. Spectral Temper smooths the level measurements that drive the cut and runs the audio at the project sample rate.

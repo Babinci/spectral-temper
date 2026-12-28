@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Thin, stable VST3/CLAP host shim for Spectral Temper.
 //
-// Owns the permanent host-facing interface (plugin IDs, 283 parameters, state
+// Owns the permanent host-facing interface (plugin IDs, 385 parameters, state
 // chunk, DAW window, and Update/Feedback panels) and loads the DSP + native kernels + UI
 // from a versioned engine shared library (engine-<version>.so/.dll/.dylib)
 // behind the C ABI in EngineApi.h. When Update installs a newer engine library,
@@ -62,6 +62,9 @@ void configureHub() {
             &why);
         if (o.bundledFile == juce::File{} && why.isNotEmpty())
             log("bundled engine unavailable: " + why);
+#if !JUCE_WINDOWS  // there the installer replaces the files, and it asks to close the host first
+        o.bundledLib = sfs::loadEngineLib(o.bundledFile, "bundled", o.shimAbi, &why);
+#endif
     });
 }
 
@@ -167,7 +170,7 @@ public:
     }
     ~Shaper() override { hub->remove(this); }
 
-    const juce::String getName() const override { return "Spectral Temper"; }
+    const juce::String getName() const override { return sfs::product; }
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
         const auto stereo = juce::AudioChannelSet::stereo();
         return l.getMainInputChannelSet() == stereo && l.getMainOutputChannelSet() == stereo
@@ -235,7 +238,7 @@ public:
     const juce::String getProgramName(int) override { return "Init"; }
     void changeProgramName(int, const juce::String&) override {}
 
-    // Version 1: the 283 values (legacy chunks had 152, 153, 186, 218, or 250),
+    // Version 1: the 385 values (older chunks had 152, 153, 186, 218, 250, 282, 283 or 315),
     // followed by optional 12-byte tagged blocks:
     //   "SFSW", width, height  (resized window)
     //   "SFSC", speedCurve, sharpCurve  (beta.11+ curve versions; absent in beta.1..10 -> legacy 1)
@@ -261,18 +264,24 @@ public:
     void setStateInformation(const void* data, int bytes) override {
         juce::MemoryInputStream in(data, (size_t)bytes, false);
         const int full = 4 + 4 * count;
+        const int v315 = 4 + 4 * 315;
+        const int v283 = 4 + 4 * 283;
         const int v282 = 4 + 4 * 282;
         const int v250 = 4 + 4 * 250;
         const bool knownLegacy = bytes == 4 + 4 * 152 || bytes == 4 + 4 * 153 || bytes == 4 + 4 * 186 || bytes == 4 + 4 * 218;
         const bool known250 = bytes >= v250 && (bytes - v250) % 12 == 0 && bytes <= v250 + 36;
         const bool known282 = bytes >= v282 && (bytes - v282) % 12 == 0 && bytes <= v282 + 36;
+        const bool known283 = bytes >= v283 && (bytes - v283) % 12 == 0 && bytes <= v283 + 36;
+        const bool known315 = bytes >= v315 && (bytes - v315) % 12 == 0 && bytes <= v315 + 36;
         const bool knownFull = bytes >= full && (bytes - full) % 12 == 0 && bytes <= full + 36;
-        if ((!knownLegacy && !known250 && !known282 && !knownFull) || in.readInt() != 1) return;
-        const int saved = knownFull ? count : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
+        if ((!knownLegacy && !known250 && !known282 && !known283 && !known315 && !knownFull) || in.readInt() != 1) return;
+        const int saved = knownFull ? count : known315 ? 315 : known283 ? 283 : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
+        // An older project opens without Edge (from 1.6), with no extra threshold and with the start values of Lift.
         std::array<float, count> vals{};
         for (int i = 0; i < count; ++i)
             vals[(size_t)i] = i < saved ? in.readFloat()
-                                        : (i >= 153 && i < 185 ? 100.0f : (i >= 250 && i < 282 ? 25.0f : 0.0f));
+                              : i >= 315 ? (float)shape[(size_t)i].def
+                              : i >= 153 && i < 185 ? 100.0f : i >= 250 && i < 282 ? 25.0f : 0.0f;
         int sc = 1, shc = 1, dc = 1;
         bool hasSfsc = false;
         while (in.getNumBytesRemaining() >= 12) {
@@ -355,12 +364,16 @@ public:
             if (st < 1) continue;
             ++active;
             const float freq = paramToEngine(24 + 4 * j);
-            const float offs = paramToEngine(25 + 4 * j);
+            const float offs = paramToEngine(25 + 4 * j) - paramToEngine(315 + j);
             const float q = paramToEngine(26 + 4 * j);
             const float depth = paramToEngine(153 + j);
             const float mc = paramToEngine(250 + j);
             const int code = juce::jlimit(0, 8, juce::roundToInt(paramToEngine(186 + j)));
             const int sh = code % 3, ch = code / 3;
+            // A shelf from 1.5 keeps its Edge in the fraction of the shape number: .460, .461 or .462.
+            const float tag = std::abs(paramToEngine(186 + j) - (float)code);
+            const float edge = tag > .4595f && tag < .4625f ? 50.0f * (float)juce::roundToInt((tag - .46f) * 1000.0f)
+                                                            : paramToEngine(283 + j);
             pts << "P" << juce::String(j + 1).paddedLeft('0', 2) << ": "
                 << (freq >= 1000.0f ? juce::String(freq / 1000.0f, 2) + " kHz" : juce::String(freq, 0) + " Hz")
                 << ", " << juce::String(thr + offs, 1) << " dB"
@@ -368,6 +381,7 @@ public:
                 << ", Depth " << juce::String(depth, 0) << "%"
                 << ", Max " << (mc > 24.05f ? juce::String("Off") : juce::String(mc, 1) + " dB")
                 << ", " << kShapes[sh] << "/" << kChans[ch]
+                << (sh ? ", Edge " + juce::String(edge, 0) + "%" : juce::String())
                 << (st == 2 ? " [bypassed]" : "") << "\n";
         }
         if (active == 0) pts << "No active points\n";
@@ -426,11 +440,10 @@ private:
                             const int edge=juce::roundToInt((a-.46)*1000);
                             const auto code=k+(k==8 ? -1 : 1)*(.46+.001*edge);
                             if (edge>=0 && edge<=2 && std::abs(v-lo-code)<1e-5)
-                                return juce::String("Dynamic ") + text
-                                    + (edge==2 ? ", Edge Steep" : edge==1 ? ", Edge Medium" : "");
+                                return text + (edge==2 ? ", Edge 100%" : edge==1 ? ", Edge 50%" : ", Edge Off");
                         }
                         if (packed && a >= .01) {
-                            const int manual=juce::roundToInt(((v-lo-k)*(k==8 ? -1.0 : 1.0)-.422)*1e6);
+                            const int manual=juce::roundToInt((a-(a>.4629995 ? .463 : .422))*1e6);
                             if (manual>=0 && manual<=36380) {
                                 const int sharp=manual/181-100;
                                 if (sharp) text << ", Sharp " << (sharp>0 ? "+" : "") << sharp;
@@ -443,11 +456,11 @@ private:
                         return text;
                     })
                     .withValueFromStringFunction([names, lo, packed](const juce::String& t) {
-                        if (packed && t.startsWithIgnoreCase("Dynamic ")) {
-                            const auto name=t.substring(8).upToFirstOccurrenceOf(", Edge ",false,true).trim();
+                        if (packed && t.containsIgnoreCase(", Edge ")) {
+                            const auto name=t.upToFirstOccurrenceOf(", Edge ",false,true).trim();
                             const int i=names.indexOf(name,true);
-                            const float tag=t.endsWithIgnoreCase(", Edge Steep") ? .462f
-                                           : t.endsWithIgnoreCase(", Edge Medium") ? .461f : .46f;
+                            const float tag=t.endsWithIgnoreCase(", Edge 100%") ? .462f
+                                           : t.endsWithIgnoreCase(", Edge 50%") ? .461f : .46f;
                             if (i>=0 && i%3) return lo+i+(i==8 ? -tag : tag);
                         }
                         if (packed && t.endsWithIgnoreCase(" dB/oct")) {
@@ -456,7 +469,7 @@ private:
                                 ? t.fromFirstOccurrenceOf(", Sharp ",false,true).getIntValue() : 0;
                             const auto slope=t.fromLastOccurrenceOf(",",false,false).trim().getDoubleValue();
                             if (i>=0 && sharp>=-100 && sharp<=100 && slope>=6 && slope<=96) {
-                                const double tag=.422+1e-6*(181*(100+sharp)+juce::roundToInt(2*(slope-6)));
+                                const double tag=(i%3 ? .463 : .422)+1e-6*(181*(100+sharp)+juce::roundToInt(2*(slope-6)));
                                 return float(lo+i+(i==8 ? -tag : tag));
                             }
                         }
@@ -490,6 +503,38 @@ private:
                         return v > 24.05f ? 25.0f : juce::jlimit(0.0f, 24.0f, v);
                     });
             }
+            if (i >= 283 && i < 315) {
+                attributes = attributes
+                    .withStringFromValueFunction([](float v, int) {
+                        return v < .05f ? juce::String("Off") : juce::String(v, 1) + " %";
+                    })
+                    .withValueFromStringFunction([this, i](const juce::String& text) {
+                        const auto t = text.trim();
+                        if (t.equalsIgnoreCase("off")) return 0.0f;
+                        if (!t.containsAnyOf("0123456789")) return params[(size_t)i]->get();  // not a number: no change
+                        return juce::jlimit(0.0f, 100.0f, t.getFloatValue());
+                    });
+            }
+            // A lane that shows its unit, "Off" at zero where that is what it means, and takes typed numbers.
+            const auto readable = [&](const char* unit, int digits, float lo, float hi, bool off, bool sign) {
+                attributes = attributes
+                    .withStringFromValueFunction([=](float v, int) {
+                        if (off && v < 0.05f) return juce::String("Off");
+                        if (sign && std::abs(v) < 0.05f) v = 0.0f;
+                        return juce::String(sign && v > 0.0f ? "+" : "") + juce::String(v, digits) + unit;
+                    })
+                    .withValueFromStringFunction([=, this](const juce::String& text) {
+                        const auto t = text.trim();
+                        if (off && t.equalsIgnoreCase("off")) return 0.0f;
+                        if (!t.containsAnyOf("0123456789")) return params[(size_t)i]->get();  // not a number: no change
+                        return juce::jlimit(lo, hi, t.getFloatValue());
+                    });
+            };
+            if (i >= 315 && i < 347) readable(" dB", 2, 0.0f, 24.0f, false, false);    // Threshold below -36 dB
+            if (i == 347) readable(" dB", 1, 0.0f, 9.0f, true, false);                 // Max lift
+            if (i == 351) readable(" dB", 1, -12.0f, 12.0f, false, true);              // Saturation Strength
+            if (i >= 377 && i <= 382) readable(" %", 0, 0.0f, 100.0f, true, false);    // Saturation of a lift point
+            if (i == 383) readable(" %", 0, 0.0f, 100.0f, false, false);               // Saturation Knee
             params[(size_t)i] = new juce::AudioParameterFloat(
                 juce::ParameterID("sfs" + juce::String(i + 1), 1),
                 juce::String::fromUTF8(api->param_name(core->handle, (uint32_t)i)), range, (float)r.def_val, attributes);

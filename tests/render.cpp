@@ -83,8 +83,9 @@ struct Engine {
         ysfx_init(p);
         if (has_pending_mc) {
             auto* st = ysfx_save_state(p);
-            require(st != nullptr && st->data_size >= 32 * sizeof(float), "save state for pt_max_cut");
-            std::memcpy(st->data + st->data_size - 32 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
+            // After the 32 values come Edge, the lower Threshold range and 38 Lift settings, each for two banks.
+            require(st != nullptr && st->data_size >= 236 * sizeof(float), "save state for pt_max_cut");
+            std::memcpy(st->data + st->data_size - 236 * sizeof(float), pending_mc.data(), 32 * sizeof(float));
             require(ysfx_load_state(p, st), "load state for pt_max_cut");
             ysfx_state_free(st);
         }
@@ -968,10 +969,10 @@ void state() {
     f.p->setStateInformation(data.getData(),(int)data.getSize());
     require(value(150)==-11 && value(153)==0 && value(154)==100 && value(186)==0,"legacy state");
     juce::MemoryBlock leg; f.p->getStateInformation(leg);
-    require(leg.getSize()==4+283*4+24,"legacy state writes 283 params + SFSC(1,1)+SFSD(1)");
+    require(leg.getSize()==4+385*4+24,"legacy state writes 385 params + SFSC(1,1)+SFSD(1)");
     {
         juce::MemoryInputStream lin(leg.getData(),leg.getSize(),false);
-        lin.setPosition(4+283*4);
+        lin.setPosition(4+385*4);
         char tag[4]={}; lin.read(tag,4);
         int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4);
@@ -985,10 +986,10 @@ void state() {
     e.p->getStateInformation(data);
     f.p->setStateInformation(data.getData(),(int)data.getSize());
     f.p->getStateInformation(leg);
-    require(leg.getSize()==4+283*4+24,"beta.17 state keeps 283 params + SFSC(3,3)+SFSD(2)");
+    require(leg.getSize()==4+385*4+24,"beta.17 state keeps 385 params + SFSC(3,3)+SFSD(2)");
     {
         juce::MemoryInputStream lin(leg.getData(),leg.getSize(),false);
-        lin.setPosition(4+283*4);
+        lin.setPosition(4+385*4);
         char tag[4]={}; lin.read(tag,4);
         int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4);
@@ -1023,7 +1024,7 @@ void state() {
         require(value(251) == 25.0f && value(282) == 25.0f && value(150) == -11.0f,"beta.16 250-param chunk defaults sfs251..282 to Off");
         juce::MemoryBlock b16Out; f.p->getStateInformation(b16Out);
         juce::MemoryInputStream lin(b16Out.getData(), b16Out.getSize(), false);
-        lin.setPosition(4 + 283 * 4);
+        lin.setPosition(4 + 385 * 4);
         char tag[4]={}; lin.read(tag,4); int sc=lin.readInt(), shc=lin.readInt();
         char tagd[4]={}; lin.read(tagd,4); int dc=lin.readInt();
         require(std::memcmp(tag,"SFSC",4)==0 && sc==3 && shc==3 && std::memcmp(tagd,"SFSD",4)==0 && dc==2,"beta.16 250-param chunk preserves SFSC(3,3)+SFSD(2)");
@@ -1033,6 +1034,39 @@ void state() {
         { juce::MemoryOutputStream out(b21, false); out.writeInt(1); for (int i = 0; i < 282; ++i) out.writeFloat(value(i + 1)); }
         f.p->setStateInformation(b21.getData(), (int)b21.getSize());
         require(value(283) == 0.0f, "282-param chunk opens with Filter type = Heron");
+        // Edge follows as sfs284..sfs315. A 1.5 project (283 values) has none, a new instance starts at 50%.
+        auto* ed=dynamic_cast<juce::AudioParameterFloat*>(f.p->getParameters()[283]);
+        juce::AudioProcessorParameter* edBase=ed;
+        require(f.p->getParameters().size()==385 && ed && ed->getName(64)==juce::String("P01 Edge %"),"sfs284 name");
+        require(edBase->getText(0,32)==juce::String("Off") && edBase->getText(.5f,32)==juce::String("50.0 %")
+            && std::abs(ed->convertFrom0to1(edBase->getValueForText("35 %"))-35.f)<1e-4f,"Edge host formatting");
+        require(ed->convertFrom0to1(edBase->getDefaultValue())==50.f,"Edge starts at 50%");
+        f.set(284,70); f.set(315,20); f.set(283,2);
+        juce::MemoryBlock now, b15; f.p->getStateInformation(now);
+        { juce::MemoryOutputStream out(b15,false); out.writeInt(1); for (int i=0;i<283;++i) out.writeFloat(value(i+1)); out.write("SFSD",4); out.writeInt(2); out.writeInt(0); }
+        f.p->setStateInformation(b15.getData(),(int)b15.getSize());
+        require(value(283)==2.0f && value(284)==0.0f && value(315)==0.0f,"a 1.5 project opens without Edge");
+        f.p->setStateInformation(now.getData(),(int)now.getSize());
+        require(value(284)==70.0f && value(315)==20.0f && value(283)==2.0f,"Edge is saved");
+        // A 1.5.0 project has 283 values. It opens with its Filter type and with every Lift setting at its start value.
+        for (int tail : {0, 24, 36}) {
+            const auto params = f.p->getParameters();
+            f.set(283, 2.0f);
+            for (int i = 315; i < 385; ++i) params[i]->setValueNotifyingHost(params[i]->getDefaultValue() > .5f ? .1f : .9f);
+            juce::MemoryBlock b15;
+            { juce::MemoryOutputStream out(b15, false); out.writeInt(1); for (int i = 0; i < 283; ++i) out.writeFloat(value(i + 1));
+              if (tail == 36) { out.write("SFSW", 4); out.writeInt(1200); out.writeInt(700); }
+              if (tail) { out.write("SFSC", 4); out.writeInt(3); out.writeInt(3); out.write("SFSD", 4); out.writeInt(2); out.writeInt(0); } }
+            f.p->setStateInformation(b15.getData(), (int)b15.getSize());
+            require(value(283) == 2.0f && value(316) == 0.0f && value(347) == 0.0f && value(348) == 0.0f, "283-param chunk keeps Filter type and opens with no extra threshold and Lift off");
+            for (int i = 315; i < 385; ++i) require(std::abs(params[i]->getValue() - params[i]->getDefaultValue()) < 1e-6f, "283-param chunk opens with the start values of Lift");
+        }
+        auto* lift = dynamic_cast<juce::AudioParameterFloat*>(f.p->getParameters()[347]);
+        juce::AudioProcessorParameter* liftBase = lift;
+        require(lift != nullptr && lift->getName(64) == juce::String("Max lift dB") && liftBase->getDefaultValue() == 0.0f, "Lift name and default");
+        require(liftBase->getText(0.0f, 32) == juce::String("Off") && liftBase->getText(lift->convertTo0to1(3.0f), 32) == juce::String("3.0 dB"), "Lift host formatting");
+        require(lift->convertFrom0to1(liftBase->getValueForText("off")) == 0.0f
+            && std::abs(lift->convertFrom0to1(liftBase->getValueForText("4.5 dB")) - 4.5f) < 1e-4f, "Lift from text");
     }
 #else
     e.set(187,2); e.set(219,1);

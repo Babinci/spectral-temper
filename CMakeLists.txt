@@ -7,7 +7,7 @@ endif()
 # on a clean OS without a separate Visual C++ Redistributable install.
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-project(SpectralTemper VERSION 1.4.0 LANGUAGES C CXX)
+project(SpectralTemper VERSION 1.6.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(FetchContent)
@@ -45,6 +45,23 @@ string(APPEND SFS_VERSION "${SFS_VERSION_SUFFIX}")
 string(REPLACE "+" "_" SFS_ENGINE_SAFE_VER "${SFS_VERSION}")
 string(REGEX REPLACE "[^A-Za-z0-9]" "_" SFS_VERSION_IDENT "${SFS_VERSION}")
 set(effect "${CMAKE_CURRENT_SOURCE_DIR}/Effects/Spectral Flex Shaper.jsfx")
+# A test build with its own name, IDs and settings folder, so it can stand beside the released plug-in. It never updates itself.
+set(SFS_TEST_EDITION "" CACHE STRING "Word added to the name of a test build, e.g. Lift. Empty for a release")
+set(product "Spectral Temper")
+set(plugin_code Sfsh)
+set(plugin_id com.babinci.spectralflexshaper)
+if(SFS_TEST_EDITION)
+  string(APPEND product " ${SFS_TEST_EDITION}")
+  string(TOLOWER "${SFS_TEST_EDITION}" edition)
+  string(SUBSTRING "${SFS_TEST_EDITION}" 0 1 initial)
+  set(plugin_code "Sf${initial}t")
+  set(plugin_id "com.babinci.spectraltemper.test.${edition}")
+  set(released_effect "${effect}")
+  set(effect "${CMAKE_BINARY_DIR}/${product}.jsfx")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_edition.py"
+    "${released_effect}" "${SFS_TEST_EDITION}" "${effect}" COMMAND_ERROR_IS_FATAL ANY)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${released_effect}" packaging/test_edition.py)
+endif()
 file(GLOB_RECURSE shell_sources CONFIGURE_DEPENDS src/*)
 list(FILTER shell_sources EXCLUDE REGEX "__pycache__")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${effect}" ${shell_sources}
@@ -114,14 +131,17 @@ add_custom_command(
   COMMENT "Pack bundled engine library")
 
 # Thin, stable host-facing shim (VST3 + CLAP). Never links ysfx directly.
-juce_add_plugin(Shaper COMPANY_NAME Babinci PLUGIN_MANUFACTURER_CODE Bbnc PLUGIN_CODE Sfsh
-  BUNDLE_ID com.babinci.spectralflexshaper FORMATS VST3 PRODUCT_NAME "Spectral Temper"
+juce_add_plugin(Shaper COMPANY_NAME Babinci PLUGIN_MANUFACTURER_CODE Bbnc PLUGIN_CODE ${plugin_code}
+  BUNDLE_ID ${plugin_id} FORMATS VST3 PRODUCT_NAME "${product}"
   VST3_CATEGORIES Fx Dynamics)
 target_sources(Shaper PRIVATE src/Plugin.cpp "${SFS_BUNDLED_ENGINE_CPP}")
 target_include_directories(Shaper PRIVATE "${CMAKE_BINARY_DIR}")
 target_compile_definitions(Shaper PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0 SFS_VERSION="${SFS_VERSION}")
+if(SFS_TEST_EDITION)
+  target_compile_definitions(Shaper PUBLIC SFS_TEST_EDITION=1 "SFS_PRODUCT=\"${product}\"")
+endif()
 target_link_libraries(Shaper PRIVATE juce::juce_audio_processors juce::juce_cryptography ${CMAKE_DL_LIBS} PUBLIC juce::juce_recommended_config_flags)
-clap_juce_extensions_plugin(TARGET Shaper CLAP_ID "com.babinci.spectralflexshaper" CLAP_FEATURES audio-effect compressor stereo)
+clap_juce_extensions_plugin(TARGET Shaper CLAP_ID "${plugin_id}" CLAP_FEATURES audio-effect compressor stereo)
 
 add_custom_command(TARGET Shaper_VST3 POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SfsEngine>" "$<TARGET_FILE_DIR:Shaper_VST3>/"

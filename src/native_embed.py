@@ -17,6 +17,10 @@ def _replace_function(s, name, body):
     return s[:a] + body + s[b:]
 
 
+# The start values of the six Lift points, as lift_default() has them.
+LIFT_POINTS = [(85, 4.5), (240, 9), (650, 9), (1600, 9), (4100, 7.5), (10000, 4.5)]
+
+
 def transform(s):
     # REAPER needs fractional steps to recall the point modifiers. The native
     # wrapper handles the fractions, so ysfx gets its required unit enum step.
@@ -60,13 +64,63 @@ def transform(s):
   sfs_ms_curves(dsp_cut_l,dsp_cut_r,ms_cut0,ms_cut_m,ms_cut_s,ms_route_m,ms_route_s,BANDS);
 );
 """)
-    # Append native-only point Max cut sliders (slider251..282; REAPER JSFX hard-caps at 256 sliders).
+    s = _replace_function(s, "sat_sing", """function sat_sing(x,n)
+(
+  sfs_tones(x,n,sat_mix,sat_c);
+);
+""")
+    # Saturation: reading a frame and the maps of free room.
+    s = _replace_function(s, "sat_read", """function sat_read(p)
+(
+  sfs_sat_read(sat_fft,p,sat_pos,sat_n,sat_win,sat_mag);
+);
+""")
+    s = _replace_function(s, "sat_room", """function sat_room(near,r,q,n,held)
+(
+  sfs_sat_room(sat_mag,near,near+2*2049,r,q,n,held,sat_ridge,sat_held);
+);
+""")
+    s = _replace_function(s, "sat_loss_map", """function sat_loss_map(d,n)
+(
+  sfs_sat_loss(sat_loss,sat_band,d,n,sat_ridge,sat_held);
+);
+""")
+    s = _replace_function(s, "sat_allow", """function sat_allow(p,q,d,k,n,age,now)
+(
+  sfs_sat_allow(p,q,d,k,n,age,now);
+);
+""")
+    s = _replace_function(s, "sat_next_peak", """function sat_next_peak(k,n,lim)
+(
+  sfs_sat_peak(sat_mag,k,n,lim);
+);
+""")
+    # Append native-only point Max cut (slider251..282), Edge (slider284..315),
+    # and downward threshold extension (slider316..347) sliders.
+    # REAPER JSFX hard-caps at 256 sliders, so there all three live in the saved state.
     mc_anchor = "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
     if mc_anchor not in s:
         raise ValueError("expected slider251 Filter type anchor")
     mc_lines = "".join(f"slider{251 + i}:25<0,25,0.1>-P{i + 1:02d} Max cut dB\n" for i in range(32))
     ft_line = "slider283:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
-    s = s.replace(mc_anchor, mc_lines + ft_line, 1)
+    edge_lines = "".join(f"slider{284 + i}:50<0,100,0.1>-P{i + 1:02d} Edge %\n" for i in range(32))
+    thr_ext_lines = "".join(f"slider{316 + i}:0<0,24,0.01>-P{i + 1:02d} Threshold below -36 dB\n" for i in range(32))
+    # Lift: five of its values are sliders 252-256 of the JSFX. Here all 38 are parameters 348-385.
+    five = re.search(re.escape(mc_anchor) + r"((?:slider25[2-6]:.*\n){5})", s)
+    if not five:
+        raise ValueError("expected sliders 252-256 for Lift after Filter type")
+    lift_lines = re.sub(r"slider(\d+)", lambda m: f"slider{int(m[1]) + 96}", five[1])
+    n = 353
+    for i, (hz, db) in enumerate(LIFT_POINTS, 1):
+        for body in ("1<0,2,1{Empty,On,Bypassed}>-Lift %d", f"{hz}<20,20000,0.1>-Lift %d Hz",
+                     f"{db}<0,9,0.01>-Lift %d dB", ".8<0.4,3,0.01>-Lift %d Q"):
+            lift_lines += f"slider{n}:{body % i}\n"
+            n += 1
+    lift_lines += "slider377:-68<-90,-30,0.1>-Lift Floor dBFS\n"
+    lift_lines += "".join(f"slider{378 + i}:0<0,100,0.1>-Lift {i + 1} Saturation %\n" for i in range(6))
+    lift_lines += "slider384:25<0,100,0.1>-Saturation Knee\n"
+    lift_lines += "slider385:0<0,1,1{Voice,Full mix}>-Saturation Type\n"
+    s = s.replace(five[0], mc_lines + ft_line + edge_lines + thr_ext_lines + lift_lines, 1)
     # The native block engine runs @sample's logic per block (see sfs_block_process).
     s = s.replace("@init\n", "@init\nsfs_native_block=1;\nnative_mc_sliders=1;\n", 1)
     return s

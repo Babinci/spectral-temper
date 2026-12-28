@@ -591,6 +591,10 @@ private:
 
     void start(Job j) {
         if (isThreadRunning()) return;
+#ifdef SFS_TEST_EDITION
+        set(State::current, "This is a test version. It never updates itself.");
+        return;
+#endif
         if (j == Job::install && snapshot().state != State::available) return;
         job = j;
         set(j == Job::check ? State::checking : State::installing, j == Job::check ? "Checking..." : "Downloading...");

@@ -20,6 +20,8 @@ if source.count(old) != 1:
 out.write_text(
     "#include <string>\nstd::string sfs_script;\n"
     + source.replace(old, "        const char* script = sfs_script.c_str();\n")
+    # The JSFX keeps the Lift points in its own memory. A check writes them there, as the editor does.
+    + '\nextern "C" double* sfs_ram(ysfx_t* fx,unsigned a){ int n=0; return NSEEL_VM_getramptr(fx->vm.get(),a,&n); }\n'
 )
 # REAPER reports how many values are left while a state loads. Stock ysfx always answers 0.
 files = (root / "sources/ysfx_api_file.cpp").read_text()

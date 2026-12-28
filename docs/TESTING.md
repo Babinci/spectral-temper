@@ -1,6 +1,6 @@
 # Testing Spectral Temper
 
-The Edge sweep compares the scripts used by JSFX and the native engine. It checks both ends, all three channel choices and each Edge position at 44.1, 48 and 96 kHz. A stronger setting must reduce the outer tone more, keep the body within 0.03 dB of Off and add zero samples in Live.
+The shelf sweep plays two peaks and a quiet tone at the far end through low and high shelves. It covers all three filters, Live and Efficient, Stereo, Mid and Side, at 44.1, 48 and 96 kHz. The cut at the peaks must stay within 2 dB from Sharp 0% to 100%, the coral curve must match the measured cut within 1.5 dB and nothing may pass Max cut by more than 0.3 dB. Each quarter of Sharp must do its part of the way from wide to narrow, and at high Sharp more Edge must always mean more cut at the end. A second sweep checks that shelves saved by 1.4 and 1.5 still work as they did.
 
 One command tests the whole plug-in on your own computer, from the sound engine to the picture on the screen:
 
@@ -33,7 +33,7 @@ When a life fails, the test removes steps until only the needed ones are left, a
 | ctest | The unit tests in `tests/`, and the updater against a fake release server | without the server | all | all |
 | twin | Any life ends like a new instance: sound, picture, saved settings and reported delay, for the JSFX and the native engine. Every label has its font, fits its box, stays in the window and is drawn once | 90 lives | 900 | 12,000 new ones |
 | shell | The same for the VST3/CLAP shell around the engine, and all 396 choice names | 45 lives | 300 | 3,000 new ones |
-| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound | a sample | all | all |
+| sound | More than a thousand renders: today’s sound equals the last release, native equals JSFX, a Side point leaves the middle alone and the reverse, no clicks while settings change, older projects open with the same sound. Lift raises quiet parts by at most the set amount and leaves loud parts and noise alone | a sample | all | all |
 | reaper | The JSFX, VST3 and CLAP side by side in a real REAPER: windows before, during and after playback, mouse, automation, undo, freeze, save and restart, offline renders at three sample rates | no | yes | yes |
 | prove | Every old bug, put back on purpose, is still caught | no | no | yes |
 
@@ -80,7 +80,7 @@ Ask also why no random life found it. A missing kind of step in `random_life` is
 
 - **The sound changes on purpose.** Add a `changed` line with a limit and a reason to [`baseline.txt`](../tests/e2e/baseline.txt). After the release, move the reference to the new tag and delete the line.
 - **The look changes on purpose.** Do nothing. No pictures are stored.
-- **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible.
+- **A small cosmetic flaw has to wait.** List it in [`known.txt`](../tests/e2e/known.txt). The table counts it under Known, so it stays visible. A rounding difference in the sound can be listed too, for one exact list of steps and only below -200 dBFS.
 
 ## Releasing a version
 

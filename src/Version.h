@@ -7,7 +7,10 @@
 
 namespace sfs {
 
-inline const juce::String product = "Spectral Temper";
+#ifndef SFS_PRODUCT
+#define SFS_PRODUCT "Spectral Temper"
+#endif
+inline const juce::String product = SFS_PRODUCT;   // also the name of the settings folder
 
 // 1.0.0-beta.5, 1.0.0, or a build from main: 1.0.0-beta.5+main.123 (123 = commits
 // on main). SemVer ignores build metadata, so this order is our own: a main build

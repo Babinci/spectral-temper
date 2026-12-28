@@ -202,28 +202,11 @@ def guard_y(db: float) -> int:
 
 
 def top_strip_cells() -> dict[str, tuple[int, int, int, int]]:
-    """Return exact (x, y, w, h) for top-strip inspector cells at 1120x680 when 1 point is selected."""
-    tray_x, tray_y, tray_h = 94, 46, 40
-    tray_w = 1004 - 8 - 94  # 902
-    bdg_w = 30
-    act_l_w, act_b_w, act_d_w, g_in = 62, 26, 26, 4
-    act_tot = act_l_w + act_b_w + act_d_w + 3 * g_in + 6  # 132
-    sc_avail = tray_w - bdg_w - act_tot - 8  # 732
-    shares = [74, 68, 48, 68, 132, 52, 78, 78]
-    names = ["freq", "thresh", "q", "listens", "sharp", "depth", "shape", "chan"]
-    sc_tot = sum(shares)
-    out: dict[str, tuple[int, int, int, int]] = {}
-    cur = tray_x + bdg_w + 4
-    for name, sh in zip(names, shares):
-        sx = int(math.floor(cur + 0.5))
-        sw = int(math.floor(sc_avail * sh / sc_tot + 0.5))
-        out[name] = (sx, tray_y, sw, tray_h)
-        cur = sx + sw
-    lx = tray_x + tray_w - act_tot + 4
-    out["listen"] = (lx, tray_y, act_l_w, tray_h)
-    out["bypass"] = (lx + act_l_w + g_in, tray_y, act_b_w, tray_h)
-    out["delete"] = (lx + act_l_w + g_in + act_b_w + g_in, tray_y, act_d_w, tray_h)
-    return out
+    """Return (x, y, w, h) for the top-strip cells at 1120x680 when one bell is selected."""
+    names = ["freq", "thresh", "q", "sharp", "depth", "max_cut", "shape", "chan", "listen", "bypass", "delete"]
+    cells = [(95, 96), (191, 94), (285, 115), (400, 124), (524, 124), (648, 124), (779, 103), (886, 60),
+             (950, 27), (980, 27), (1010, 27)]
+    return {name: (x, 40, w, 48) for name, (x, w) in zip(names, cells)}
 
 
 def main_bar_cards() -> dict[str, tuple[int, int, int, int]]:

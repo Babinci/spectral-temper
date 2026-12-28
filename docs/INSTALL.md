@@ -1,6 +1,6 @@
-# Install Spectral Temper 1.4.0
+# Install Spectral Temper 1.6.0
 
-[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.4.0/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.4.0/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.4.0/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.4.0/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.4.0/SHA256SUMS)
+[**Windows x64 installer**](https://github.com/Babinci/spectral-temper/releases/download/v1.6.0/Spectral-Temper-Windows-x64.exe) · [macOS universal](https://github.com/Babinci/spectral-temper/releases/download/v1.6.0/Spectral-Temper-macOS-universal.zip) · [Linux x86-64](https://github.com/Babinci/spectral-temper/releases/download/v1.6.0/Spectral-Temper-Linux-x86_64.tar.gz) · [REAPER JSFX](https://github.com/Babinci/spectral-temper/releases/download/v1.6.0/Spectral-Temper.jsfx) · [SHA256SUMS](https://github.com/Babinci/spectral-temper/releases/download/v1.6.0/SHA256SUMS)
 
 ReaPack index • `https://raw.githubusercontent.com/Babinci/spectral-temper/main/index.xml`
 
@@ -25,7 +25,7 @@ Choose one method to avoid duplicate entries. When updating a manual install, ke
 
 ## Updates
 
-The native plug-ins keep the same identifiers in every version. Open **Updates** in the header and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
+The native plug-ins keep the same identifiers in every version. Click the download icon beside **?** in the header (Updates) and choose **Check for updates**. The check reads public GitHub release information. It sends no project, settings or audio. Automatic checking on open is optional.
 
 Compatible updates can switch the engine in open instances. Downloads are checked against SHA256SUMS and the engine interface is checked before use. If the host wrapper also needs updating, install the full package for your system and reopen your host.
 

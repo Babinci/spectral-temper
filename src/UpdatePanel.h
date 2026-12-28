@@ -51,7 +51,7 @@ class UpdatePanel final : public juce::Component {
     std::function<bool()> latencyChanged;
     std::function<void()> onFeedback;
     sfs::SfsLookAndFeel& lf;
-    juce::Label title, status, engineLine, howLine, channelLabel, privacy, trademark;
+    juce::Label title, status, engineLine, howLine, channelLabel, privacy, script, trademark;
     juce::TextButton checkNow{"Check for updates"}, update{"Update"}, feedback{"Feedback..."}, page{"Open download page"}, close{"x"};
     juce::ToggleButton onOpen{"Check when the plugin opens"};
     juce::ComboBox channel;
@@ -98,6 +98,10 @@ public:
         styleLabel(privacy, 11.5f, false, sfs::SfsLookAndFeel::kDim);
         privacy.setText("Checks only when you ask. Sends GitHub the request alone: no audio, settings or IDs.",
                         juce::dontSendNotification);
+        styleLabel(script, 11.5f, false, sfs::SfsLookAndFeel::kDim);
+        if (runningInReaper())
+            script.setText("The REAPER script (JSFX) is not updated here. Update it in ReaPack or replace its file.",
+                           juce::dontSendNotification);
         styleLabel(trademark, 10.5f, false, sfs::SfsLookAndFeel::kDim);
         trademark.setText("VST is a registered trademark of Steinberg Media Technologies GmbH.",
                           juce::dontSendNotification);
@@ -119,7 +123,7 @@ public:
         update.setColour(juce::TextButton::buttonColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
         update.setColour(juce::TextButton::textColourOffId, juce::Colour(sfs::SfsLookAndFeel::kGround));
         update.setColour(juce::TextButton::textColourOnId, juce::Colour(sfs::SfsLookAndFeel::kGround));
-        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
+        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &script, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
             addAndMakeVisible(c);
         refresh();
     }
@@ -206,7 +210,8 @@ public:
         actions.removeFromLeft(8);
         page.setBounds(actions.removeFromLeft(172));
         r.removeFromTop(4);
-        privacy.setBounds(r.removeFromTop(34));
+        privacy.setBounds(r.removeFromTop(17));
+        script.setBounds(r.removeFromTop(17));
         r.removeFromTop(2);
         trademark.setBounds(r.removeFromTop(16));
     }

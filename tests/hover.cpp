@@ -2,6 +2,7 @@
 #include <ysfx.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <set>
 #include <sys/time.h>
@@ -25,6 +26,8 @@ int main() {
     ysfx_gfx_config_t gc{};
     gc.pixels=pixels.data();
     gc.pixel_width=1120; gc.pixel_height=680; gc.scale_factor=1;
+    static int menu_item=0; // what the next popup menu answers
+    gc.show_menu=[](void*,const char*,int32_t,int32_t)->int32_t { return menu_item; };
     ysfx_gfx_setup(p,&gc);
     auto move=[&](int x,int y,int button=0) {
         now_s+=.04;
@@ -109,13 +112,14 @@ int main() {
             ok=false;
         } else seen.insert(id);
     };
-    // Header controls (View & Freeze now sit right of Efficient|Live)
+    // Header controls: View, Freeze, Efficient|Live, Filter, preset
     expect(eng_x+int(eng_w*0.25), ty, 34);
     expect(eng_x+int(eng_w*0.80), ty, 34);
     expect(int(var("vt_x0")+var("vt_w0")/2), ty, 50);
     expect(int(var("vt_x2")+var("vt_w2")/2), ty, 42);
-    if (var("vt_x0")<eng_x+eng_w || var("vt_x2")<var("vt_x0")+var("vt_w0") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
-        std::cerr<<"Failure line "<<__LINE__<<" header View/Freeze overlap\n"; return 1;
+    expect(int(var("ft_x")+var("ft_w")/2), ty, 57);
+    if (var("vt_x0")+var("vt_w0")>var("vt_x2") || var("vt_x2")+var("vt_w2")>eng_x || eng_x+eng_w>var("ft_x") || var("ft_x")+var("ft_w")>=var("pre_x")) {
+        std::cerr<<"Failure line "<<__LINE__<<" header order or overlap\n"; return 1;
     }
     expect(int(var("pre_x")+var("pre_w")/2), ty, 45);
     expect(int(var("ab_x")+var("ab_w")/2), ty, 44);
@@ -137,15 +141,15 @@ int main() {
     expect(int(var("left"))+2, int(var("bottom"))-8, 21);
     expect(int(var("right"))-2, int(var("bottom"))-8, 22);
 
-    // Main bar (8 cards): Depth, Threshold, Speed, Max cut, Sharpness (wide), Tilt, Mix, Output
+    // Main bar (8 cards): Depth, Threshold, Speed, Max cut, Sharpness (wide), Knee, Mix, Output
     int primary[]={1,2,3,14,8,13,5,6};
     const int bcy=int(var("bar_y_top")+var("bar_h")/2);
     for (int j=0;j<8;++j) {
         int cx=int(arr("card_x",j)+arr("card_w",j)/2);
         expect(cx, bcy, primary[j]);
     }
-    // Verify Sharpness card is wide (>= 200 px at 1120 width) and covers x=600
-    if (arr("card_w",4)<200 || arr("card_x",4)>600 || arr("card_x",4)+arr("card_w",4)<600) {
+    // Verify Sharpness card is wide (>= 160 px at 1120 width) and covers x=600
+    if (arr("card_w",4)<160 || arr("card_x",4)>600 || arr("card_x",4)+arr("card_w",4)<600) {
         std::cerr<<"Failure line "<<__LINE__<<" sharp card "<<arr("card_x",4)<<"+"<<arr("card_w",4)<<"\n"; return 1;
     }
 
@@ -155,24 +159,27 @@ int main() {
     click(px0, py0);
     const int slot=int(var("selected"));
     const int tcy=int(var("tray_y")+var("tray_h")/2);
-    int strip_ids[]={25,26,27,52,54,48,56,51,53,32,24,33,59}; // Freq, Thresh, Q, Listens, Sharp, Depth, Max cut, Shape, Ch, Listen, Bypass, Del, Steepness
-    for (int j=0;j<13;++j) {
-        expect(int(arr("strip_x",j)+arr("strip_w",j)/2), tcy, strip_ids[j]);
-    }
-    // Steepness divides the previous two slider slots into three. Keep their
-    // total footprint, Max cut and channel geometry, and verify all boundaries.
-    auto sliderLayout=[&](int originalWidth) {
-        double width=0;
-        for(int j:{4,5,12}) {
-            if(arr("strip_w",j)<std::floor(2*originalWidth/3.) ||
-               std::abs(arr("strip_w",j)-arr("strip_w",4))>2) return false;
-            width+=arr("strip_w",j);
+    // Freq, Thresh, Q, Edge, Sharp, Depth, Max cut, Shape, Ch, Listen, Bypass, Del, Steepness (the line under Q)
+    int strip_ids[]={25,26,27,58,54,48,56,51,53,32,24,33,59};
+    auto cellY=[&](int j){ return j==12 ? int((var("steep_y")+var("tray_y")+var("tray_h"))/2) : tcy; };
+    auto inspect=[&](std::set<int> hidden) {
+        for (int j=0;j<13;++j) {
+            if ((arr("strip_w",j)<=0)!=(hidden.count(j)>0)) {
+                std::cerr<<"Strip cell "<<j<<" width "<<arr("strip_w",j)<<"\n"; ok=false;
+            } else if (!hidden.count(j)) expect(int(arr("strip_x",j)+arr("strip_w",j)/2), cellY(j), strip_ids[j]);
         }
-        for(auto pair:{std::pair{4,5},std::pair{5,12},std::pair{12,6}})
-            if(arr("strip_x",pair.first)+arr("strip_w",pair.first)!=arr("strip_x",pair.second)) return false;
-        return width>=2*originalWidth && arr("strip_w",6)>=originalWidth;
     };
-    if (!sliderLayout(115) || arr("strip_w",8)>=74) {
+    inspect({3}); // a bell has no Edge
+    // The sliders share the room between Steepness and the shape buttons: equal, side by side, no gap.
+    auto sliderLayout=[&](std::vector<int> cells, int least) {
+        double x=arr("strip_x",12)+arr("strip_w",12);
+        for(int j:cells) {
+            if(arr("strip_w",j)<least || std::abs(arr("strip_w",j)-arr("strip_w",cells[0]))>1 || std::abs(arr("strip_x",j)-x)>1) return false;
+            x=arr("strip_x",j)+arr("strip_w",j);
+        }
+        return x<=arr("strip_x",7) && arr("strip_x",7)-x<=8;
+    };
+    if (!sliderLayout({4,5,6},110) || arr("strip_w",8)>=74) {
         std::cerr<<"Failure line "<<__LINE__<<" strip layout sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
     }
     {
@@ -245,13 +252,68 @@ int main() {
     }
 
     // 3-way Shape switch in top strip sets Bell(0), Low shelf(1), High shelf(2) directly
-    const int sh_x=int(arr("strip_x",7)), sh_w=int(arr("strip_w",7));
+    auto shapeX=[&](int s){ return int(arr("strip_x",7)+2+var("shape_w")*(s+.5)); };
     for (int s=1; s<=3; ++s) {
         int want=s%3;
-        click(sh_x + int(sh_w*(2*want+1)/6), tcy);
+        click(shapeX(want), tcy);
         if (int(std::round(ysfx_slider_get_value(p,186+slot)))%3 != want) {
             std::cerr<<"Failure line "<<__LINE__<<" shape "<<ysfx_slider_get_value(p,186+slot)<<"\n"; return 1;
         }
+        inspect(want ? std::set<int>{} : std::set<int>{3}); // Edge comes with a shelf
+        if (want && !sliderLayout({3,4,5,6},84)) { std::cerr<<"Failure line "<<__LINE__<<" shelf slider layout\n"; return 1; }
+    }
+    // Every shelf control does something: Edge drags, wheels, resets, undoes, and changes nothing else.
+    {
+        auto edge=[&](){ return ysfx_slider_exists(p,283+slot) ? ysfx_slider_get_value(p,283+slot)*.01 : arr("pt_edge",slot); };
+        auto code=[&](){ return double(ysfx_slider_get_value(p,186+slot)); };
+        auto all=[&](){ std::vector<double> v; for(int i=0;i<251;++i) v.push_back(ysfx_slider_get_value(p,i)); return v; };
+        const int undo=int(var("undo_x")+var("undo_w")/2), redo=int(var("redo_x")+var("undo_w")/2);
+        for (int kind : {1,2}) {
+            click(shapeX(0), tcy); click(shapeX(kind), tcy);
+            inspect({});
+            const auto before=all();
+            const int ex=int(arr("strip_x",3)), ew=int(arr("strip_w",3)), mid=ex+ew/2;
+            if (kind==2) { now_s+=.55; ysfx_gfx_update_mouse(p,ysfx_mod_alt,mid,tcy,1,0,0); ysfx_gfx_run(p); ysfx_gfx_update_mouse(p,ysfx_mod_alt,mid,tcy,0,0,0); ysfx_gfx_run(p); now_s+=.55; } // the last old shelf left its Edge
+            auto want=[&](const char* what,double v){ if (std::abs(edge()-v)<1e-6 && all()==before) return true; std::cerr<<"Edge "<<what<<" gives "<<edge()<<(all()==before?"":" and moves another control")<<"\n"; return false; };
+            bool good=want("on a new shelf",.5);
+            move(mid,tcy); move(mid,tcy,1); move(mid+ew,tcy,1); move(mid+ew,tcy); good=good&&want("dragged right",1);
+            click(undo,ty); good=good&&want("undo",.5);
+            click(redo,ty); good=good&&want("redo",1);
+            now_s+=.55; move(mid,tcy); move(mid,tcy,1); move(mid-2*ew,tcy,1); move(mid-2*ew,tcy); good=good&&want("dragged left",0);
+            now_s+=.55; ysfx_gfx_update_mouse(p,0,mid,tcy,0,1.0,0); ysfx_gfx_run(p); now_s+=.4; move(mid,tcy); good=good&&want("one wheel step",.05);
+            now_s+=.55; ysfx_gfx_update_mouse(p,ysfx_mod_alt,mid,tcy,1,0,0); ysfx_gfx_run(p); ysfx_gfx_update_mouse(p,ysfx_mod_alt,mid,tcy,0,0,0); ysfx_gfx_run(p);
+            good=good&&want("reset",.5);
+            if (!good) { std::cerr<<"Failure line "<<__LINE__<<" Edge\n"; return 1; }
+            // A shelf from an older project keeps its sound until one of its controls is used. Undo brings it back.
+            for (double old : {double(kind),kind+.321,kind+.422+1e-6*(181*160+36),kind+.46,kind+.462}) {   // .321: the older "steep"
+                const bool dynamic=old-kind>.459;
+                ysfx_slider_set_value(p,186+slot,old); move(5,5); move(6,5);
+                const double stored=code(), depth=ysfx_slider_get_value(p,153+slot);
+                const int dx=int(arr("strip_x",5)+arr("strip_w",5)/2), sx=int(arr("strip_x",4)+arr("strip_w",4)/2);
+                now_s+=.55; move(dx,tcy); move(dx,tcy,1); move(dx+20,tcy,1); move(dx+20,tcy);
+                const bool changed=code()!=stored;
+                const auto steep=[&](){ const double tag=code()-3*std::floor(code()/3)-kind; return int(std::lround((tag-(tag>.4629?.463:.422))*1e6))%181; };
+                const int converted=steep();
+                if (std::abs(old-kind-.321)<1e-9 && converted!=36) { std::cerr<<"Failure line "<<__LINE__<<" a steep old shelf gets "<<converted*.5+6<<" dB/oct instead of 24\n"; return 1; }
+                if (changed==dynamic || ysfx_slider_get_value(p,153+slot)==depth) { std::cerr<<"Failure line "<<__LINE__<<" Depth on an old shelf "<<old<<" gives "<<code()<<"\n"; return 1; }
+                click(undo,ty);
+                if (code()!=stored) { std::cerr<<"Failure line "<<__LINE__<<" undo on an old shelf "<<old<<" gives "<<code()<<"\n"; return 1; }
+                if (!dynamic) {
+                    // Channel makes it a new shelf too, with the same Steepness as any other control does.
+                    click(int(arr("strip_x",8)+arr("strip_w",8)/2),tcy);
+                    if (std::floor(code()/3)!=1 || steep()!=converted) { std::cerr<<"Failure line "<<__LINE__<<" Channel on an old shelf "<<old<<" gives "<<code()<<", Steepness "<<steep()*.5+6<<" instead of "<<converted*.5+6<<"\n"; return 1; }
+                    click(undo,ty);
+                }
+                now_s+=.55; move(sx,tcy); move(sx,tcy,1); move(sx+30,tcy,1); move(sx+30,tcy);
+                const double tag=code()-kind;
+                if (tag<.4629 || tag>.4995) { std::cerr<<"Failure line "<<__LINE__<<" Sharp on an old shelf "<<old<<" gives "<<code()<<"\n"; return 1; }
+                click(undo,ty);
+                if (code()!=stored) { std::cerr<<"Failure line "<<__LINE__<<" undo on an old shelf "<<old<<" gives "<<code()<<"\n"; return 1; }
+            }
+        }
+        click(shapeX(0), tcy);
+        ysfx_slider_set_value(p,186+slot,0); move(5,5); move(6,5);
+        std::cout<<"Edge, and shelves from older projects, OK\n";
     }
     // 3-way Channel switch in top strip sets Stereo(0), Mid(1), Side(2) directly
     const int ch_x=int(arr("strip_x",8)), ch_w=int(arr("strip_w",8));
@@ -294,7 +356,7 @@ int main() {
         const double half3=std::max(14.0,w*std::asinh(.5/4)/std::log(1000.));
         const int gx3=int(hx+half3+3);
         move(gx3,gy); move(gx3,gy,1); move(gx3,gy-30,1); move(gx3,gy-60,1); move(gx3,gy-60);
-        auto sharp=[&](){ const double v=ysfx_slider_get_value(p,sc),a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
+        auto sharp=[&](){ const double v=ysfx_slider_get_value(p,sc),a=std::abs(v-std::round(v)); return a<.01?0.0:a>.4219?double(int(std::lround((a-(a>.4629?.463:.422))*1e6))/181-100):double((int(std::lround((a-.02)/.001))%201)-100); };
         if (sharp()!=50 || ysfx_slider_get_value(p,q)!=4 || std::round(ysfx_slider_get_value(p,sc))!=shape0)
             {std::cerr<<"Failure line "<<__LINE__<<" sharp "<<sharp()<<" Q "<<ysfx_slider_get_value(p,q)<<"\n"; return 1;}
         move(5,5); move(6,5); move(gx3,gy); move(gx3,gy,1); move(gx3,gy+60,1); move(gx3,gy+120,1); move(gx3,gy+120);
@@ -302,7 +364,7 @@ int main() {
 
         // Shape switch preserves Sharpness
         move(5,5); move(6,5);
-        click(sh_x + int(sh_w*3/6), tcy); // Low shelf (1)
+        click(shapeX(1), tcy); // Low shelf (1)
         if (sharp()!=-50 || std::round(ysfx_slider_get_value(p,sc))!=1) {std::cerr<<"Failure line "<<__LINE__<<" shape kept "<<sharp()<<"\n"; return 1;}
 
         // Undo / Redo / A|B preserve Sharpness
@@ -500,7 +562,7 @@ int main() {
     for (int st=0; st<=5; ++st) {
         *ysfx_find_var(p,"native_update_state")=st;
         move(5,5); move(6,5);
-        if (var("upd_vis")!=1 || var("upd_w")<50 || var("more_x_btn")+var("more_w_btn")>=var("upd_x") || var("upd_x")+var("upd_w")>=var("q_x") || var("vt_x2")+var("vt_w2")>=var("pre_x")) {
+        if (var("upd_vis")!=1 || var("upd_w")<24 || var("more_x_btn")+var("more_w_btn")>=var("upd_x") || var("upd_x")+var("upd_w")>=var("q_x") || var("vt_x2")+var("vt_w2")>var("engine_x") || var("ft_x")+var("ft_w")>=var("pre_x") || var("engine_w")<80) {
             std::cerr<<"Failure line "<<__LINE__<<" header Updates chip layout st="<<st<<"\n"; return 1;
         }
         if (st!=2 && var("brand")!=1) {
@@ -594,7 +656,7 @@ int main() {
         move(spx, tcy); move(spx, tcy, 1); move(spx+40, tcy, 1); move(spx+40, tcy, 0);
         dblclick(spx, tcy, 1);
         const double sv=ysfx_slider_get_value(p,186+slot), sa=std::abs(sv-std::round(sv));
-        if (sa>=.01) {
+        if (sa>=.01 && (sa<.4219 || int(std::lround((sa-(sa>.4629?.463:.422))*1e6))/181!=100)) {
             std::cerr<<"Failure line "<<__LINE__<<" dblclick strip sharp "<<sa<<"\n"; return 1;
         }
         // 5. Ctrl-click on Depth card resets 90 -> 50
@@ -716,6 +778,32 @@ int main() {
         auto sharp_of=[&](int i){ const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v)); return a<.01?0.0:double((int(std::lround((a-.02)/.001))%201)-100); };
         const int undo_cx=int(var("undo_x")+var("undo_w")/2);
 
+        // Three bells become shelves together: each starts at 12 dB/oct with its own Sharp, and keeps both as a bell again
+        for (int sh : {1,0}) {
+            click(shapeX(sh),tcy);
+            for (int i=0;i<3;++i) {
+                const double v=ysfx_slider_get_value(p,186+i), w=(sh ? 1.463 : .422)+1e-6*(181*(70+30*i)+12);
+                if (std::abs(v-w)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" three points to shape "<<sh<<": "<<i<<" "<<v<<" not "<<w<<"\n"; return 1; }
+            }
+        }
+        click(undo_cx, ty); click(undo_cx, ty); move(5,5);
+
+        // Three old shelves to High: the edit ends their automation too, so nothing is left for the next edit.
+        { double keep[3]; for (int i=0;i<3;++i) { keep[i]=ysfx_slider_get_value(p,186+i); ysfx_slider_set_value(p,186+i,1); }
+          move(5,5); click(shapeX(2),tcy);
+          if (std::round(ysfx_slider_get_value(p,187))!=2 || var("adopted")!=0) { std::cerr<<"Failure line "<<__LINE__<<" three old shelves to High: "<<ysfx_slider_get_value(p,187)<<", left open "<<var("adopted")<<"\n"; return 1; }
+          click(undo_cx, ty); for (int i=0;i<3;++i) ysfx_slider_set_value(p,186+i,keep[i]); move(5,5); }
+
+        // A right-click on Steepness opens its list; the choice goes to every selected point
+        const int st_cx=int(arr("strip_x",12)+arr("strip_w",12)/2);
+        menu_item=5; now_s+=.55; move(st_cx,cellY(12)); move(st_cx,cellY(12),ysfx_button_right); move(st_cx,cellY(12)); menu_item=0;
+        for (int i=0;i<3;++i) {
+            const double v=ysfx_slider_get_value(p,186+i), a=std::abs(v-std::round(v));
+            if (std::abs((int(std::lround((a-(a>.4629?.463:.422))*1e6))%181)*.5+6-48)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" Steepness list on three points "<<i<<" "<<v<<"\n"; return 1; }
+        }
+        click(undo_cx, ty);
+        move(5,5);
+
         // 6. Relative drag on DEPTH slider keeps exact differences (+30% between points) and undoes in ONE step
         const int d_cx=int(arr("strip_x",5)+arr("strip_w",5)/2);
         // Use the same proportion of the resized track without hitting either stop.
@@ -793,8 +881,7 @@ int main() {
         }
 
         // 10. Shape and Channel set all 3, and dragging one selected point moves all 3 in freq/thresh
-        const int sh_cx_l=int(arr("strip_x",7)+arr("strip_w",7)*0.5); // Low shelf
-        click(sh_cx_l, tcy);
+        click(shapeX(1), tcy); // Low shelf
         const int ch_cx_m=int(arr("strip_x",8)+arr("strip_w",8)*0.55); // Mid
         click(ch_cx_m, tcy);
         for (int i=0;i<3;++i) {
@@ -815,6 +902,44 @@ int main() {
         click(undo_cx, ty);
         if (std::abs(ysfx_slider_get_value(p,24+4*0)-f0b)>1e-2 || std::abs(ysfx_slider_get_value(p,24+4*2)-f2b)>1e-2) {
             std::cerr<<"Failure line "<<__LINE__<<" group drag single undo failed\n"; return 1;
+        }
+        // 11. A group stops when its first point reaches a limit. Proportions survive going far past it and back, in
+        // separate moves, by wheel, slider, width handle, dot and arrow keys. Undo brings the start back.
+        {
+            const auto val=[&](int kind,int i){ const double v=ysfx_slider_get_value(p,24+4*i+kind); // 0 Hz, 1 dB, 2 Q, 3 Steepness
+                if (kind==3) { const double c=ysfx_slider_get_value(p,186+i), a=std::abs(c-std::round(c)); return (std::lround((a-(a>.4629?.463:.422))*1e6)%181)*.5+6; }
+                return kind==1?v-arr("pt_thr_ext",i):v; };
+            std::vector<double> kept; for (int i=0;i<256;++i) kept.push_back(ysfx_slider_get_value(p,i));
+            const double start[4][3]={{100,1000,6000},{-30,-10,12},{.6,1,4},{12,24,60}};
+            const int cell[4]={0,1,2,12};
+            for (int kind=0;kind<4;++kind) for (int way=0;way<5;++way) {
+                if ((way==2 && kind!=2) || (way==3 && kind>1) || (way==4 && kind>1)) continue;
+                now_s+=.55; move(5,5);
+                for (int i=0;i<3;++i) { for (int k=0;k<3;++k) ysfx_slider_set_value(p,24+4*i+k,start[k][i]); ysfx_slider_set_value(p,186+i,.422+1e-6*(181*100+(start[3][i]-6)*2)); }
+                move(5,5); move(6,5); now_s+=.55; move(5,5);
+                const auto same=[&](const char* when){
+                    for (int i=1;i<3;++i) { const bool ratio=kind==0||kind==2; const double a=val(kind,0), b=val(kind,i), want=ratio?start[kind][i]/start[kind][0]:start[kind][i]-start[kind][0], got=ratio?b/a:b-a;
+                        if (std::abs(got-want)>(ratio?.004*want:kind==3?.51:.01)) { std::cerr<<"Failure line "<<__LINE__<<" group of points, setting "<<kind<<", way "<<way<<", "<<when<<": "<<val(kind,0)<<" "<<val(kind,1)<<" "<<val(kind,2)<<"\n"; return false; } }
+                    return true; };
+                const int sx=int(arr("strip_x",cell[kind])+arr("strip_w",cell[kind])/2);
+                const auto go=[&](int dir){
+                    if (way==0) { now_s+=.55; move(sx,tcy); for (int n=0;n<60;++n) { now_s+=.02; ysfx_gfx_update_mouse(p,0,sx,tcy,0,4*dir,0); ysfx_gfx_run(p); } now_s+=.55; move(sx,tcy); move(5,5); }
+                    else if (way==1) drag_mod(sx,tcy,sx+900*dir,tcy,0);
+                    else if (way==2) { const int s=int(var("selected")); const double h=var("width")*std::log(1.0/(2*val(2,s))+std::sqrt(1+1/(4*val(2,s)*val(2,s))))/std::log(1000.0);
+                        const int gx=int(arr("hx",s)+(h>14?h:14)), gy=int(arr("hy",s)); drag_mod(gx,gy,dir>0?int(arr("hx",s))+1:gx+700,gy,0); }
+                    else if (way==3) { const int gx=int(arr("hx",1)), gy=int(arr("hy",1)); kind==0?drag_mod(gx,gy,gx+900*dir,gy,0):drag_mod(gx,gy,gx,gy-900*dir,0); }
+                    else for (int n=0;n<300;++n) send_key(kind==0?(dir>0?ysfx_key_right:ysfx_key_left):(dir>0?ysfx_key_up:ysfx_key_down)); };
+                const double before=val(kind,0);
+                go(1); const double up=val(kind,0); if (!same("up")) return 1;
+                if (!(up>before*1.0+(kind==2?.05:.4))) { std::cerr<<"Failure line "<<__LINE__<<" group did not move, setting "<<kind<<", way "<<way<<": "<<before<<" "<<up<<"\n"; return 1; }
+                go(-1); const double low=val(kind,0); if (!same("down")) return 1;
+                if (!(low<before)) { std::cerr<<"Failure line "<<__LINE__<<" group did not come back, setting "<<kind<<", way "<<way<<": "<<low<<"\n"; return 1; }
+                go(1); if (!same("up again")) return 1;
+                if (way<4) { click(undo_cx,ty); click(undo_cx,ty); click(undo_cx,ty); if (std::abs(val(kind,0)-before)>.01*std::abs(before)+.01) { std::cerr<<"Failure line "<<__LINE__<<" group undo, setting "<<kind<<", way "<<way<<": "<<val(kind,0)<<" instead of "<<before<<"\n"; return 1; } }
+            }
+            for (int i=0;i<256;++i) if (ysfx_slider_get_value(p,i)!=kept[i]) ysfx_slider_set_value(p,i,kept[i]);
+            now_s+=.55; move(5,5); move(6,5);
+            std::cout<<"A group keeps its proportions at the limits: Freq, Threshold, Q and Steepness, by wheel, slider, handle, dot and keys OK\n";
         }
         // Plain click on one member of multi-select without drag narrows to that point
         click(int(arr("hx",1)), int(arr("hy",1)));
@@ -842,7 +967,8 @@ int main() {
         gc.pixels=small_px.data(); gc.pixel_width=720; gc.pixel_height=440;
         ysfx_gfx_setup(p,&gc);
         move(5,5); move(6,5);
-        if (!sliderLayout(80) || arr("strip_w",8)<44 || var("strip_icon_listen")!=1) {
+        // The buttons keep a size a finger-steady click can hit, and Pts stays in reach.
+        if (!sliderLayout({4,5,6},44) || arr("strip_w",8)<44 || arr("strip_w",9)<20 || var("shape_w")<18 || var("vt_w1")<20) {
             std::cerr<<"Failure line "<<__LINE__<<" 720x440 strip cramped sharp="<<arr("strip_w",4)<<" depth="<<arr("strip_w",5)<<" mc="<<arr("strip_w",6)<<" ch="<<arr("strip_w",8)<<"\n"; return 1;
         }
         gc.pixels=pixels.data(); gc.pixel_width=1120; gc.pixel_height=680;
@@ -876,7 +1002,7 @@ int main() {
         if (s_cur<0) { click(int(arr("hx",0)), int(arr("hy",0))); }
         const int ps=int(var("selected"));
 
-        // 1. All 8 bottom-bar cards: single-click opens entry and parses plain & unit values
+        // 1. All 9 bottom-bar cards: single-click opens entry and parses plain & unit values
         if (!click_type(card_cx(0), bcy, "62%") || std::abs(ysfx_slider_get_value(p,0)-62.0)>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" click-type Depth 62%\n"; return 1;
         }
@@ -959,7 +1085,7 @@ int main() {
             std::cerr<<"Failure line "<<__LINE__<<" click-type Output -3.5 dB\n"; return 1;
         }
 
-        // 2. All 7 numeric cells in the per-point top strip: FREQ, THRESH, Q, LISTENS TO, SHARP, DEPTH, MAX CUT
+        // 2. All numeric cells in the per-point top strip: FREQ, THRESH, Q, Steepness, SHARP, DEPTH, MAX CUT
         if (!click_type(strip_cx(0), tcy, "3k") || std::abs(ysfx_slider_get_value(p,24+4*ps)-3000.0)>1e-2) {
             std::cerr<<"Failure line "<<__LINE__<<" strip FREQ 3k: "<<ysfx_slider_get_value(p,24+4*ps)<<"\n"; return 1;
         }
@@ -972,14 +1098,93 @@ int main() {
         if (!click_type(strip_cx(1), tcy, "-20") || std::abs(ysfx_slider_get_value(p,25+4*ps)-(-20.0))>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" strip THRESH -20: "<<ysfx_slider_get_value(p,25+4*ps)<<"\n"; return 1;
         }
+        // Threshold goes on below -36 dB: typed, dragged on the graph, undone, saved and opened again.
+        {
+            const int undo=int(var("undo_x")+var("undo_w")/2);
+            auto thr=[&](){ return ysfx_slider_get_value(p,25+4*ps)-arr("pt_thr_ext",ps); };
+            auto is=[&](const char* what,double v){ if (std::abs(thr()-v)<.01) return true; std::cerr<<"Threshold below -36: "<<what<<" gives "<<thr()<<", not "<<v<<"\n"; return false; };
+            bool ok=click_type(strip_cx(1), tcy, "-60") && is("-60 typed",-60);
+            click(undo,ty); ok=ok && is("undo",-20);
+            ok=ok && click_type(strip_cx(1), tcy, "-47.5") && is("-47.5 typed",-47.5);
+            auto* st=ysfx_save_state(p); click_type(strip_cx(1), tcy, "-10"); ok=ok && is("-10 typed",-10);
+            ysfx_load_state(p,st); ysfx_state_free(st); move(5,5); move(6,5); ok=ok && is("opened again",-47.5);
+            click_type(strip_cx(1), tcy, "-36"); move(5,5); move(6,5);
+            const int hx=int(arr("hx",ps)), hy=int(arr("hy",ps)), end=int(var("bottom"))-10;
+            now_s+=.55; move(hx,hy); move(hx,hy,1); for (int i=1;i<=20;++i) move(hx,hy+(end-hy)*i/20,1); move(hx,end); move(5,5);
+            if (thr()>-50) { std::cerr<<"Threshold below -36: a drag to the bottom gives "<<thr()<<"\n"; ok=false; }
+            click(undo,ty); ok=ok && is("undo of the drag",-36);
+            if (!ok || !click_type(strip_cx(1), tcy, "-20")) { std::cerr<<"Failure line "<<__LINE__<<" Threshold below -36 dB\n"; return 1; }
+            std::cout<<"Threshold down to -60 dB: typed, dragged, undo, saved OK\n";
+        }
         if (!click_type(strip_cx(2), tcy, "4.5") || std::abs(ysfx_slider_get_value(p,26+4*ps)-4.5)>1e-3) {
             std::cerr<<"Failure line "<<__LINE__<<" strip Q 4.5: "<<ysfx_slider_get_value(p,26+4*ps)<<"\n"; return 1;
         }
-        if (!click_type(strip_cx(3), tcy, "2.5 oct") || std::abs(ysfx_slider_get_value(p,218+ps)-2.5)>1e-3) {
-            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO 2.5 oct: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        // Listens to lives in the point's right-click menu: entries 18-22.
+        {
+            const int px=int(arr("hx",ps)), py=int(arr("hy",ps));
+            auto listens=[&](int item){
+                menu_item=item; now_s+=.55; move(px,py); move(px,py,ysfx_button_right); move(px,py,0); menu_item=0;
+                return double(ysfx_slider_get_value(p,218+ps));
+            };
+            for (auto [item,oct] : {std::pair{20,1.0},{21,2.0},{22,3.0},{19,0.0}})
+                if (std::abs(listens(item)-oct)>1e-3) { std::cerr<<"Failure line "<<__LINE__<<" Listens to menu "<<item<<": "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1; }
+            for (auto [text,oct] : {std::pair{"2.5 oct",2.5},{"off",0.0}}) {
+                listens(18);
+                if (int(var("entry"))!=219+ps) { std::cerr<<"Failure line "<<__LINE__<<" Listens to typing did not open: "<<var("entry")<<"\n"; return 1; }
+                type_str(text,13);
+                if (std::abs(ysfx_slider_get_value(p,218+ps)-oct)>1e-3) { std::cerr<<"Failure line "<<__LINE__<<" Listens to typed "<<text<<": "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1; }
+            }
         }
-        if (!click_type(strip_cx(3), tcy, "off") || std::abs(ysfx_slider_get_value(p,218+ps))>1e-3) {
-            std::cerr<<"Failure line "<<__LINE__<<" strip LISTENS TO off: "<<ysfx_slider_get_value(p,218+ps)<<"\n"; return 1;
+        // A new shelf starts at 12 dB/oct, and the bell made from it keeps that number.
+        {
+            const double before=ysfx_slider_get_value(p,186+ps);
+            const int undo=int(var("undo_x")+var("undo_w")/2);
+            auto val=[&](){ return double(ysfx_slider_get_value(p,186+ps)); };
+            auto put=[&](double v){ ysfx_slider_set_value(p,186+ps,v); move(5,5); move(6,5); };
+            auto pick=[&](int item,int x,int y){ menu_item=item; now_s+=.55; move(x,y); move(x,y,ysfx_button_right); move(x,y,0); menu_item=0; move(5,5); };
+            auto want=[&](const char* what,double v){ if (std::abs(val()-v)<1e-9) return true; std::cerr<<"Shelf start: "<<what<<" gives "<<val()<<", not "<<v<<"\n"; return false; };
+            const double at12=.422+1e-6*(181*100+12), at24=.422+1e-6*(181*100+36), new12=.463+1e-6*(181*100+12), new24=.463+1e-6*(181*100+36), steep=.02+.001*301;
+            bool ok=true;
+            for (int sh : {1,2}) {
+                put(0); click(shapeX(sh),tcy); ok=ok&&want("bell to shelf",sh+new12);
+                click(undo,ty); ok=ok&&want("undo",0);
+                click(shapeX(sh),tcy); click(shapeX(3-sh),tcy); ok=ok&&want("other shelf",3-sh+new12);
+                click(shapeX(0),tcy); ok=ok&&want("back to a bell",at12);
+                click(shapeX(sh),tcy); pick(3,strip_cx(12),cellY(12)); click(shapeX(0),tcy); ok=ok&&want("12 by hand on a shelf, then a bell",at12);
+                click(shapeX(sh),tcy); click(shapeX(0),tcy); ok=ok&&want("12 by hand on a bell",at12);
+                put(at24); click(shapeX(sh),tcy); ok=ok&&want("24 on a bell",sh+new24); click(shapeX(0),tcy); ok=ok&&want("24 back",at24);
+                put(steep); click(shapeX(sh),tcy); ok=ok&&want("steep bell",sh+new24);
+                // Double-click gives a shelf 12 dB/oct again
+                put(sh+new24); pick(2,strip_cx(12),cellY(12)); ok=ok&&want("6 from the list",sh+.463+1e-6*(181*100));
+                // The same two slopes in the point menu
+                { const int hx=int(arr("hx",ps)), hy=int(arr("hy",ps)); pick(16,hx,hy); ok=ok&&want("24 from the point menu",sh+new24); pick(15,hx,hy); ok=ok&&want("12 from the point menu",sh+new12); }
+            }
+            if (!ok) { std::cerr<<"Failure line "<<__LINE__<<" new shelf Steepness\n"; return 1; }
+            put(before);
+            std::cout<<"New shelves start at 12 dB/oct OK\n";
+        }
+        // A right-click on Steepness opens its list. Q and Steepness are two sliders: a drag on one leaves the other alone.
+        {
+            const double before=ysfx_slider_get_value(p,186+ps);
+            const int sx=strip_cx(12), sy=cellY(12);
+            const std::pair<int,double> list[]={{2,6},{3,12},{4,24},{5,48},{6,96}};
+            for (auto [item,slope] : list) {
+                menu_item=item; now_s+=.55; move(sx,sy); move(sx,sy,ysfx_button_right); move(sx,sy,0); menu_item=0;
+                const double v=ysfx_slider_get_value(p,186+ps), a=std::abs(v-std::round(v));
+                const double read=(int(std::lround((a-(a>.4629?.463:.422))*1e6))%181)*.5+6;
+                if (a<.42 || std::abs(read-slope)>1e-9) { std::cerr<<"Failure line "<<__LINE__<<" Steepness list "<<item<<" stored "<<v<<" reads "<<read<<"\n"; return 1; }
+            }
+            for (int shape : {0,1,2}) {
+                click(shapeX(shape),tcy); menu_item=3; now_s+=.55; move(sx,sy); move(sx,sy,ysfx_button_right); move(sx,sy,0); menu_item=0;
+                const auto q=[&]{ return double(ysfx_slider_get_value(p,26+4*ps)); }; const auto code=[&]{ return double(ysfx_slider_get_value(p,186+ps)); };
+                const double q0=q(), c0=code();
+                now_s+=.55; move(sx,sy); move(sx,sy,1); move(sx+24,sy,1); move(sx+24,sy,0);
+                const double c1=code(), q1=q();
+                now_s+=.55; move(strip_cx(2),tcy); move(strip_cx(2),tcy,1); move(strip_cx(2)+24,tcy,1); move(strip_cx(2)+24,tcy,0);
+                if (c1==c0 || q1!=q0 || q()==q1 || code()!=c1) { std::cerr<<"Failure line "<<__LINE__<<" Q and Steepness on shape "<<shape<<": code "<<c0<<" "<<c1<<" "<<code()<<", Q "<<q0<<" "<<q1<<" "<<q()<<"\n"; return 1; }
+                ysfx_slider_set_value(p,26+4*ps,q0);
+            }
+            ysfx_slider_set_value(p,186+ps,before); move(5,5);
         }
         if (!click_type(strip_cx(4), tcy, "51%")) {
             std::cerr<<"Failure line "<<__LINE__<<" strip SHARP 51% open failed\n"; return 1;
@@ -996,7 +1201,7 @@ int main() {
         const double base=std::round(ysfx_slider_get_value(p,186+ps));
         for(auto v:{std::pair{"48.5",85},std::pair{"49",86},std::pair{"100",180},std::pair{"3",0}}) {
             const double tag=.422+1e-6*(181*102+v.second);
-            if(!click_type(strip_cx(12), tcy, v.first) ||
+            if(!click_type(strip_cx(12), cellY(12), v.first) ||
                std::abs(ysfx_slider_get_value(p,186+ps)-(base+(base==8?-tag:tag)))>5e-7) {
                 std::cerr<<"Steepness edit failed "<<v.first<<"\n"; return 1;
             }
@@ -1086,7 +1291,167 @@ int main() {
         if (max_arr("bars")<-40 || min_arr("cuts")>-1.0) {
             std::cerr<<"Failure line "<<__LINE__<<" freeze across stop\n"; return 1;
         }
+        // Double-click on a held peak adds a point there, also right after a drag. The peak line is still on screen here.
+        {
+            int k=1; for (int i=1;i<239;++i) if (arr("peaks",i)>arr("peaks",k)) k=i;
+            const int px=int(arr("band_x",k)); int py=-1;
+            for (int y=int(var("top"))+4;y<int(var("bottom")) && py<0;++y) { move(px,y); if (var("grab")>=0) py=y+3; }
+            auto points=[&](){ int n=0; for (int i=0;i<32;++i) n+=ysfx_slider_get_value(p,23+4*i)>.5; return n; };
+            const int sx=int(arr("card_x",0)+arr("card_w",0)/2); const double depth=ysfx_slider_get_value(p,0);
+            now_s+=.55; move(sx,bcy,1); move(sx+20,bcy,1); move(sx+20,bcy,0);
+            const int before=points();
+            now_s+=.55; move(px,py); move(px,py,1); move(px,py,0); now_s+=.12; move(px,py,1); move(px,py,0);
+            if (py<0 || ysfx_slider_get_value(p,0)==depth || points()!=before+1) {
+                std::cerr<<"Failure line "<<__LINE__<<" double-click on a held peak after a drag: y "<<py<<", points "<<before<<" to "<<points()<<"\n"; return 1;
+            }
+            std::cout<<"Double-click on a held peak after a drag adds a point OK\n";
+        }
         std::cout<<"Display fade after stop and freeze hold OK\n";
+    }
+
+    // Lift: its own side of the window. Every way of setting it, undo, A / B, presets, saved projects and the picture.
+    {
+        const bool native=ysfx_slider_exists(p,347);
+        auto lift=[&](int k)->double{
+            if (native || k<5) return ysfx_slider_get_value(p,(native?347:251)+k);
+            ysfx_real r=0; ysfx_read_vmem(p,uint32_t(var("lift_v"))+k,&r,1); return r; };
+        auto all=[&]{ std::vector<double> v; for (int k=0;k<38;++k) v.push_back(lift(k)); return v; };
+        auto cuts=[&]{ std::vector<double> v; for (int i=0;i<250;++i) v.push_back(ysfx_slider_get_value(p,i)); return v; };
+        auto same=[&](const std::vector<double>& a,const std::vector<double>& b,double tol){ for (size_t i=0;i<a.size();++i) if (std::abs(a[i]-b[i])>tol) return false; return true; };
+        auto key=[&](uint32_t k){ now_s+=.04; ysfx_gfx_add_key(p,0,k,true); ysfx_gfx_add_key(p,0,k,false); ysfx_gfx_run(p); };
+        auto wheel=[&](int x,int y,double n){ now_s+=.6; move(x,y); ysfx_gfx_update_mouse(p,0,x,y,0,n,0); ysfx_gfx_run(p); now_s+=.6; move(x,y); };
+        auto press=[&](int x,int y,int mod){ now_s+=.6; for (int b:{0,1,0}) { ysfx_gfx_update_mouse(p,mod,x,y,b,0,0); ysfx_gfx_run(p); } now_s+=.04; ysfx_gfx_run(p); };
+        auto pull=[&](int x,int y,int dx,int dy,int mod){ now_s+=.6; ysfx_gfx_update_mouse(p,mod,x,y,0,0,0); ysfx_gfx_run(p);
+            for (int i=0;i<=5;++i) { now_s+=.04; ysfx_gfx_update_mouse(p,mod,x+dx*i/5,y+dy*i/5,1,0,0); ysfx_gfx_run(p); }
+            ysfx_gfx_update_mouse(p,mod,x+dx,y+dy,0,0,0); ysfx_gfx_run(p); now_s+=.04; ysfx_gfx_run(p); };
+        auto twice=[&](int x,int y){ press(x,y,0); move(x,y,1); move(x,y); now_s+=.04; ysfx_gfx_run(p); };
+        auto side=[&](int which){ press(int(var("sw_x"))+10,int(var("bar_y_top")+var("bar_h")*(which?.75:.25)),0); };
+        auto card=[&](int j){ return int(arr("lcard_x",j)+arr("lcard_w",j)/2); };
+        auto cell=[&](int j){ return int(arr("strip_x",j)+arr("strip_w",j)/2); };
+        auto undo=[&]{ press(int(var("undo_x")+var("undo_w")/2),ty,0); };
+        auto redo=[&]{ press(int(var("redo_x")+var("undo_w")/2),ty,0); };
+        auto type=[&](int x,int y,const char* s){ press(x,y,0); for (;*s;++s) key(uint32_t(*s)); key(13); now_s+=.04; ysfx_gfx_run(p); };
+        auto px=[&](int i){ return int(arr("lift_x",i)); };
+        auto py=[&](int i){ return int(arr("lift_h",i)); };
+        auto near=[](double a,double b){ return std::abs(a-b)<.02; };
+        const int bcy=int(var("bar_y_top")+var("bar_h")/2);
+#define LIFT(what,...) if (!(__VA_ARGS__)) { std::cerr<<"Failure line "<<__LINE__<<" Lift "<<what<<"\n"; return 1; }
+        move(5,5); now_s+=1; move(5,5);
+        const auto fresh=all(), before=cuts();
+        LIFT("is not off by default",lift(0)==0 && var("lift_ui")==0)
+        side(1); LIFT("switch",var("lift_ui")==1 && all()==fresh && cuts()==before)
+        now_s+=1; int cards[]={62,63,64,65,66,67,77,78,5,6};
+        auto help=[&](int x,int y,int id){ move(x,y); seen.insert(id); return int(var("cur_help_id"))==id; };
+        for (int j=0;j<10;++j) LIFT("help of card "<<j,help(card(j),bcy,cards[j]))
+        LIFT("help of a point",help(px(2),py(2),68))
+        LIFT("help of the Lift readout",help(int(var("badge_x")+var("cut_badge_w")/2),sty,71))
+        LIFT("help of the Sat readout",help(int(var("gfx_w")-var("pad")-var("sat_badge_w")/2),sty,76))
+        LIFT("help of the switch",help(int(var("sw_x"))+10,bcy,61))
+        // Cards (10 cards: Max lift, Floor, Speed, Give back, Sharpness, Strength, Knee, Type, Mix, Output)
+        pull(card(0),bcy,40,0,0); const double dragged=lift(0); LIFT("drag",dragged>2 && dragged<8)
+        undo(); LIFT("undo",lift(0)==0) redo(); LIFT("redo",lift(0)==dragged)
+        type(card(0),bcy,"off"); LIFT("typed off",lift(0)==0)
+        wheel(card(0),bcy,1); LIFT("wheel",near(lift(0),.5))
+        type(card(0),bcy,"20"); LIFT("typed above the range",lift(0)==9)
+        twice(card(0),bcy); LIFT("double-click",lift(0)==0)
+        type(card(0),bcy,"6 dB"); LIFT("typed 6 dB",near(lift(0),6))
+        const struct { int card,k; const char* text; double want; } typed[]={{1,29,"-60",-60},{2,1,"35 ms",69.897},{3,3,"80%",80},{4,2,"40",40},{5,4,"6 dB",6},{6,36,"50%",50}};
+        for (auto& t:typed) { type(card(t.card),bcy,t.text); LIFT("typed "<<t.text<<": "<<lift(t.k),near(lift(t.k),t.want)) twice(card(t.card),bcy); LIFT("reset of card "<<t.card,near(lift(t.k),fresh[size_t(t.k)])) }
+        // Strength drag, wheel, undo/redo, negative dB typing
+        pull(card(5),bcy,30,0,0); const double str_d=lift(4); LIFT("Strength drag",str_d>1 && str_d<12)
+        undo(); LIFT("Strength undo",near(lift(4),0)) redo(); LIFT("Strength redo",near(lift(4),str_d))
+        type(card(5),bcy,"-4.5 dB"); LIFT("Strength typed -4.5 dB",near(lift(4),-4.5))
+        wheel(card(5),bcy,1); LIFT("Strength wheel",near(lift(4),-4.0))
+        twice(card(5),bcy); LIFT("Strength reset",near(lift(4),0))
+        // Knee drag, wheel, undo/redo
+        pull(card(6),bcy,20,0,0); const double knee_d=lift(36); LIFT("Knee drag",knee_d>30 && knee_d<100)
+        undo(); LIFT("Knee undo",near(lift(36),25)) redo(); LIFT("Knee redo",near(lift(36),knee_d))
+        wheel(card(6),bcy,-1); LIFT("Knee wheel",knee_d-lift(36)>1 && knee_d-lift(36)<3)
+        twice(card(6),bcy); LIFT("Knee reset",near(lift(36),25))
+        // Type switch (Voice = 0, Full mix = 1)
+        const int ty_voice=int(var("bar_y_top")+var("type_mid_y"))-10;
+        const int ty_full=int(var("bar_y_top")+var("type_mid_y"))+10;
+        press(card(7),ty_full,0); LIFT("Type Full mix",lift(37)==1)
+        undo(); LIFT("Type undo",lift(37)==0) redo(); LIFT("Type redo",lift(37)==1)
+        press(card(7),ty_voice,0); LIFT("Type Voice",lift(37)==0)
+        press(card(7),ty_full,0); press(card(7),ty_full,4); LIFT("Type Alt-reset",lift(37)==0)
+        // Points
+        const int line=int(var("bottom")-1-var("height")*.055*6);
+        pull(px(2),py(2),80,0,0); LIFT("point sideways",lift(14)>900 && lift(15)==9) undo(); LIFT("point undo",near(lift(14),650))
+        pull(px(2),py(2),0,60,0); const double low=lift(15); LIFT("point down",low>2.5 && low<5 && near(lift(14),650))
+        twice(px(2),py(2)); LIFT("point follows Max lift again",lift(15)==9)
+        wheel(px(2),py(2),1); LIFT("wheel over a point",lift(16)>.85) undo();
+        pull(px(2),py(2),0,-40,2); LIFT("Ctrl-drag",lift(16)>1.1 && lift(15)==9) undo();
+        press(px(2),py(2),4); LIFT("Alt-click",lift(13)==2) undo(); LIFT("Alt-click undo",lift(13)==1)
+        pull(150,line,0,40,0); LIFT("Max lift line",lift(0)>3 && lift(0)<5) undo(); LIFT("line undo",near(lift(0),6))
+        press(px(2),py(2),0); LIFT("select",var("lsel")==2)
+        const int tcy=int(var("tray_y"))+20;
+        LIFT("help of point Saturation",help(cell(4),tcy,75))
+        type(cell(0),tcy,"1.2k"); LIFT("strip Freq",near(lift(14),1200)) type(cell(1),tcy,"3.5"); LIFT("strip Amount",near(lift(15),3.5)) type(cell(2),tcy,"1.5"); LIFT("strip Q",near(lift(16),1.5))
+        // Per-point Saturation slider (cell 4, id 630+lsel)
+        pull(cell(4),tcy,40,0,0); const double sat_d=lift(32); LIFT("strip Saturation drag",sat_d>15 && sat_d<80)
+        undo(); LIFT("strip Saturation undo",near(lift(32),0)) redo(); LIFT("strip Saturation redo",near(lift(32),sat_d))
+        type(cell(4),tcy,"65%"); LIFT("strip Saturation typed 65%",near(lift(32),65))
+        wheel(cell(4),tcy,1); LIFT("strip Saturation wheel",near(lift(32),67))
+        type(cell(4),tcy,"off"); LIFT("strip Saturation typed off",near(lift(32),0))
+        type(cell(4),tcy,"40"); twice(cell(4),tcy); LIFT("strip Saturation double-click reset",near(lift(32),0))
+        // Tab cycles FREQ -> AMOUNT -> Q -> SATURATION -> FREQ
+        press(cell(0),tcy,0); key(9); LIFT("Tab Freq->Amount",int(var("entry"))==615)
+        key(9); LIFT("Tab Amount->Q",int(var("entry"))==616)
+        key(9); LIFT("Tab Q->Saturation",int(var("entry"))==632)
+        key(9); LIFT("Tab Saturation->Freq",int(var("entry"))==614)
+        key(27);
+        press(cell(9),tcy,0); LIFT("Listen",var("solo_slot")==34) press(cell(9),tcy,0); LIFT("Listen off",var("solo_slot")==-1)
+        const double hz=lift(14); key(ysfx_key_left); LIFT("arrow left",lift(14)<hz) key(ysfx_key_down); LIFT("arrow down",near(lift(15),3))
+        key(ysfx_key_delete); LIFT("Delete key",lift(13)==0) undo(); LIFT("undo of Delete",lift(13)==1)
+        press(px(2),py(2),0); press(cell(11),tcy,0); LIFT("strip delete",lift(13)==0)
+        twice(600,480); LIFT("double-click adds a point",lift(13)==1)
+        // The line itself takes new points, like the gold line. Only the number at the right switches Lift off.
+        press(px(5),py(5),0); key(ysfx_key_delete); twice(330,int(var("bottom")-1-var("height")*.055*6)); LIFT("double-click on the line adds a point",lift(25)==1 && lift(27)==9 && near(lift(0),6))
+        press(330,int(var("bottom")-1-var("height")*.055*6),4); LIFT("Alt-click on the line",near(lift(0),6)) if (lift(25)!=1) undo();
+        LIFT("moved a Cut setting",cuts()==before)
+        // Saturation belongs to a point: it goes with a deleted one, and undo brings it back.
+        for (int i=0;i<6;++i) if (native) ysfx_slider_set_value(p,377+i,10*i+5);
+        if (!native) { auto* st=ysfx_save_state(p); for (int i=0;i<6;++i) { const float v=float(10*i+5); std::memcpy(st->data+st->data_size-(8-i)*sizeof v,&v,sizeof v); } ysfx_load_state(p,st); ysfx_state_free(st); }
+        now_s+=.1; move(5,5); LIFT("Saturation from a project",lift(30)==5 && lift(35)==55)
+        press(px(1),py(1),0); key(ysfx_key_delete); LIFT("Saturation of a deleted point",lift(31)==0 && lift(32)==25) undo(); LIFT("undo brings Saturation back",lift(31)==15)
+        // The two banks keep their own Lift and Saturation, also through a saved project.
+        const auto mine=all(); auto other_bank=[&]{ press(int(var("ab_x")+var("ab_w")*(var("bank_b") ? .25 : .75)),ty,0); };
+        other_bank(); type(card(0),bcy,"2"); type(card(5),bcy,"4"); const auto theirs=all();
+        other_bank(); LIFT("first bank",same(all(),mine,1e-6))
+        auto* saved=ysfx_save_state(p); type(card(0),bcy,"0"); pull(px(1),py(1),50,50,0);
+        ysfx_load_state(p,saved); ysfx_state_free(saved); now_s+=.1; move(5,5); LIFT("saved project",same(all(),mine,1e-4))
+        other_bank(); LIFT("second bank of a saved project",same(all(),theirs,1e-4))
+        // A voice drops by 18 dB: the picture must move with the sound, without any help from the mouse, and rest after stop.
+        type(card(0),bcy,"9"); now_s+=1; move(5,5);
+        ysfx_time_info_t playing_t{120,1,0,0,{4,4}}; ysfx_set_time_info(p,&playing_t);
+        std::vector<double> ch(512); long at=0;
+        auto sing=[&](double sec,double gain){
+            for (const long end=at+long(sec*48000);at<end;) {
+                for (auto& s:ch) { s=0; const double open=std::clamp(1.5+3*std::sin(6*M_PI*double(at)/48000),0.,1.);   // three syllables a second
+                    for (int k=1;k<30;++k) s+=gain*open*std::sin(2*M_PI*140*k*double(at)/48000+k*k)/k; ++at; }
+                std::vector<double> right=ch; double* io[2]={ch.data(),right.data()};
+                ysfx_process_double(p,io,io,2,2,512); now_s+=512/48000.0;
+                if (at/512%4==0) ysfx_gfx_run(p);
+            }
+        };
+        *ysfx_find_var(p,"freeze")=0;   // the freeze check above leaves the display held
+        ysfx_slider_set_value(p,1,28);   // no cut, so only Lift works
+        press(px(1),py(1),0); type(cell(4),tcy,"100"); move(5,5); now_s+=1; move(5,5);
+        auto strip=[&]{ const int x0=int(var("now_x")),x1=x0+int(var("now_w")),y0=int(var("tools_y")); std::vector<uint8_t> v; for (int y=y0;y<y0+int(var("tool_h"));++y) v.insert(v.end(),&pixels[size_t(4*(y*1120+x0))],&pixels[size_t(4*(y*1120+x1))]); return v; };
+        const auto still=strip();
+        sing(2.1,.1); const double loud=var("max_lift"); sing(.45,.0126); LIFT("live numbers of the point stand still",var("now_w")>50 && strip()!=still) const double quiet=var("max_lift"); const double sat_peak=var("held_sat");
+        ysfx_set_time_info(p,&stopped); for (int i=0;i<80;++i) { now_s+=.033; ysfx_gfx_run(p); }
+        LIFT("picture: loud "<<loud<<", quiet "<<quiet<<", sat "<<sat_peak<<", stopped "<<var("max_lift")<<"/"<<var("held_sat"),quiet>loud+2 && quiet>3 && quiet<=9.01 && sat_peak>-80 && var("max_lift")<.05 && var("held_sat")<-83.5)
+        // A preset keeps Lift. Init starts it over.
+        const double kept=lift(0); const int prx=int(var("pre_x")+var("pre_w"))-12;
+        press(prx,ty,0); LIFT("another preset changed it",lift(0)==kept)
+        for (int i=0;i<40 && lift(0)!=0;++i) press(prx,ty,0);
+        LIFT("Init",same(all(),fresh,1e-4))
+        ysfx_slider_set_value(p,native?282:250,0);   // Init keeps the Filter that a preset chose
+        side(0); LIFT("switch back",var("lift_ui")==0)
+#undef LIFT
+        std::cout<<"Lift: switch, cards, points, Saturation, Strength, Knee, Type, keys, typing, undo, A / B, presets, saved projects and picture OK\n";
     }
 
     // v1 checks: 3-type menu (Heron/Canopy/Swallow) and Knee range 0..24 dB

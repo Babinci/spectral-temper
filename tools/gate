@@ -167,6 +167,7 @@ class Gate:
         self.env = {k: v for k, v in saved.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"HOME": str(home)}
         try:
             self.take(self.run(tool, "names"))
+            self.take(self.run(tool, "edits"))
             self.lives(tool, {"quick": 45, "full": 300, "nightly": 3000, "prove": 15}[self.tier], "lives")
         finally:
             self.env = saved
@@ -196,6 +197,9 @@ class Gate:
                   "null": [("null", js, native, s) for s in shard],
                   "steepness": [("steepness", js, native, s) for s in shard],
                   "edge": [("edge", js, native, s) for s in shard],
+                  "shelf": [("shelf", js, native, s) for s in shard],
+                  "several": [("several", js, native, s) for s in shard],
+                  "lift": [("lift", js, native, s) for s in shard],
                   "isolation": [("isolation", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in wide],
                   "other": [("other", f, s) for f in ((native,) if self.tier == "quick" else (js, native)) for s in shard],
                   "clicks": [("clicks", native, s) for s in wide],
@@ -317,8 +321,8 @@ def copy_tree(commit, target):
         for f in (os.fsdecode(f) for f in files if f):
             if (ROOT / f).is_file():
                 (target / f).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / f, target / f)
-    shutil.copytree(E2E, target / "tests/e2e", dirs_exist_ok=True)
+                shutil.copy(ROOT / f, target / f)
+    shutil.copytree(E2E, target / "tests/e2e", dirs_exist_ok=True, copy_function=shutil.copy)
     cmake = target / "tests/CMakeLists.txt"
     if "add_subdirectory(e2e)" not in cmake.read_text():
         with open(cmake, "a") as f:
@@ -330,10 +334,11 @@ def prove(build, env, only):
     sys.path.insert(0, str(E2E))
     from seeded import BUGS
     place, rows = build / "prove", []
+    copy_tree(None, place / "src")
     for bug in BUGS:
         if only and bug["name"] not in only:
             continue
-        copy_tree(None, place / "src")
+        clean = {}
         for file, old, new in bug["edits"]:
             path = place / "src" / file
             text = path.read_text()
@@ -341,6 +346,7 @@ def prove(build, env, only):
                 print(f"FAIL {bug['name']} | the code moved on: update its entry in tests/e2e/seeded.py ({text.count(old)} matches in {file})")
                 rows.append((bug["name"], bug["stage"], False, "seed no longer fits", 0))
                 break
+            clean.setdefault(path, text)
             path.write_text(text.replace(old, new))
         else:
             t = time.monotonic()
@@ -349,6 +355,9 @@ def prove(build, env, only):
             hits = [d for s, d in g.failed if s == bug["stage"] and re.search(bug["expect"], d)]
             rows.append((bug["name"], bug["stage"], bool(hits), (hits or [d for _, d in g.failed] or ["nothing noticed"])[0], time.monotonic() - t))
             print(f"{'PASS' if hits else 'FAIL'} {bug['name']} | {rows[-1][3][:300]}", flush=True)
+        # Written again, not copied with its old date: otherwise the build keeps what it made from this bug.
+        for path, text in clean.items():
+            path.write_text(text)
     shutil.rmtree(place / "src", ignore_errors=True)
     print(f"\n{'Seeded bug':<52} {'Stage':<12} {'Caught':<7} {'Time':>5}")
     for name, stage, ok, _, t in rows:

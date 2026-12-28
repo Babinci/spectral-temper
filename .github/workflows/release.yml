@@ -305,4 +305,5 @@ jobs:
           python3 packaging/check-release.py "$tag" dist
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" "${how[@]}" "${pre[@]}" --title "Spectral Temper $tag" --notes-file ../docs/RELEASE-NOTES.md
+          # A draft: nobody is offered the files before they are downloaded, checked and published by hand.
+          gh release create "$tag" ./* --draft --repo "$GITHUB_REPOSITORY" "${how[@]}" "${pre[@]}" --title "Spectral Temper $tag" --notes-file ../docs/RELEASE-NOTES.md

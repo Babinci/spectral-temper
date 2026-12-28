@@ -20,10 +20,10 @@ Architecture, permanent compatibility invariants, gate checks, and release proce
    - CLAP ID: `com.babinci.spectralflexshaper`
    - Windows installer `AppId`: `com.babinci.spectralflexshaper`
    - JSFX path: `Effects/Spectral Flex Shaper.jsfx`
-   - Keep the first 250 shared controls in order. Filter type is slider 251 in JSFX. In native formats sfs251–sfs282 hold per-point Max cut and sfs283 holds Filter type. Append any new slots.
+   - Keep the first 250 shared controls in order. Filter type is slider 251 in JSFX. In native formats sfs251–sfs282 hold per-point Max cut, sfs283 holds Filter type and sfs284–sfs315 hold per-point Edge. Append any new slots.
    - Trailing state chunk tags: `SFSW`, `SFSC`, `SFSD`.
 2. **Audio comparisons** • For UI and packaging changes, require identical output within each format. Test saved settings, reported delay and native versus JSFX audio. Document intentional audio differences in `tests/e2e/baseline.txt`.
-3. **Shim C ABI (`SFS_SHIM_ABI`):** Currently `3u` (`src/EngineApi.h`, `src/native/engine-abi.txt`). Keep `SFS_SHIM_ABI` unchanged unless the C boundary struct changes; never unwind C++ exceptions across `extern "C"` boundaries (`src/EngineLib.cpp`), especially because Windows binaries link MSVC `/MT` statically. Run `python3 src/engine_abi.py accept` after backwards-compatible comment edits to `src/EngineApi.h`.
+3. **Shim C ABI (`SFS_SHIM_ABI`):** Currently `4u` (`src/EngineApi.h`, `src/native/engine-abi.txt`). Keep `SFS_SHIM_ABI` unchanged unless the C boundary struct changes; never unwind C++ exceptions across `extern "C"` boundaries (`src/EngineLib.cpp`), especially because Windows binaries link MSVC `/MT` statically. Run `python3 src/engine_abi.py accept` after backwards-compatible comment edits to `src/EngineApi.h`.
 4. **Windows self-contained builds:** Windows binaries link MSVC statically (`/MT`) via `CMAKE_MSVC_RUNTIME_LIBRARY` so they run on a fresh Windows install with no external `MSVCP140` / `VCRUNTIME140` imports (enforced in CI by `packaging/check-win-imports.py`).
 5. **Privacy & zero background telemetry:** Clicking **Updates** never starts a network request; checks run only when explicitly clicked (or if the user opts into **Check when the plugin opens**). Never embed tokens or send audio, settings, project names, or machine IDs.
 

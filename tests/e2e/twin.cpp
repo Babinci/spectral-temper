@@ -72,7 +72,6 @@ void material(long pos,double rate,double& l,double& r){
 
 // ------------------------------------------------------------------ one plug-in in one host
 const char* const view_settings[]={"more","guide","carved","flat","hide_peaks","show_gr_hold","head","end_hist"};   // the editor's own view and undo list, not part of a project
-double allowed=0;   // largest sound difference a trial accepts; above 0 only while judge() repeats a listed case
 std::map<std::string,int> known;   // tests/e2e/known.txt: open cosmetic findings, and how often each was seen
 struct Host {
   Fx fx; double rate=48000,next_frame=0; int block=512; bool playing=false,open=false; long position=0;
@@ -144,10 +143,7 @@ struct Host {
   std::unique_ptr<ysfx_state_t,decltype(&ysfx_state_free)> save(){ return {ysfx_save_state(fx.p),ysfx_state_free}; }
   void step(const Step& s){
     const auto& o=s.op;
-    if(o=="older"){   // a project from before 1.6.1: its start values and the Cut curtain view
-      for(auto [n,v]:{std::pair{2,22.},{14,18.},{26,-8.},{30,-10.},{34,-10.}}) fx.set(n,v);
-      if(auto* c=fx.var("carved")) *c=0; }
-    else if(o=="play") transport(true); else if(o=="stop") transport(false);
+    if(o=="play") transport(true); else if(o=="stop") transport(false);
     else if(o=="seek") position=(long)(s.arg(0)*rate);
     else if(o=="rate"){ rate=s.arg(0,48000); start(); }
     else if(o=="block"){ block=(int)s.arg(0,512); start(); }
@@ -207,10 +203,10 @@ Verdict live(const std::string& script,const Life& life,Scene* out=nullptr){
   t.position=-lead_in; t.transport(true); t.start(); t.window(true); for(auto& [n,x]:view) *t.fx.var(n.c_str())=x;
   Scene b=scene(t,2);
   if(!t.broken.empty()) return {t.broken+" (in a brand-new instance)",{},{},0};
-  for(int i=0;i<347;i++) if(ysfx_slider_exists(v.fx.p,i) && ysfx_slider_get_value(v.fx.p,i)!=ysfx_slider_get_value(t.fx.p,i)) return {"setting lost by save and load: parameter "+std::to_string(i+1),{},{},0};
+  for(int i=0;i<283;i++) if(ysfx_slider_exists(v.fx.p,i) && ysfx_slider_get_value(v.fx.p,i)!=ysfx_slider_get_value(t.fx.p,i)) return {"setting lost by save and load: parameter "+std::to_string(i+1),{},{},0};
   if(a.delay!=b.delay) return {"reported delay: "+std::to_string(a.delay)+" samples, a new instance reports "+std::to_string(b.delay),{},{},0};
   double peak=0; size_t first=0; for(size_t i=a.audio.size();i-->0;) if(a.audio[i]!=b.audio[i]){ peak=std::max(peak,std::abs(a.audio[i]-b.audio[i])); first=i; }
-  if(peak>allowed) return {"sound: differs from a new instance by "+std::to_string(20*std::log10(peak))+" dBFS from "+std::to_string(first/1024*512/48000.)+" s",{},{},0};
+  if(peak>0) return {"sound: differs from a new instance by "+std::to_string(20*std::log10(peak))+" dBFS from "+std::to_string(first/1024*512/48000.)+" s",{},{},0};
   for(size_t f=0;f<a.frames.size();f++) if(const int n=different(a.frames[f],b.frames[f])) return {"picture: "+std::to_string(n)+" pixels differ from a new instance, in "+where(a.frames[f],b.frames[f],v.w),a.frames[f],b.frames[f],v.w};
   // With Threshold at its ceiling the plug-in is a plain delay of exactly the length it reports.
   v.transport(false); v.run(.1); for(auto [id,x]:Params{{2,28},{5,100},{6,0},{153,0},{23,0}}) v.fx.set(id,x); if(auto* p=v.fx.var("lab_bypass")) *p=0;
@@ -230,17 +226,12 @@ Verdict trial(const Scripts& s,const Life& life){
 
 // ------------------------------------------------------------------ random lives
 Life random_life(uint32_t seed){
-  std::mt19937 g(seed),shelves(seed+7919); auto real=[&](double a,double b){ return std::uniform_real_distribution<double>(a,b)(g); }; auto whole=[&](int a,int b){ return std::uniform_int_distribution<int>(a,b)(g); };
+  std::mt19937 g(seed); auto real=[&](double a,double b){ return std::uniform_real_distribution<double>(a,b)(g); }; auto whole=[&](int a,int b){ return std::uniform_int_distribution<int>(a,b)(g); };
   auto r2=[](double v){ return std::round(v*100)/100; };
   Life l; int w=1120,h=680; const int steps=whole(3,16);
   auto xy=[&](std::vector<double>& a){ const int area=whole(0,9); a.push_back(area<6?whole(47,w-63):whole(0,w-1)); a.push_back(area<6?whole(80,h-110):area==6?whole(0,47):area==7?whole(50,78):whole(h-110,h-1)); };
   auto point=[&]{ const int j=whole(0,31); l.push_back({"set",{24.+4*j,1}}); l.push_back({"set",{25.+4*j,std::round(20*std::pow(1000,real(0,1)))}}); l.push_back({"set",{26.+4*j,r2(real(-30,12))}}); l.push_back({"set",{27.+4*j,r2(std::pow(10,real(-.5,1.5)))}});
-    if(whole(0,1)){ double b=whole(0,8); if(!whole(0,2)){ const double e=.02+.001*whole(0,401); b=b==8?b-e:b+e; } l.push_back({"set",{187.+j,b}}); } if(!whole(0,3)) l.push_back({"set",{219.+j,r2(real(0,6))}});
-    // A shelf as the window makes it: its own Sharp and Steepness, and an Edge. Own dice, so the other steps stay the same.
-    if(shelves()%3==0){ const int shape=std::array<int,6>{1,2,4,5,7,8}[shelves()%6]; const double tag=.463+1e-6*(181*(shelves()%201)+shelves()%181);
-      l.push_back({"set",{187.+j,shape==8?shape-tag:shape+tag}}); l.push_back({"set",{2001.+j,(double)(5*(shelves()%21))}});
-      if(shelves()%3==0){ l.push_back({"set",{26.+4*j,-36}}); l.push_back({"set",{3001.+j,.5*(shelves()%49)}}); } } };
-  if(seed%2) l.push_back({"older",{}});
+    if(whole(0,1)){ double b=whole(0,8); if(!whole(0,2)){ const double e=.02+.001*whole(0,401); b=b==8?b-e:b+e; } l.push_back({"set",{187.+j,b}}); } if(!whole(0,3)) l.push_back({"set",{219.+j,r2(real(0,6))}}); };
   if(whole(0,3)) l.push_back({"open",{}});
   for(int i=0;i<steps;i++) switch(whole(0,21)){
     case 0: case 1: l.push_back({"play",{}}); break;
@@ -287,9 +278,6 @@ int main(int argc,char** argv) try {
     Life l=life; auto v=trial(s,l);
     if(v.what.empty()){ if(mode!="fuzz") std::printf("PASS %s | %zu steps\n",name.c_str(),l.size()); return; }
     if(cut){ l=shrink(s,l,v.what); v=trial(s,l); }
-    // A listed sound case: exactly these steps, and every other check of the trial must still pass.
-    if(auto k=known.find("sound below -200 dBFS after: "+text(l)); k!=known.end()){
-      allowed=1e-10; const auto again=trial(s,l); allowed=0; if(again.what.empty()){ k->second++; return; } v=again; }
     std::printf("FAIL %s | %s | %s\n",name.c_str(),v.what.c_str(),text(l).c_str()); failures++;
     if(v.w){ std::string f=name; for(char& c:f) if(!isalnum((unsigned char)c)) c='-'; ppm(dir+"/"+f+".veteran.ppm",v.veteran,v.w); ppm(dir+"/"+f+".new.ppm",v.twin,v.w); } };
   if(mode=="fuzz"){ const uint32_t first=(uint32_t)std::stoul(argv[5]); const int count=argc>6?std::stoi(argv[6]):1;
@@ -297,12 +285,7 @@ int main(int argc,char** argv) try {
     if(!failures) std::printf("PASS lives %u to %u | %d random lives end like a new instance\n",first,first+count-1,count); }
   else if(mode=="once") judge("life",parse(argv[5]),false);
   else if(mode=="replay"){ std::ifstream in(argv[5]); require(bool(in),"cannot read the regressions"); std::string line;
-    int si=0,sc=1;
-    if(argc>6){ const std::string sh=argv[6]; const auto sl=sh.find('/'); require(sl!=std::string::npos,"bad shard");
-      si=std::stoi(sh); sc=std::stoi(sh.substr(sl+1)); require(sc>0 && si>=0 && si<sc,"bad shard"); }
-    long seen=0;
     while(std::getline(in,line)){ const auto bar=line.find('|'); if(line.empty() || line[0]=='#' || bar==std::string::npos) continue;
-      if(seen++%sc!=si) continue;
       std::string name=line.substr(0,bar); while(!name.empty() && name.back()==' ') name.pop_back(); judge(name,parse(line.substr(bar+1)),false); } }
   else require(false,"unknown mode "+mode);
   for(auto& [line,count]:known) if(count) std::printf("KNOWN %s | seen %d times\n",line.c_str(),count);

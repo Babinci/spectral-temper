@@ -27,19 +27,6 @@ def transform(s):
         s, count = re.subn(r"(?<![\w.])" + name + r"\(", "sfs_" + name + "(", s)
         if not count:
             raise ValueError("expected " + name)
-    s = _replace_function(s, "dsp_build_response", """function dsp_build_response(dsp_dst,dsp_gains)
-(
-  sfs_build(dsp_dst,dsp_gains,filter_fft_size,dsp_filter_len,cep_base_raw,cep_frac_raw,cep_valid_raw,cepstrum_taper,dsp_log_gain,dsp_inv_fft,live,shelf_lo,shelf_hi);
-  live ? partition(streaming_bank(dsp_dst),dsp_dst,dsp_hop,filter_fft_size);
-);
-""")
-    s = _replace_function(s, "dsp_filter_channel", """function dsp_filter_channel(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache)
-(
-  sfs_filter(dsp_channel,dsp_is_ms,dsp_previous,dsp_current,dsp_destination,dsp_changed,dsp_capture_low,dsp_low_cache,
-    dsp_ring_l,dsp_ring_r,dsp_position,filter_fft_size,dsp_hop,dsp_inv_fft,dsp_xfade_prev,dsp_xfade_cur,live,
-    dsp_hann_lo,dsp_freq_grid,dsp_low_start,dsp_low_count,dsp_low_norm,dsp_low_bins,dsp_low_weights);
-);
-""")
     s = _replace_function(s, "stream_sample", """function stream_sample(ring,idx,pos,h,n,prev,cur,morph,dst)
 (
   sfs_stream(ring,idx,pos,h,n,prev,cur,morph,dst,stream_fade);
@@ -52,7 +39,7 @@ def transform(s):
     dsp_samples_seen,long_fft_size,dsp_hop,srate,dsp_power_db,dsp_fast_power,dsp_slow_power,depth_negative,meter_monitor,
     power_init_l,power_init_r,dsp_transient_hold,dsp_cached_r0,dsp_cached_r1,dsp_cached_blend,dsp_last_sharpness,dsp_floor_gate,dsp_cal,meter_ex,
     power_alpha,mirror,harmonic_offsets,dsp_freq_grid,harmonic_width,harmonic_taper,dsp_point_offset,meter_cal_audio,dsp_ear_mult,dsp_limit_grid,
-    depth_count,depth_offsets,depth_amounts,meter_margin,dsp_attack_grid,dsp_release_grid,det_n,det_w,cut_w,sh_cur,sh_on,sharp_curve,dsp_last_sharp_curve,speed_curve,zatt_cur,zbst_cur,zmsk_cur,poff_cur,zcap_cur,depth_curve,sf_own_on,sf_own);
+    depth_count,depth_offsets,depth_amounts,meter_margin,dsp_attack_grid,dsp_release_grid,det_n,det_w,cut_w,sh_cur,sh_on,sharp_curve,dsp_last_sharp_curve,speed_curve,zatt_cur,zbst_cur,zmsk_cur,poff_cur,zcap_cur,depth_curve);
 );
 """)
     s = _replace_function(s, "dsp_spectrum_to_bands", """function dsp_spectrum_to_bands(dsp_input_a,dsp_input_b,dsp_channel,dsp_is_ms,dsp_dst,dsp_low_cache,dsp_refresh_low)
@@ -63,11 +50,6 @@ def transform(s):
 );
 """)
     # Mid/Side glue loops.
-    s = _replace_function(s, "ms_to_lr", """function ms_to_lr(a,b,n)
-(
-  sfs_ms_to_lr(a,b,n);
-);
-""")
     s = _replace_function(s, "ms_sum_bands", """function ms_sum_bands()
 (
   sfs_ms_sum(dsp_main_l,dsp_main_r,ms_main_m,ms_main_s,BANDS);
@@ -78,17 +60,13 @@ def transform(s):
   sfs_ms_curves(dsp_cut_l,dsp_cut_r,ms_cut0,ms_cut_m,ms_cut_s,ms_route_m,ms_route_s,BANDS);
 );
 """)
-    # Append native-only point Max cut (slider251..282), Edge (slider284..315),
-    # and downward threshold extension (slider316..347) sliders.
-    # REAPER JSFX hard-caps at 256 sliders, so there all three live in the saved state.
+    # Append native-only point Max cut sliders (slider251..282; REAPER JSFX hard-caps at 256 sliders).
     mc_anchor = "slider251:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
     if mc_anchor not in s:
         raise ValueError("expected slider251 Filter type anchor")
     mc_lines = "".join(f"slider{251 + i}:25<0,25,0.1>-P{i + 1:02d} Max cut dB\n" for i in range(32))
     ft_line = "slider283:0<0,2,1{Heron,Canopy,Swallow}>-Filter type\n"
-    edge_lines = "".join(f"slider{284 + i}:50<0,100,0.1>-P{i + 1:02d} Edge %\n" for i in range(32))
-    thr_ext_lines = "".join(f"slider{316 + i}:0<0,24,0.01>-P{i + 1:02d} Threshold below -36 dB\n" for i in range(32))
-    s = s.replace(mc_anchor, mc_lines + ft_line + edge_lines + thr_ext_lines, 1)
+    s = s.replace(mc_anchor, mc_lines + ft_line, 1)
     # The native block engine runs @sample's logic per block (see sfs_block_process).
     s = s.replace("@init\n", "@init\nsfs_native_block=1;\nnative_mc_sliders=1;\n", 1)
     return s
@@ -205,17 +183,6 @@ extern "C" void sfs_bind_after_init(ysfx_t* fx)
 }
 
 """ + marker, 1)
-    # The host starting to play runs @init inside the audio callback. Without the binding, @block then
-    # prepares the script's own filter bank once, about 0.1 s of work that nothing uses.
-    start = "        if (fx->must_compute_init)\n            ysfx_init(fx);\n"
-    if start in s:
-        s = s.replace(start, """        if (fx->must_compute_init) {
-            ysfx_init(fx);
-            sfs_bind_after_init(fx);
-        }
-""", 1)
-    elif "ysfx_init(fx);\n            sfs_bind_after_init(fx);" not in s:
-        raise ValueError("Unexpected ysfx init at play start")
     cpp.write_text(s)
     hpp = root / "sources/ysfx.hpp"
     h = hpp.read_text()

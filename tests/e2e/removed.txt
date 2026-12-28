@@ -1,4 +1,0 @@
-# Checks that ran in the last release and are gone. tools/gate is red until each one has a row here.
-# After a release, delete the rows: the next comparison starts from that release.
-# the check, * for any text | what checks it now | why it left
-render fresh Depth=50, Threshold=+20 dB, Max cut=3 dB | the same check with Max cut at 24 dB | a new copy starts with Max cut at 24 dB

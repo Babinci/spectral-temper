@@ -9,7 +9,6 @@
 #include "EngineApi.h"
 #include "Version.h"
 #include <cstdio>
-#include <filesystem>
 #include <memory>
 
 namespace sfs {
@@ -26,40 +25,6 @@ inline juce::String engineLibExt() {
 
 inline juce::String engineLibFilename(const juce::String& version) {
     return "engine-" + version.replaceCharacter('+', '_') + engineLibExt();
-}
-
-// File::replaceWithData reports success when the disk is full. A cut library crashes the host as soon as it is opened,
-// so nothing is opened or named in the manifest unless every byte is in the file.
-inline bool writeWhole(const juce::File& file, const void* data, size_t size) {
-    bool ok = false;
-    {
-        juce::FileOutputStream out(file);
-        if (out.openedOk() && out.setPosition(0) && out.truncate().wasOk() && out.write(data, size)) {
-            out.flush();
-            ok = out.getStatus().wasOk();
-        }
-    }
-    ok = ok && file.getSize() == (juce::int64)size;
-    if (!ok) file.deleteFile();
-    return ok;
-}
-
-// File::createDirectory fails when another host makes the same folder at the same moment.
-inline bool makeFolder(const juce::File& folder) {
-    for (int i = 0; i < 5 && !folder.isDirectory(); ++i) folder.createDirectory();
-    return folder.isDirectory();
-}
-
-// Replaces `target` in one step, so another instance always finds the old file or the new one.
-// File::moveFileTo deletes the target first.
-inline bool replaceInOneStep(const juce::File& from, const juce::File& target) {
-    std::error_code moved;
-#if JUCE_WINDOWS
-    std::filesystem::rename(from.getFullPathName().toWideCharPointer(), target.getFullPathName().toWideCharPointer(), moved);
-#else
-    std::filesystem::rename(from.getFullPathName().toRawUTF8(), target.getFullPathName().toRawUTF8(), moved);
-#endif
-    return !moved;
 }
 
 struct ProbedEngine {
@@ -167,8 +132,7 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         if (why) *why = "bundled engine data unavailable";
         return {};
     }
-    // Another copy may be making the same folders right now.
-    if (!makeFolder(cacheDir)) {
+    if (!cacheDir.createDirectory()) {
         if (why) *why = "cannot create bundled engine cache folder";
         return {};
     }
@@ -181,12 +145,12 @@ inline juce::File resolveBundledEngineFile(const juce::File& moduleBinary,
         return {};
     }
     const auto tmp = cacheDir.getChildFile(name + "." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-    if (!writeWhole(tmp, raw.getData(), raw.getSize())) {
+    if (!tmp.replaceWithData(raw.getData(), raw.getSize())) {
         if (why) *why = "cannot write bundled engine";
         return {};
     }
     tmp.setExecutePermission(true);
-    if (!replaceInOneStep(tmp, target)) {
+    if (!tmp.moveFileTo(target)) {
         tmp.deleteFile();
         juce::MemoryBlock existing;
         if (target.existsAsFile() && target.loadFileAsData(existing)

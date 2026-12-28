@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Thin, stable VST3/CLAP host shim for Spectral Temper.
 //
-// Owns the permanent host-facing interface (plugin IDs, 347 parameters, state
+// Owns the permanent host-facing interface (plugin IDs, 283 parameters, state
 // chunk, DAW window, and Update/Feedback panels) and loads the DSP + native kernels + UI
 // from a versioned engine shared library (engine-<version>.so/.dll/.dylib)
 // behind the C ABI in EngineApi.h. When Update installs a newer engine library,
@@ -9,10 +9,6 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <pluginterfaces/vst/ivsteditcontroller.h>
 #include <clap-juce-extensions/clap-juce-extensions.h>
-#if JUCE_LINUX
-#include <juce_events/native/juce_EventLoopInternal_linux.h>
-#include <sys/socket.h>
-#endif
 #include <array>
 #include <cmath>
 #include <mutex>
@@ -23,7 +19,6 @@
 #include "EngineHub.h"
 #include "EngineSwap.h"
 #include "FeedbackPanel.h"
-#include "HostUndo.h"
 #include "SfsLookAndFeel.h"
 #include "UpdatePanel.h"
 
@@ -43,19 +38,6 @@ constexpr int count = (int)SFS_PARAM_COUNT;
 constexpr int defaultW = 1120, defaultH = 680, minW = 720, minH = 440, maxW = 3840, maxH = 2160;
 
 using sfs::log;
-
-#if JUCE_LINUX
-// While a window draws, Xlib can take a mouse event off the connection and keep it. Nothing is left to read there then,
-// so the host does not call the event loop, and a click waited for the next mouse move. This handles what was kept.
-void handleKeptEvents() {
-    for (const int fd : juce::LinuxEventLoopInternal::getRegisteredFds()) {
-        sockaddr_storage peer{};
-        socklen_t size = sizeof peer;   // JUCE's own message queue is a socket pair without a name: only the X server has one
-        if (getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) == 0 && size > sizeof peer.ss_family)
-            juce::LinuxEventLoopInternal::invokeEventLoopCallbackForFd(fd);
-    }
-}
-#endif
 
 void engineLogBridge(void*, const char* text) {
     if (text) log(juce::String::fromUTF8(text));
@@ -80,9 +62,6 @@ void configureHub() {
             &why);
         if (o.bundledFile == juce::File{} && why.isNotEmpty())
             log("bundled engine unavailable: " + why);
-#if !JUCE_WINDOWS  // there the installer replaces the files, and it asks to close the host first
-        o.bundledLib = sfs::loadEngineLib(o.bundledFile, "bundled", o.shimAbi, &why);
-#endif
     });
 }
 
@@ -94,7 +73,6 @@ struct Core final : sfs::SwapCore {
     sfs_engine_handle* handle = nullptr;
     std::array<float, count> sent{};
     int sentSpeedCurve = -1, sentSharpCurve = -1, sentDepthCurve = -1;
-    juce::uint32 sentOldShapes = 0;
     juce::String version, id;
     bool isBundled = true;
 
@@ -186,7 +164,6 @@ public:
         setLatencySamples(lastReportedLatency);
         swap.prepare(44100, 512, std::move(core));
         hub->add(this);
-        if (is_clap && reaperHost) hostUndo.connectClap();
     }
     ~Shaper() override { hub->remove(this); }
 
@@ -238,8 +215,6 @@ public:
             if (shc != core.sentSharpCurve) { core.sentSharpCurve = shc; core.setVar("sharp_curve", (double)shc); }
             const int dc = depthCurve.load(std::memory_order_relaxed);
             if (dc != core.sentDepthCurve) { core.sentDepthCurve = dc; core.setVar("depth_curve", (double)dc); }
-            const juce::uint32 os = oldShapes.load(std::memory_order_relaxed);
-            if (os != core.sentOldShapes) { core.sentOldShapes = os; core.setVar("old_shapes", (double)os); }
             api->set_time_info(core.handle, &t);
         };
         const int delay = swap.process(b.getArrayOfWritePointers(), getTotalNumInputChannels(), b.getNumSamples(),
@@ -260,13 +235,11 @@ public:
     const juce::String getProgramName(int) override { return "Init"; }
     void changeProgramName(int, const juce::String&) override {}
 
-    // Version 1: the 347 values (older chunks had 152, 153, 186, 218, 250, 282, 283 or 315; test versions of 1.6.0 had 385),
+    // Version 1: the 283 values (legacy chunks had 152, 153, 186, 218, or 250),
     // followed by optional 12-byte tagged blocks:
     //   "SFSW", width, height  (resized window)
     //   "SFSC", speedCurve, sharpCurve  (beta.11+ curve versions; absent in beta.1..10 -> legacy 1)
-    //   "SFSD", depthCurve, oldShapes   (beta.13+ depth curve version; absent -> legacy 1. oldShapes: one bit per point
-    //           that comes from a project before 1.6, see old_shape() in the script. builds before 1.6.1 wrote 0.)
-    //   "SFSV", carved, 0   (from 1.6.1, only for the Carved spectrum view; absent -> Cut curtain)
+    //   "SFSD", depthCurve, 0           (beta.13+ depth curve version; absent -> legacy 1)
     void getStateInformation(juce::MemoryBlock& block) override {
         juce::MemoryOutputStream out(block, false);
         out.writeInt(1);
@@ -283,39 +256,25 @@ public:
         out.writeInt(shc);
         out.write("SFSD", 4);
         out.writeInt(dc);
-        out.writeInt((int)oldShapes.load());
-        if (carvedView.load()) {
-            out.write("SFSV", 4);
-            out.writeInt(1);
-            out.writeInt(0);
-        }
+        out.writeInt(0);
     }
     void setStateInformation(const void* data, int bytes) override {
         juce::MemoryInputStream in(data, (size_t)bytes, false);
         const int full = 4 + 4 * count;
-        const int v315 = 4 + 4 * 315;
-        const int v385 = 4 + 4 * 385;   // 1.6.0 test versions: 38 more values at the end, which nothing reads any more
-        const int v283 = 4 + 4 * 283;
         const int v282 = 4 + 4 * 282;
         const int v250 = 4 + 4 * 250;
         const bool knownLegacy = bytes == 4 + 4 * 152 || bytes == 4 + 4 * 153 || bytes == 4 + 4 * 186 || bytes == 4 + 4 * 218;
-        const bool known250 = bytes >= v250 && (bytes - v250) % 12 == 0 && bytes <= v250 + 48;
-        const bool known282 = bytes >= v282 && (bytes - v282) % 12 == 0 && bytes <= v282 + 48;
-        const bool known283 = bytes >= v283 && (bytes - v283) % 12 == 0 && bytes <= v283 + 48;
-        const bool known315 = bytes >= v315 && (bytes - v315) % 12 == 0 && bytes <= v315 + 48;
-        const bool known385 = bytes >= v385 && (bytes - v385) % 12 == 0 && bytes <= v385 + 48;
-        const bool knownFull = bytes >= full && (bytes - full) % 12 == 0 && bytes <= full + 48;
-        if ((!knownLegacy && !known250 && !known282 && !known283 && !known315 && !known385 && !knownFull) || in.readInt() != 1) return;
-        const int saved = knownFull || known385 ? count : known315 ? 315 : known283 ? 283 : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
-        // Edge (from 1.6) and downward threshold extension open at 0 in older projects, which had none.
+        const bool known250 = bytes >= v250 && (bytes - v250) % 12 == 0 && bytes <= v250 + 36;
+        const bool known282 = bytes >= v282 && (bytes - v282) % 12 == 0 && bytes <= v282 + 36;
+        const bool knownFull = bytes >= full && (bytes - full) % 12 == 0 && bytes <= full + 36;
+        if ((!knownLegacy && !known250 && !known282 && !knownFull) || in.readInt() != 1) return;
+        const int saved = knownFull ? count : (known282 ? 282 : (known250 ? 250 : (bytes - 4) / 4));
         std::array<float, count> vals{};
         for (int i = 0; i < count; ++i)
             vals[(size_t)i] = i < saved ? in.readFloat()
                                         : (i >= 153 && i < 185 ? 100.0f : (i >= 250 && i < 282 ? 25.0f : 0.0f));
-        if (known385) in.skipNextBytes(4 * (385 - count));
         int sc = 1, shc = 1, dc = 1;
-        juce::uint32 os = saved <= 283 ? 0xffffffffu : 0u;
-        bool hasSfsc = false, carved = false;
+        bool hasSfsc = false;
         while (in.getNumBytesRemaining() >= 12) {
             char magic[4] = {};
             in.read(magic, 4);
@@ -328,10 +287,7 @@ public:
                 shc = (b >= 1 && b <= 3) ? b : 1;
                 hasSfsc = true;
             } else if (std::memcmp(magic, "SFSD", 4) == 0) {
-                dc = (a >= 1 && a <= 3) ? a : 1;
-                if (saved > 283) os = (juce::uint32)b;
-            } else if (std::memcmp(magic, "SFSV", 4) == 0) {
-                carved = a == 1;
+                dc = (a >= 1 && a <= 2) ? a : 1;
             } else {
                 return;
             }
@@ -339,9 +295,6 @@ public:
         speedCurve.store(sc);
         sharpCurve.store(shc);
         depthCurve.store(dc);
-        oldShapes.store(os);
-        // Only the first load sets the view: the host's undo comes through here too and must not switch it.
-        if (!viewLoaded.exchange(true)) carvedView.store(carved);
         for (int i = 0; i < count; ++i) {
             auto* p = params[(size_t)i];
             const float v = vals[(size_t)i];
@@ -351,14 +304,11 @@ public:
             else
                 p->setValueNotifyingHost(p->convertTo0to1(v));
         }
-        ++stateLoads;
     }
 
     std::array<juce::AudioParameterFloat*, count> params{};
     std::atomic<int> editorW{defaultW}, editorH{defaultH};
-    std::atomic<int> speedCurve{3}, sharpCurve{3}, depthCurve{3};
-    std::atomic<juce::uint32> oldShapes{0};
-    std::atomic<bool> carvedView{true}, viewLoaded{false};   // a new copy opens in Carved spectrum
+    std::atomic<int> speedCurve{3}, sharpCurve{3}, depthCurve{2};
     float paramToEngine(int i) const {
         if (i == 7 && sharpCurve.load() == 1)
             return static_cast<const juce::AudioProcessorParameter*>(params[7])->getValue() * 125.0f;
@@ -405,16 +355,12 @@ public:
             if (st < 1) continue;
             ++active;
             const float freq = paramToEngine(24 + 4 * j);
-            const float offs = paramToEngine(25 + 4 * j) - paramToEngine(315 + j);
+            const float offs = paramToEngine(25 + 4 * j);
             const float q = paramToEngine(26 + 4 * j);
             const float depth = paramToEngine(153 + j);
             const float mc = paramToEngine(250 + j);
             const int code = juce::jlimit(0, 8, juce::roundToInt(paramToEngine(186 + j)));
             const int sh = code % 3, ch = code / 3;
-            // A shelf from 1.5 keeps its Edge in the fraction of the shape number: .460, .461 or .462.
-            const float tag = std::abs(paramToEngine(186 + j) - (float)code);
-            const float edge = tag > .4595f && tag < .4625f ? 50.0f * (float)juce::roundToInt((tag - .46f) * 1000.0f)
-                                                            : paramToEngine(283 + j);
             pts << "P" << juce::String(j + 1).paddedLeft('0', 2) << ": "
                 << (freq >= 1000.0f ? juce::String(freq / 1000.0f, 2) + " kHz" : juce::String(freq, 0) + " Hz")
                 << ", " << juce::String(thr + offs, 1) << " dB"
@@ -422,7 +368,6 @@ public:
                 << ", Depth " << juce::String(depth, 0) << "%"
                 << ", Max " << (mc > 24.05f ? juce::String("Off") : juce::String(mc, 1) + " dB")
                 << ", " << kShapes[sh] << "/" << kChans[ch]
-                << (sh ? ", Edge " + juce::String(edge, 0) + "%" : juce::String())
                 << (st == 2 ? " [bypassed]" : "") << "\n";
         }
         if (active == 0) pts << "No active points\n";
@@ -481,10 +426,11 @@ private:
                             const int edge=juce::roundToInt((a-.46)*1000);
                             const auto code=k+(k==8 ? -1 : 1)*(.46+.001*edge);
                             if (edge>=0 && edge<=2 && std::abs(v-lo-code)<1e-5)
-                                return text + (edge==2 ? ", Edge 100%" : edge==1 ? ", Edge 50%" : ", Edge Off");
+                                return juce::String("Dynamic ") + text
+                                    + (edge==2 ? ", Edge Steep" : edge==1 ? ", Edge Medium" : "");
                         }
                         if (packed && a >= .01) {
-                            const int manual=juce::roundToInt((a-(a>.4629995 ? .463 : .422))*1e6);
+                            const int manual=juce::roundToInt(((v-lo-k)*(k==8 ? -1.0 : 1.0)-.422)*1e6);
                             if (manual>=0 && manual<=36380) {
                                 const int sharp=manual/181-100;
                                 if (sharp) text << ", Sharp " << (sharp>0 ? "+" : "") << sharp;
@@ -497,11 +443,11 @@ private:
                         return text;
                     })
                     .withValueFromStringFunction([names, lo, packed](const juce::String& t) {
-                        if (packed && t.containsIgnoreCase(", Edge ")) {
-                            const auto name=t.upToFirstOccurrenceOf(", Edge ",false,true).trim();
+                        if (packed && t.startsWithIgnoreCase("Dynamic ")) {
+                            const auto name=t.substring(8).upToFirstOccurrenceOf(", Edge ",false,true).trim();
                             const int i=names.indexOf(name,true);
-                            const float tag=t.endsWithIgnoreCase(", Edge 100%") ? .462f
-                                           : t.endsWithIgnoreCase(", Edge 50%") ? .461f : .46f;
+                            const float tag=t.endsWithIgnoreCase(", Edge Steep") ? .462f
+                                           : t.endsWithIgnoreCase(", Edge Medium") ? .461f : .46f;
                             if (i>=0 && i%3) return lo+i+(i==8 ? -tag : tag);
                         }
                         if (packed && t.endsWithIgnoreCase(" dB/oct")) {
@@ -510,7 +456,7 @@ private:
                                 ? t.fromFirstOccurrenceOf(", Sharp ",false,true).getIntValue() : 0;
                             const auto slope=t.fromLastOccurrenceOf(",",false,false).trim().getDoubleValue();
                             if (i>=0 && sharp>=-100 && sharp<=100 && slope>=6 && slope<=96) {
-                                const double tag=(i%3 ? .463 : .422)+1e-6*(181*(100+sharp)+juce::roundToInt(2*(slope-6)));
+                                const double tag=.422+1e-6*(181*(100+sharp)+juce::roundToInt(2*(slope-6)));
                                 return float(lo+i+(i==8 ? -tag : tag));
                             }
                         }
@@ -544,30 +490,6 @@ private:
                         return v > 24.05f ? 25.0f : juce::jlimit(0.0f, 24.0f, v);
                     });
             }
-            if (i >= 283 && i < 315) {
-                attributes = attributes
-                    .withStringFromValueFunction([](float v, int) {
-                        return v < .05f ? juce::String("Off") : juce::String(v, 1) + " %";
-                    })
-                    .withValueFromStringFunction([this, i](const juce::String& text) {
-                        const auto t = text.trim();
-                        if (t.equalsIgnoreCase("off")) return 0.0f;
-                        if (!t.containsAnyOf("0123456789")) return params[(size_t)i]->get();  // not a number: no change
-                        return juce::jlimit(0.0f, 100.0f, t.getFloatValue());
-                    });
-            }
-            if (i >= 315 && i < 347) {
-                attributes = attributes
-                    .withStringFromValueFunction([](float v, int) {
-                        return juce::String(v, 2) + " dB";
-                    })
-                    .withValueFromStringFunction([this, i](const juce::String& text) {
-                        const auto t = text.trim();
-                        if (t.equalsIgnoreCase("off")) return 0.0f;
-                        if (!t.containsAnyOf("0123456789")) return params[(size_t)i]->get();  // not a number: no change
-                        return juce::jlimit(0.0f, 24.0f, t.getFloatValue());
-                    });
-            }
             params[(size_t)i] = new juce::AudioParameterFloat(
                 juce::ParameterID("sfs" + juce::String(i + 1), 1),
                 juce::String::fromUTF8(api->param_name(core->handle, (uint32_t)i)), range, (float)r.def_val, attributes);
@@ -585,11 +507,9 @@ private:
         c.sentSpeedCurve = speedCurve.load();
         c.sentSharpCurve = sharpCurve.load();
         c.sentDepthCurve = depthCurve.load();
-        c.sentOldShapes = oldShapes.load();
         c.setVar("speed_curve", (double)c.sentSpeedCurve);
         c.setVar("sharp_curve", (double)c.sentSharpCurve);
         c.setVar("depth_curve", (double)c.sentDepthCurve);
-        c.setVar("old_shapes", (double)c.sentOldShapes);
         // The CLAP adapter calls prepareToPlay() inside activate().
         // Other @init calls (e.g. transport restart) must retain that time base.
         if (is_clap) c.setVar("clap_lock", 0.0);
@@ -640,8 +560,6 @@ private:
             if (shc != k.sentSharpCurve) { k.sentSharpCurve = shc; k.setVar("sharp_curve", (double)shc); }
             const int dc = depthCurve.load(std::memory_order_relaxed);
             if (dc != k.sentDepthCurve) { k.sentDepthCurve = dc; k.setVar("depth_curve", (double)dc); }
-            const juce::uint32 os = oldShapes.load(std::memory_order_relaxed);
-            if (os != k.sentOldShapes) { k.sentOldShapes = os; k.setVar("old_shapes", (double)os); }
             api->set_time_info(k.handle, &time);
         };
         const auto fed = swap.preroll(*core, sync);
@@ -667,9 +585,6 @@ private:
     inline static std::atomic<double> lastAttachMs{0};
     std::atomic<bool> pendingConfirmation{false};
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
-    sfs::HostUndo hostUndo;
-    std::atomic<unsigned> stateLoads{0};   // how often the host loaded a state, undo included
-    void setIHostApplication(Steinberg::FUnknown* host) override { if (reaperHost) hostUndo.connectVst3(host); }
     void setIComponentHandler(Steinberg::FUnknown* value) override {
         if (!reaperHost) return;
         // Use the header-local ID so the shared CLAP target needs no VST3 wrapper symbols.
@@ -707,9 +622,8 @@ private:
         const int look10 = juce::jlimit(0, 400, (int)std::floor(10.0 * paramToEngine(185) + 0.5));
         const bool wantLive = paramToEngine(151) < 0.5f;
         const bool focus = paramToEngine(282) < 0.5f;
-        // The same rule as ft_release_delay() in the script. tests/clap_delay.cpp compares the two.
         const int desired = wantLive ? 0 :
-            (focus ? (sr >= 88200.0 ? 2048 : 1024) : 0)
+            (focus ? juce::jmax(8, (int)std::floor(0.003 * sr + 0.5)) : 0)
             + juce::jmin(16383, (int)std::floor(0.001 * sr * (look10 * 0.1) + 0.5));
         if (desired == getLatencySamples()) { pendingDelay = -1; restartSent = false; return; }
         const auto now = juce::Time::getMillisecondCounterHiRes();
@@ -781,8 +695,6 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
     Core* lastUiCore = nullptr;
     const bool hostIsReaper = runningInReaper();
     std::array<bool, count> touching{};
-    bool wasTurning = false;
-    unsigned seenLoads = owner.stateLoads.load();
 
     void draw(double wheel = 0) {
         if (!image.isValid()) return;
@@ -795,7 +707,6 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         gc.show_menu = [](void* context, const sfs_menu_item* items, uint32_t itemCount, int32_t mx, int32_t my) {
             auto* self = static_cast<Editor*>(context);
             if (!self || !items || itemCount == 0) return;
-            if (juce::Desktop::getInstance().getDisplays().displays.isEmpty()) return;   // JUCE opens no menu without a screen, it crashes
             self->about.setVisible(false);
             self->feedback.setVisible(false);
             self->menuOpen = true;
@@ -837,23 +748,14 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
             core->setVar("font_ready", 0.0);
             core->setVar("repaint", 1.0);
         }
-        core->setVar("carved", owner.carvedView.load() ? 1.0 : 0.0);
         core->setVar("native_update_state", (double)updateState);
         core->setVar("native_update_dot", (updateState == 1 || updateState == 2) ? 1.0 : 0.0);
         core->setVar("native_host_reaper", hostIsReaper ? 1.0 : 0.0);
         core->setVar("native_about_open", (about.isVisible() || feedback.isVisible()) ? 1.0 : 0.0);
         core->setVar("native_menu_open", menuOpen ? 1.0 : 0.0);
-        // The script repairs an undo in the rest after a wheel turn, and must know that the host has loaded a state in it.
-        // The mark stays until the turn ends: the values of a CLAP arrive a little later than its state.
-        const unsigned loads = owner.stateLoads.load();
-        if (!wasTurning) core->setVar("state_read", 0.0);
-        else if (loads != seenLoads) core->setVar("state_read", 1e300);
-        seenLoads = loads;
         core->setVar("speed_curve", (double)owner.speedCurve.load());
         core->setVar("sharp_curve", (double)owner.sharpCurve.load());
         core->setVar("depth_curve", (double)owner.depthCurve.load());
-        const juce::uint32 oldShapes = owner.oldShapes.load();
-        core->setVar("old_shapes", (double)oldShapes);
         const double last = owner.lastAudioMs.load(std::memory_order_relaxed);
         core->setVar("native_audio_idle", (last > 0.0 && juce::Time::getMillisecondCounterHiRes() - last > 300.0) ? 1.0 : 0.0);
 
@@ -877,13 +779,8 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
             }
         }
         if (double dc = 0; core->getVarIf("depth_curve", dc) && (int)std::lround(dc) != owner.depthCurve.load())
-            owner.depthCurve.store(juce::jlimit(1, 3, (int)std::lround(dc)));
-        if (double cv = 0; core->getVarIf("carved", cv)) owner.carvedView.store(cv > .5);
-        // Before the values below, so the sound never sees a new shelf on a point still marked as old.
-        if (double os = 0; core->getVarIf("old_shapes", os) && os != (double)oldShapes)
-            owner.oldShapes.store((juce::uint32)std::llround(os));
+            owner.depthCurve.store(juce::jlimit(1, 2, (int)std::lround(dc)));
 
-        bool ended = false;
         for (int i = 0; i < count; ++i) {
             auto* p = owner.params[(size_t)i];
             const float v = (float)api->get_param(core->handle, (uint32_t)i);
@@ -895,21 +792,12 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
                     ? juce::jlimit(0.0f, 1.0f, v / 125.0f)
                     : p->convertTo0to1(v);
                 p->setValueNotifyingHost(norm);
-            } else if (buttons && touching[(size_t)i]) {
-                // REAPER ends an edit when nothing arrives for a moment. A rest within a drag is still the same drag.
-                p->setValueNotifyingHost(p->convertTo0to1(p->get()));
             }
             if (!buttons && touching[(size_t)i]) {
                 p->endChangeGesture();
                 touching[(size_t)i] = false;
-                ended = true;
             }
         }
-        // The notches of one wheel turn stay one step, which REAPER joins by itself.
-        double turning = 0;
-        core->getVarIf("wheel_active", turning);
-        const bool turned = std::exchange(wasTurning, turning != 0) && turning == 0;
-        if ((ended && wheel == 0 && turning == 0) || (turned && owner.hostUndo.onClapTake())) owner.hostUndo.listEdit();
         if (double action = 0; core->getVarIf("native_about", action) && action != 0.0) {
             core->setVar("native_about", 0.0);
             if (menuOpen) juce::PopupMenu::dismissAllActiveMenus();
@@ -935,13 +823,7 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
         }
         repaint();
     }
-    void timerCallback() override {
-        updateState = about.refresh();
-        draw();
-       #if JUCE_LINUX
-        juce::MessageManager::callAsync(handleKeptEvents);   // not from here: an event may close this window
-       #endif
-    }
+    void timerCallback() override { updateState = about.refresh(); draw(); }
     void pointer(const juce::MouseEvent& e) {
         x = e.x; y = e.y;
         buttons = (e.mods.isLeftButtonDown() ? SFS_BTN_LEFT : 0)
@@ -1083,62 +965,5 @@ public:
 };
 juce::AudioProcessorEditor* Shaper::createEditor() { return new Editor(*this); }
 
-// Stands in when no engine can be loaded (a full disk or a read-only settings folder at the first start): an exception
-// from createPluginFilter would end the host. Sound passes unchanged and the project keeps the settings it came with.
-class WithoutEngine final : public juce::AudioProcessor {
-public:
-    explicit WithoutEngine(juce::String reason) : AudioProcessor(BusesProperties()
-          .withInput("Input", juce::AudioChannelSet::stereo(), true)
-          .withInput("Key", juce::AudioChannelSet::stereo(), false)
-          .withOutput("Output", juce::AudioChannelSet::stereo(), true)), why(std::move(reason)) {}
-
-    const juce::String getName() const override { return "Spectral Temper"; }
-    bool isBusesLayoutSupported(const BusesLayout& l) const override {
-        const auto stereo = juce::AudioChannelSet::stereo();
-        return l.getMainInputChannelSet() == stereo && l.getMainOutputChannelSet() == stereo
-            && (l.inputBuses.size() < 2 || l.inputBuses[1].isDisabled() || l.inputBuses[1] == stereo);
-    }
-    void prepareToPlay(double, int) override {}
-    void releaseResources() override {}
-    bool supportsDoublePrecisionProcessing() const override { return true; }
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
-    void processBlock(juce::AudioBuffer<double>&, juce::MidiBuffer&) override {}
-    bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override {
-        struct Message final : juce::AudioProcessorEditor {
-            juce::String text;
-            Message(juce::AudioProcessor& p, juce::String t) : AudioProcessorEditor(p), text(std::move(t)) { setSize(560, 200); }
-            void paint(juce::Graphics& g) override {
-                g.fillAll(juce::Colours::black);
-                g.setColour(juce::Colours::white);
-                g.drawFittedText(text, getLocalBounds().reduced(24), juce::Justification::centred, 8);
-            }
-        };
-        return new Message(*this, "Spectral Temper could not start its engine, so the sound passes unchanged. The settings of this project are kept.\n\n"
-                                  "Make room on the disk, check that your settings folder can be written, and restart the host.\n\n" + why);
-    }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return "Init"; }
-    void changeProgramName(int, const juce::String&) override {}
-    void getStateInformation(juce::MemoryBlock& block) override { block = kept; }
-    void setStateInformation(const void* data, int bytes) override { kept.replaceAll(data, (size_t)bytes); }
-
-private:
-    juce::String why;
-    juce::MemoryBlock kept;
-};
-
 }  // namespace
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
-    try {
-        return new Shaper();
-    } catch (const std::exception& e) {
-        log(juce::String::fromUTF8(e.what()));
-        return new WithoutEngine(juce::String::fromUTF8(e.what()));
-    }
-}
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Shaper(); }

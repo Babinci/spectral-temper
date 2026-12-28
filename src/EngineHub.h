@@ -18,10 +18,6 @@
 // to the old one; once every open instance finishes its 50 ms crossfade and
 // retires its old Core on the message thread, the old LoadedEngineLib refcount
 // hits zero and dlclose/FreeLibrary unloads the old library cleanly.
-//
-// The library that came with the plug-in is the exception (Options::bundledLib):
-// a full install moves its file away before the host restarts, and every new
-// instance still reads its parameters from it.
 namespace sfs {
 
 struct EngineTarget {
@@ -44,7 +40,6 @@ public:
         uint32_t shimAbi = SFS_SHIM_ABI;
         juce::String bundledVersion;
         juce::File bundledFile;
-        std::shared_ptr<LoadedEngineLib> bundledLib;  // kept open for the life of the module
         juce::File store = EngineStore::defaultFolder();
         int intervalMs = 100;
         // Optional hook for unit tests without real shared libraries.
@@ -102,8 +97,6 @@ public:
     // Queue `c` for a fresh build of the current target (a stale pre-roll, a new rate).
     void rebuild(Client* c) {
         const juce::ScopedLock guard(lock);
-        // The worker can ask for a plug-in that remove() has just taken off the list.
-        if (std::find(clients.begin(), clients.end(), c) == clients.end()) return;
         if (std::find(queue.begin(), queue.end(), c) == queue.end()) queue.push_back(c);
         notify();
     }
@@ -144,7 +137,7 @@ private:
         if (opt.bundledFile == juce::File{})
             return {nullptr, opt.bundledVersion, "bundled", true};
         if (wanted.lib && wanted.id == "bundled") return wanted;
-        auto lib = opt.bundledLib ? opt.bundledLib : loadEngineLib(opt.bundledFile, "bundled", opt.shimAbi, &why);
+        auto lib = loadEngineLib(opt.bundledFile, "bundled", opt.shimAbi, &why);
         if (!lib) return {nullptr, opt.bundledVersion, "bundled", true};
         const auto ver = lib->version;
         return {std::move(lib), ver, "bundled", true};

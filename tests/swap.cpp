@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // In-place engine updates without the DSP: EngineSwap with fake engines (gain and
 // delay), EngineStore and the engine header, and EngineHub reaching every client.
-#if defined(__linux__)
-#include <csignal>
-#include <sys/resource.h>
-#endif
 #include <juce_events/juce_events.h>
 #include "EngineHub.h"
 #include "EngineStore.h"
 #include "EngineSwap.h"
 #include <cmath>
-#include <cstring>
-#include <limits>
 #include <iostream>
 #include <thread>
 
@@ -272,127 +266,6 @@ static void storeCases(const juce::File& baseLib, const juce::File& newLib, cons
     dir.deleteRecursively();
 }
 
-// A full disk: the write stops half-way. A file-size limit gives the same short write without filling a disk.
-#if JUCE_LINUX
-struct SmallDisk {
-    rlimit was{};
-    explicit SmallDisk(size_t bytes) {
-        std::signal(SIGXFSZ, SIG_IGN);
-        getrlimit(RLIMIT_FSIZE, &was);
-        rlimit now{(rlim_t)bytes, was.rlim_max};
-        setrlimit(RLIMIT_FSIZE, &now);
-    }
-    ~SmallDisk() { setrlimit(RLIMIT_FSIZE, &was); }
-};
-static void fullDiskCases(const juce::File& baseLib, const juce::File& newLib) {
-    const auto dir = juce::File::createTempFile("sfs-full");
-    EngineStore store(dir);
-    juce::MemoryBlock base, next;
-    EXPECT(baseLib.loadFileAsData(base) && newLib.loadFileAsData(next));
-    EXPECT(store.install(base, juce::SHA256(base).toHexString()).result.wasOk());
-    const auto before = store.stamp();
-    for (size_t room : {(size_t)0, (size_t)100, next.getSize() / 4, next.getSize() / 2, next.getSize() - 4096}) {
-        const SmallDisk small(room);
-        const auto out = store.install(next, juce::SHA256(next).toHexString());
-        EXPECT(out.result.failed() && !out.abiMismatch && out.result.getErrorMessage().contains("write"));
-        EXPECT(store.stamp() == before && store.load(SFS_SHIM_ABI).has_value());
-        EXPECT(dir.findChildFiles(juce::File::findFiles, false, "probe-*").isEmpty());
-    }
-    // The CLAP unpacks its own engine at the first start.
-    juce::MemoryOutputStream gz;
-    {
-        juce::GZIPCompressorOutputStream z(gz, 1, juce::GZIPCompressorOutputStream::windowBitsGZIP);
-        z.write(base.getData(), base.getSize());
-    }
-    const auto sha = juce::SHA256(base).toHexString();
-    const auto fresh = dir.getChildFile("fresh");
-    const auto unpack = [&](juce::String& why) {
-        return resolveBundledEngineFile(dir.getChildFile("nowhere/x.clap"), fresh, "engine-test.so",
-                                        (const unsigned char*)gz.getData(), gz.getDataSize(), sha.toRawUTF8(), &why);
-    };
-    for (size_t room : {(size_t)100, base.getSize() / 2, base.getSize() - 4096}) {
-        const SmallDisk small(room);
-        juce::String why;
-        const auto file = unpack(why);
-        if (file != juce::File{}) loadEngineLib(file, "bundled", SFS_SHIM_ABI, &why);   // what the plug-in does next
-        EXPECT(file == juce::File{} && why.contains("write"));
-    }
-    juce::String why;
-    EXPECT(unpack(why).getSize() == (juce::int64)base.getSize());   // room again: it works without a repair
-    dir.deleteRecursively();
-}
-#endif
-
-struct Ear final : SwapCore {
-    std::vector<double> heard;
-    template <class T> void hear(const T* const* in, int numIn, int n) { for (int c = 0; c < numIn; ++c) heard.insert(heard.end(), in[c], in[c] + n); }
-    void process(const float* const* in, float* const*, int numIn, int n) override { hear(in, numIn, n); }
-    void process(const double* const* in, double* const*, int numIn, int n) override { hear(in, numIn, n); }
-    int latency() override { return 0; }
-};
-// Damaged input never reaches an engine; everything else does, bit for bit.
-template <class T> static void damagedInput() {
-    EngineSwap swap;
-    auto core = std::make_unique<Ear>();
-    auto* ear = core.get();
-    swap.prepare(48000, 8, std::move(core));
-    const T nan = std::numeric_limits<T>::quiet_NaN(), inf = std::numeric_limits<T>::infinity(), big = std::numeric_limits<T>::max();
-    T data[4][8] = {{1, nan, (T).1, inf, -inf, big, -big, (T)-1e6}, {0, (T)-0.0, (T)1e-40, (T)1e6, (T)1.1e6, 15, -15, 1}, {nan, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, nan}};
-    const std::vector<T> want{1, 0, (T).1, 0, 0, 0, 0, (T)-1e6, 0, (T)-0.0, (T)1e-40, (T)1e6, 0, 15, -15, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0};
-    T* io[4] = {data[0], data[1], data[2], data[3]};
-    swap.process(io, 4, 8, true, [](SwapCore&) {});
-    const std::vector<double> bits(want.begin(), want.end());
-    EXPECT(ear->heard.size() == bits.size() && std::memcmp(ear->heard.data(), bits.data(), bits.size() * sizeof(double)) == 0);
-}
-
-// A plug-in is deleted while the worker prepares its engine and asks for another try.
-static void removedWhileBuilding() {
-    struct Slow final : EngineHub::Client {
-        EngineHub& hub;
-        juce::WaitableEvent begun;
-        std::atomic<int> builds{0};
-        explicit Slow(EngineHub& h) : hub(h) {}
-        juce::String engineId() const override { return {}; }
-        juce::String failedId() const override { return {}; }
-        void prepareEngine(const EngineTarget&) override {
-            ++builds;
-            begun.signal();
-            juce::Thread::sleep(100);   // remove() is waiting by now
-            hub.rebuild(this);
-        }
-        void serviceEngine() override {}
-    };
-    EngineHub::Options o;
-    o.store = juce::File::createTempFile("sfs-hub");
-    EngineHub hub(o);
-    Slow plug(hub);
-    hub.add(&plug);
-    hub.rebuild(&plug);
-    EXPECT(plug.begun.wait(5000));
-    hub.remove(&plug);
-    const int before = plug.builds;
-    juce::Thread::sleep(700);
-    EXPECT(plug.builds == before);   // a real plug-in is gone by now
-}
-
-// Every open plug-in reads the manifest ten times a second, also while another one installs.
-static void manifestAlwaysThere(const juce::File& baseLib, const juce::File& newLib) {
-    const auto dir = juce::File::createTempFile("sfs-gap");
-    EngineStore store(dir);
-    juce::MemoryBlock lib[2];
-    EXPECT(baseLib.loadFileAsData(lib[0]) && newLib.loadFileAsData(lib[1]));
-    const juce::String sha[2] = {juce::SHA256(lib[0]).toHexString(), juce::SHA256(lib[1]).toHexString()};
-    EXPECT(store.install(lib[0], sha[0]).result.wasOk());
-    std::atomic<bool> done{false};
-    std::atomic<int> missing{0};
-    std::thread reader([&] { while (!done) if (store.stamp().isEmpty()) ++missing; });
-    for (int i = 1; i <= 60; ++i) EXPECT(store.install(lib[i % 2], sha[i % 2]).result.wasOk());
-    done = true;
-    reader.join();
-    EXPECT(missing == 0);
-    dir.deleteRecursively();
-}
-
 struct Client final : EngineHub::Client {
     juce::String id = "bundled", failed;
     std::atomic<int> prepared{0};
@@ -459,13 +332,6 @@ int main(int argc, char** argv) {
     swapCases();
     storeCases(juce::File(argv[1]), juce::File(argv[2]), juce::File(argv[3]), argv[4], argv[5]);
     hubCases(juce::File(argv[1]), juce::File(argv[2]), argv[4], argv[5]);
-    damagedInput<float>();
-    damagedInput<double>();
-    removedWhileBuilding();
-    manifestAlwaysThere(juce::File(argv[1]), juce::File(argv[2]));
-#if JUCE_LINUX
-    fullDiskCases(juce::File(argv[1]), juce::File(argv[2]));
-#endif
     std::cout << (failures ? "engine swap checks FAILED\n" : "engine swap checks passed: continuity, crossfade, delay waits for stop, idle swap, re-prepare, threaded offers, shared-lib store, hub\n");
     return failures ? 1 : 0;
 }

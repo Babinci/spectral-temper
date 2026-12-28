@@ -4,13 +4,13 @@ Loop the change you want to hear. Does one pitch hang on after a word, or does t
 
 ## Starting settings
 
-These are starting points by ear. Use the main **Sharpness** slider. Leave **Sharp** centred on a bell. On a shelf, Sharp at 0% moves the whole side together. Set **Max cut** on the selected point, **Lookahead** to zero and **Mix** to 100%. Use **Timing** for the attack and release values shown under **Speed**.
+These are starting points by ear. Use the main **Sharpness** slider. Leave **Sharp** centred on a bell. On a Dynamic Shelf the same space shows **Edge** and the trigger level. Set **Max cut** on the selected point, **Lookahead** to zero and **Mix** to 100%. Use **Timing** for the attack and release values shown under **Speed**.
 
 | Control | Resonance control | Gentle spectral balance |
 | --- | --- | --- |
-| Filter | Heron for one pitch, Swallow for a small bend | Canopy for a range, a shelf with Sharp at 0% for one move across the range |
+| Filter | Heron for one pitch, Swallow for a small bend | Canopy for a range, Dynamic Shelf for one move across the range |
 | Sharpness | 80% | 20% |
-| Width | Q 10 on the note | Q 0.7 on a wide bell or 12 dB/oct on the shelf |
+| Width | Q 10 on the note | Q 0.7 on a wide bell or Slope 0.7 on the shelf |
 | Max cut | 6 dB to start | 2 dB to start |
 | Knee | 6 dB | 6 dB |
 | Tilt | 50% | 0% to keep the change in tone |
@@ -23,23 +23,17 @@ Hold **Listen** and sweep across the peak. Let go, then pull the point down unti
 
 ### Gentle spectral balance
 
-On a vocal or bus, try a wide bell around the low mids when the loud notes sound boxy. On a full mix, try a **High shelf** around 5 kHz with **Sharp** at 0% if the hats push the whole top end forward. Ease the point down until the loud section settles. For mastering, listen for a 1–2 dB move that releases in the verse. At 4–6 dB, check the snare and the air around the voice. If the chorus sounds smaller, reduce **Max cut**.
+On a vocal or bus, try a wide bell around the low mids when the loud notes sound boxy. On a full mix, try a **Dynamic high shelf** around 5 kHz if the hats push the whole top end forward. Ease the point down until the loud section settles. For mastering, listen for a 1–2 dB move that releases in the verse. At 4–6 dB, check the snare and the air around the voice. If the chorus sounds smaller, reduce **Max cut**.
 
 Turn **Delta** off, match the level with **Output** and compare in the mix. [Sound quality and measurements](WHY-NO-OVERSAMPLING.md) shows how much these cuts can change the overall level.
-
-Choose the filter from **FILTER** at the top of the window.
 
 ## Heron (default)
 
 *Tame the note that keeps ringing.*
 
-Use **Heron** when the same frequency sticks out on different notes. It works on its own: pull **Threshold** down and it cuts whatever sticks out. Add a point where you want more or less of that.
+Use **Heron** when the same frequency sticks out on different notes. Put a point on the problem peak and raise **Q** to narrow the cut. The centre stays put. If a whistle slides away, the cut can miss it.
 
-**Sharpness** sets the width. At 0% the sound around the peak comes down with it, like a wide, gentle bell, and the cut is shallower. At 100% only the peak goes. Turn it up while the song plays and watch the coral curve get narrow.
-
-**Live** adds zero delay. **Efficient** uses less processor and your DAW makes up for the delay. Both cut the same.
-
-In the bass the cut can’t get as narrow as higher up. Below about 300 Hz it can also go much deeper than a high **Max cut**, and the curve does not show it, so trust your ears there. For a low-end buildup, also try **Canopy**.
+**Efficient** gives the filter a little time to hear what comes next — try it first for mixing. **Live** reacts straight away at zero added delay. It can soften a hard consonant slightly more, and the cut can move in and out more at lighter settings. For both modes, **Heron** eases off below `300 Hz` and stops cutting at `150 Hz`. Try **Canopy** for low-end buildup.
 
 ## Canopy
 
@@ -66,8 +60,8 @@ Your DAW compensates for plug-in delay automatically. In **Live** mode, all thre
 
 ## One peak or the whole top end?
 
-If an S jumps out, aim a point at the S. If the entire top end gets bright together on a loud line, try a **High shelf** with **Sharp** at 0%. Leave **Listens to** at its starting value to hear the full range above the corner. Set it to one octave at 5 kHz and the 5–10 kHz band drives the whole high shelf. The air above 10 kHz moves with it.
+If an S jumps out, aim a point at the S. If the entire top end gets bright together on a loud line, try **Dynamic high shelf**. Leave **Listens to** at its starting value to hear the full range above the corner. Set it to one octave at 5 kHz and the 5–10 kHz band drives the whole high shelf. The air above 10 kHz moves with it.
 
-For a heavy bass note, choose a **Low shelf** and drag the corner left towards the fundamental until the upper bass keeps its definition. Raise **Sharp** and the shelf goes after the booming notes instead of the whole bottom end.
+For a heavy bass note, choose **Dynamic low shelf** and drag the corner left towards the fundamental until the upper bass keeps its definition. A regular **Low shelf** lets each peak below the corner trigger its own cut.
 
 [Filter design and timing](FILTER-DESIGN.md) · [Control guide](GLOSSARY.md)

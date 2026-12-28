@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Filter stages share a detector and the same 32 threshold points.
 // Internal DSP IDs are independent of menu positions.
-//   0 = Heron (minimum-phase convolution, in the JSFX hop code and sfs_native.cpp. Its wet sound comes in as rel_wet)
 //   4 = Canopy (fixed-pole parallel bank, 72 fixed poles, min-phase LS weights, 0 ms)
+//   6 = Heron (dual-window harmonic-free residual canceller, Live 0 ms / Efficient 3 ms)
 //   7 = Swallow (adaptive tracking observer, 0 ms)
 #pragma once
 
@@ -639,6 +639,14 @@ struct BankState {
 
 
 // =========================================================================
+// Type 6: Heron (dual-window canceller, Live 0 ms / Efficient 3 ms latency)
+// Dual-window harmonic-free residual canceller (Heron)
+// Keeps exact per-sample work; stable slot indexing; no whole-arena reset on retune.
+// =========================================================================
+// Lanes are carrier, lower side, upper side and window. Keep reduction order fixed.
+#include "focus_v2.h"
+
+// =========================================================================
 // Type 7: Swallow (adaptive tracking observer, 0 ms latency)
 // Adaptive tracking observer (Swallow)
 // =========================================================================
@@ -700,8 +708,7 @@ struct FollowState {
     double sr = 48000.0;
     double fast = 0.0, atk = 0.0, rel = 0.0;
     int tick = 0, count = 0, order[kMaxPoints]{};
-    std::array<FollowSlot, kMaxPoints> slots, previous;
-    int left[kMaxPoints]{}, fadeLength = 1;
+    std::array<FollowSlot, kMaxPoints> slots;
 
     void prepare(double sample_rate) {
         sr = std::max(8000.0, sample_rate);
@@ -712,34 +719,23 @@ struct FollowState {
     }
     void reset() {
         count = tick = 0;
-        std::fill_n(left, kMaxPoints, 0);
         for (auto& s : slots) { s.active = 0; s.reset_state(); }
     }
     void update_hop(const double* cut_l, const double* cut_r,
                     const double* pt_on, const double* pt_freq, const double* pt_q,
-                    const double* pt_chan, int hop_len, const double* shared) {
+                    const double* pt_chan, int hop_len) {
         count=0;
         double inv_hop = 1.0 / std::max(1, hop_len);
         for (int p = 0; p < kMaxPoints; ++p) {
             FollowSlot& s = slots[p];
-            const bool on = pt_on[p] >= 0.5;
-            if (!on && !s.active) continue;
+            if (pt_on[p] < 0.5) {
+                s.active = 0;
+                s.str_cur = s.str_step = 0.0;
+                continue;
+            }
             double fc = std::max(60.0, std::min(sr * 0.45, pt_freq[p]));
             double q = std::max(0.3, std::min(40.0, pt_q[p]));
             int ch = std::max(0, std::min(2, (int)(pt_chan[p] + 0.5)));
-            // Keep the retiring slot in cascade order, even after deletion.
-            left[p] = 0;
-            if (s.active && (!on || s.chan != ch || std::abs(s.fc-fc)>1e-6 || std::abs(s.q-q)>1e-6)) {
-                previous[p] = s;
-                fadeLength = std::min(hop_len, std::max(1, int(.003 * sr)));
-                left[p] = fadeLength;
-            }
-            if (!on) {
-                order[count++] = p;
-                s.active = 0;
-                s.reset_state();
-                continue;
-            }
             bool jump = !s.active || std::fabs(s.fc - fc) / std::max(60.0, fc) > 0.15 || s.chan != ch;
             if (!s.active || s.fc!=fc || s.q!=q) s.configure(sr,fc,q);
             order[count++]=p;
@@ -747,9 +743,8 @@ struct FollowState {
             s.chan = ch;
             if (jump) s.reset_state();
 
-            const bool own = ch == 0 && shared;
-            double dbl = interp_cut_db(own ? shared : cut_l, fc);
-            double dbr = own ? dbl : interp_cut_db(cut_r, fc);
+            double dbl = interp_cut_db(cut_l, fc);
+            double dbr = interp_cut_db(cut_r, fc);
             double str = 0.0;
             if (ch == 1) str = db_to_rem(dbl);
             else if (ch == 2) str = db_to_rem(dbr);
@@ -817,48 +812,25 @@ struct FollowState {
             }
         }
     }
-#if defined(__GNUC__)
-    __attribute__((always_inline))
-#endif
-    inline void apply(FollowSlot& s, double& rl, double& rr, int cur_tick) {
-        if (s.str_cur < 1e-7 && s.g_sm < 1e-7) return;
-        if (s.chan == 0) {
-            run_pair(s, rl, rr, atk, rel, fast, cur_tick);
-        } else {
-            const double invs2 = 0.70710678118654752440;
-            double m = (rl + rr) * invs2;
-            double sd = (rl - rr) * invs2;
-            double zero = 0.0;
-            if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
-            else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
-            rl = (m + sd) * invs2;
-            rr = (m - sd) * invs2;
-        }
-    }
-    inline void advance(int p, double& l, double& r, int phase) {
-        auto& s = slots[p];
-        s.str_cur += s.str_step;
-        if (!left[p]) return apply(s, l, r, phase);
-        blend(p, l, r, phase);
-    }
-#if defined(__GNUC__)
-    __attribute__((noinline))
-#endif
-    void blend(int p, double& l, double& r, int phase) {
-        auto& s = slots[p];
-        double pl = l, pr = r;
-        apply(previous[p], pl, pr, phase);
-        apply(s, l, r, phase);
-        double x = double(--left[p]) / fadeLength;
-        x = x*x*(3-2*x);
-        l += x*(pl-l);
-        r += x*(pr-r);
-    }
     inline void step(double in_l, double in_r, double& wet_l, double& wet_r) {
         double rl = in_l, rr = in_r;
         const int cur_tick = tick;
         for (int i = 0; i < count; ++i) {
-            advance(order[i], rl, rr, cur_tick);
+            FollowSlot& s = slots[order[i]];
+            s.str_cur += s.str_step;
+            if (s.str_cur < 1e-7 && s.g_sm < 1e-7) continue;
+            if (s.chan == 0) {
+                run_pair(s, rl, rr, atk, rel, fast, cur_tick);
+            } else {
+                const double invs2 = 0.70710678118654752440;
+                double m = (rl + rr) * invs2;
+                double sd = (rl - rr) * invs2;
+                double zero = 0.0;
+                if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
+                else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
+                rl = (m + sd) * invs2;
+                rr = (m - sd) * invs2;
+            }
         }
         tick = (tick + 1) & 15;
         wet_l = clean_scalar(rl);
@@ -999,13 +971,13 @@ struct FollowState {
         for(int k=0;k<n;++k){yl[k]=xl[k];yr[k]=xr[k];}
         for(int i=0;i<count;++i){
             FollowSlot& s=slots[order[i]];
-            if(!left[order[i]] && s.str_cur==0. && s.str_step==0. && s.g_sm<1e-7) continue;
+            if(s.str_cur==0. && s.str_step==0. && s.g_sm<1e-7) continue;
 #if defined(__GNUC__) && defined(__x86_64__) && defined(__ELF__) && !defined(SFS_NO_CLONES)
             if (i+3<count && __builtin_cpu_supports("avx2")) {
                 bool ok=true, same=!std::memcmp(yl,yr,n*8);
                 for(int l=0;l<4;++l) {
                     const FollowSlot& u=slots[order[i+l]];
-                    if(u.chan!=0 || left[order[i+l]]) ok=false;
+                    if(u.chan!=0) ok=false;
                     if(same && (std::memcmp(&u.p,&u.qq,8) || std::memcmp(&u.h,&u.j,8))) same=false;
                 }
                 if(ok){
@@ -1016,12 +988,23 @@ struct FollowState {
                 }
             }
 #endif
-            int k=0;
-            for(;k<n && left[order[i]];++k)
-                advance(order[i], yl[k], yr[k], (tick+k)&15);
-            for(;k<n;++k){
+            for(int k=0;k<n;++k){
+                const int cur_tick=(tick+k)&15;
+                double &rl=yl[k], &rr=yr[k];
                 s.str_cur += s.str_step;
-                apply(s, yl[k], yr[k], (tick+k)&15);
+                if (s.str_cur < 1e-7 && s.g_sm < 1e-7) continue;
+                if (s.chan == 0) {
+                    run_pair(s, rl, rr, atk, rel, fast, cur_tick);
+                } else {
+                    const double invs2 = 0.70710678118654752440;
+                    double m = (rl + rr) * invs2;
+                    double sd = (rl - rr) * invs2;
+                    double zero = 0.0;
+                    if (s.chan == 1) run_pair(s, m, zero, atk, rel, fast, cur_tick);
+                    else             run_pair(s, sd, zero, atk, rel, fast, cur_tick);
+                    rl = (m + sd) * invs2;
+                    rr = (m - sd) * invs2;
+                }
             }
         }
         for(int k=0;k<n;++k){
@@ -1034,30 +1017,33 @@ struct FollowState {
 
 struct FilterEngine {
     double sr = 48000.0;
-    int active_ft = 0;
-    int target_ft = 0;
+    int active_ft = 6;
+    int target_ft = 6;
     int xfade_pos = 0;
     int xfade_len = 480;  // 10 ms
-    int xfade_from = 0;
+    int xfade_from = 6;
     BankState bank;
+    FocusState focus;
     FollowState follow;
 
     void prepare(double sample_rate) {
         sr = std::max(8000.0, sample_rate);
         xfade_len = std::max(32, (int)(0.010 * sr + 0.5));
         bank.prepare(sr);
+        focus.prepare(sr);
         follow.prepare(sr);
         xfade_pos = 0;
     }
 
     void reset_all() {
         bank.reset();
+        focus.reset();
         follow.reset();
         xfade_pos = 0;
     }
 
     void set_mode(int new_ft, bool immediate) {
-        if (new_ft != 0 && new_ft != 4 && new_ft != 7) return;
+        if (new_ft != 4 && new_ft != 6 && new_ft != 7) return;
         if (immediate) {
             if (new_ft != active_ft || xfade_pos != 0) {
                 reset_all();
@@ -1072,19 +1058,22 @@ struct FilterEngine {
             target_ft = new_ft;
             xfade_pos = 1;
             if (new_ft == 4) bank.reset();
+            if (new_ft == 6) focus.reset();
             if (new_ft == 7) follow.reset();
         }
     }
 
     void on_hop(const double* cut_l, const double* cut_r, bool is_ms,
                 const double* pt_on, const double* pt_freq, const double* pt_q,
-                const double* pt_chan, int hop_len, const double* linked_cut = nullptr, bool shelves = false) {
+                const double* pt_chan, int hop_len, const double* linked_cut = nullptr) {
         int ft = (xfade_pos > 0) ? target_ft : active_ft;
         if (ft == 4) {
             bank.use_ms = is_ms;
             bank.solve_pair(cut_l,cut_r,hop_len);
+        } else if (ft == 6) {
+            focus.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, linked_cut);
         } else if (ft == 7) {
-            follow.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len, shelves ? linked_cut : nullptr);
+            follow.update_hop(cut_l, cut_r, pt_on, pt_freq, pt_q, pt_chan, hop_len);
         }
     }
 
@@ -1094,6 +1083,8 @@ struct FilterEngine {
         dry_r = in_r;
         if (ft == 4) {
             bank.step(in_l, in_r, wet_l, wet_r);
+        } else if (ft == 6) {
+            focus.step(in_l, in_r, dry_l, dry_r, wet_l, wet_r);
         } else if (ft == 7) {
             follow.step(in_l, in_r, wet_l, wet_r);
         } else {
@@ -1103,15 +1094,15 @@ struct FilterEngine {
     }
 
     // Always returns wet aligned to dry so Delta = dry - wet is exact.
-    inline void process_sample(double in_l, double in_r, double rel_wet_l, double rel_wet_r,
+    inline void process_sample(double in_l, double in_r,
                                double& dry_l, double& dry_r, double& wet_l, double& wet_r) {
         if (xfade_pos > 0) {
             double t = (double)xfade_pos / (double)std::max(1, xfade_len);
             double w = 0.5 - 0.5 * std::cos(kPi * t);
-            double dl_a = in_l, dr_a = in_r, wl_a = rel_wet_l, wr_a = rel_wet_r;
-            double dl_b = in_l, dr_b = in_r, wl_b = rel_wet_l, wr_b = rel_wet_r;
-            if (xfade_from) step_ft(xfade_from, in_l, in_r, dl_a, dr_a, wl_a, wr_a);
-            if (target_ft) step_ft(target_ft, in_l, in_r, dl_b, dr_b, wl_b, wr_b);
+            double dl_a = in_l, dr_a = in_r, wl_a = in_l, wr_a = in_r;
+            double dl_b = in_l, dr_b = in_r, wl_b = in_l, wr_b = in_r;
+            step_ft(xfade_from, in_l, in_r, dl_a, dr_a, wl_a, wr_a);
+            step_ft(target_ft, in_l, in_r, dl_b, dr_b, wl_b, wr_b);
             dry_l = dl_a * (1.0 - w) + dl_b * w;
             dry_r = dr_a * (1.0 - w) + dr_b * w;
             wet_l = wl_a * (1.0 - w) + wl_b * w;

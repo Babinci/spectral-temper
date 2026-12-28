@@ -98,14 +98,14 @@ public:
             out.result = juce::Result::fail("Engine checksum mismatch");
             return out;
         }
-        if (!makeFolder(dir)) {
+        if (!dir.createDirectory()) {
             out.result = juce::Result::fail("Cannot create the engine folder");
             return out;
         }
         const auto ext = engineExtFor(os);
         const auto tmp = dir.getChildFile("probe-" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ext);
-        if (!writeWhole(tmp, data.getData(), data.getSize())) {
-            out.result = juce::Result::fail("Cannot write the engine file. Check the free space and that the folder can be written");
+        if (!tmp.replaceWithData(data.getData(), data.getSize())) {
+            out.result = juce::Result::fail("Cannot write temporary engine file");
             return out;
         }
         tmp.setExecutePermission(true);
@@ -150,14 +150,14 @@ public:
         const auto safeVer = ver->text.replaceCharacter('+', '_');
         const auto previous = juce::JSON::parse(manifest())["file"].toString().upToFirstOccurrenceOf("/", false, false);
         const auto versionDir = dir.getChildFile(safeVer);
-        if (!makeFolder(versionDir)) {
+        if (!versionDir.createDirectory()) {
             tmp.deleteFile();
             out.result = juce::Result::fail("Cannot create the engine version folder");
             return out;
         }
         const auto libName = "engine-" + safeVer + ext;
         const auto target = versionDir.getChildFile(libName);
-        if (!replaceInOneStep(tmp, target)) {
+        if (!tmp.moveFileTo(target)) {
             // If target already exists with identical content (e.g. re-installing same version), keep it.
             juce::MemoryBlock existing;
             if (!(target.existsAsFile() && target.loadFileAsData(existing)
@@ -177,7 +177,7 @@ public:
         m->setProperty("file", safeVer + "/" + libName);
         const auto jsonText = juce::JSON::toString(juce::var(m));
         const auto tmpManifest = dir.getChildFile("current.json." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-        if (!writeWhole(tmpManifest, jsonText.toRawUTF8(), jsonText.getNumBytesAsUTF8()) || !replaceInOneStep(tmpManifest, manifest())) {
+        if (!tmpManifest.replaceWithText(jsonText) || !tmpManifest.moveFileTo(manifest())) {
             tmpManifest.deleteFile();
             out.result = juce::Result::fail("Cannot write the engine manifest");
             return out;

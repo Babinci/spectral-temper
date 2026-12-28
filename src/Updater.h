@@ -2,7 +2,6 @@
 #pragma once
 #include <juce_core/juce_core.h>
 #include <juce_cryptography/juce_cryptography.h>
-#include "UpdateText.h"
 #include "EngineStore.h"
 #include <algorithm>
 #include <array>
@@ -74,16 +73,49 @@ struct Release {
 };
 
 // The highest non-draft release that carries this system's engine or package and SHA256SUMS.
-// Only normal releases (vX.Y.Z) count. Test versions and builds from main are never offered.
-inline std::optional<Version> releaseVersion(const juce::var& r) {
-    const auto tag = r["tag_name"].toString();
-    if (!tag.startsWith("v")) return std::nullopt;
-    auto v = Version::parse(tag);
-    if (!v || v->parts[3] != INT_MAX || v->parts[4] != 0) return std::nullopt;
-    return v;
+// Stable sees stable tags (vX.Y.Z); Beta also sees beta pre-releases (vX.Y.Z-beta.N);
+// Latest also sees rolling builds from main (main-YYYYMMDD-<sha>).
+enum class Channel { stable, beta, latest };
+
+inline Channel defaultChannel(const juce::String& current) {
+    return current.containsIgnoreCase("-beta.") ? Channel::beta : Channel::stable;
 }
 
-inline std::optional<Release> newestRelease(const juce::var& list, Os os) {
+inline juce::String channelKey(Channel c) {
+    switch (c) {
+        case Channel::stable: return "stable";
+        case Channel::beta:   return "beta";
+        case Channel::latest: return "latest";
+    }
+    return "stable";
+}
+
+inline juce::String channelLabel(Channel c) {
+    switch (c) {
+        case Channel::stable: return "Stable releases";
+        case Channel::beta:   return "Beta releases";
+        case Channel::latest: return "Latest (builds from main)";
+    }
+    return "Stable releases";
+}
+
+inline std::optional<Version> releaseVersion(const juce::var& r, Channel channel) {
+    const auto tag = r["tag_name"].toString();
+    if (tag.startsWith("v")) {
+        auto v = Version::parse(tag);
+        if (!v) return std::nullopt;
+        const bool isBeta = v->parts[3] != INT_MAX;
+        if (channel == Channel::stable && isBeta) return std::nullopt;
+        return v;
+    }
+    if (channel == Channel::latest && tag.startsWith("main-") && (bool)r["prerelease"]) {
+        auto v = Version::parse(r["name"].toString().fromLastOccurrenceOf(" ", false, false));
+        if (v && v->parts[4] > 0) return v;
+    }
+    return std::nullopt;
+}
+
+inline std::optional<Release> newestRelease(const juce::var& list, Os os, Channel channel = Channel::beta) {
     std::optional<Release> best;
     const auto engAsset = engineAssetFor(os);
     const auto wantAsset = assetFor(os);
@@ -91,7 +123,7 @@ inline std::optional<Release> newestRelease(const juce::var& list, Os os) {
     if (auto* releases = list.getArray()) {
         for (auto& r : *releases) {
             if ((bool)r["draft"]) continue;
-            auto version = releaseVersion(r);
+            auto version = releaseVersion(r, channel);
             if (!version || (best && !(best->version < *version))) continue;
             Release candidate{*version, r["html_url"].toString(), {}, {}, {}, {}};
             if (auto* assets = r["assets"].getArray())
@@ -228,7 +260,7 @@ public:
     }
 
     static juce::Result write(const juce::File& target, juce::InputStream& in, juce::int64 size, int mode) {
-        if (!makeFolder(target.getParentDirectory())) return juce::Result::fail("Cannot create folder");
+        if (!target.getParentDirectory().createDirectory()) return juce::Result::fail("Cannot create folder");
         juce::FileOutputStream out(target);
         if (out.failedToOpen() || !out.setPosition(0) || !out.truncate().wasOk())
             return juce::Result::fail("Cannot write " + target.getFileName());
@@ -338,7 +370,7 @@ public:
         int timeoutMs = 8000;
         bool launchInstaller = true;  // Windows: open the verified installer
         uint32_t shimAbi = SFS_SHIM_ABI;  // 0 = never install engine libraries
-        juce::String host = UpdateText::hostName(false);
+        juce::String host = "your DAW";
         juce::File engines = EngineStore::defaultFolder();
         std::function<void()> engineInstalled;  // called on the worker thread
     };
@@ -363,6 +395,27 @@ public:
 
     bool checkOnOpen() const { return (bool)readSettings()["checkOnOpen"]; }
     void setCheckOnOpen(bool on) { auto s = readSettings(); setProperty(s, "checkOnOpen", on); writeSettings(s); }
+    Channel channel() const {
+        const auto s = readSettings();
+        const auto saved = s["channel"].toString();
+        if (saved == "latest") return Channel::latest;
+        if (saved == "beta") return Channel::beta;
+        if (saved == "stable") {
+            // Earlier beta builds had no "beta" channel option; migrate their default cleanly.
+            if ((int)s["channelSchema"] < 2 && defaultChannel(opt.current) == Channel::beta)
+                return Channel::beta;
+            return Channel::stable;
+        }
+        return defaultChannel(opt.current);
+    }
+    void setChannel(Channel c) {
+        auto s = readSettings();
+        setProperty(s, "channel", channelKey(c));
+        setProperty(s, "channelSchema", 2);
+        writeSettings(s);
+        if (!isThreadRunning()) set(State::idle, {});
+    }
+
     void check() { start(Job::check); }
     void install() { start(Job::install); }
 
@@ -386,23 +439,24 @@ public:
         juce::MemoryBlock body;
         if (auto r = fetch.get(juce::URL(opt.api), body, 4 << 20, "application/vnd.github+json"); r.failed())
             return fail("Check failed: " + r.getErrorMessage());
-        const auto list = juce::JSON::parse(body.toString());
-        if (!list.isArray()) return fail("Check failed: the answer is not a list of releases");
-        if (list.size() == 0) return fail("Check failed: the server sent an empty list. Try again later");
-        const auto found = newestRelease(list, opt.os);
+        const auto ch = channel();
+        const auto found = newestRelease(juce::JSON::parse(body.toString()), opt.os, ch);
         const auto current = Version::parse(this->current());
         if (!current) return fail("Check failed: invalid version");
+        if (!found) {
+            if (ch == Channel::stable) {
+                const juce::ScopedLock guard(lock);
+                release = std::nullopt;
+                state = State::current;
+                text = "Up to date (" + current->text + ") - no stable release yet";
+                return;
+            }
+            return fail("Check failed: no release for this system");
+        }
         const juce::ScopedLock guard(lock);
         release = found;
-        if (found && *current < found->version) {
-            state = State::available;
-            text = found->version.text + " available";
-            return;
-        }
-        state = State::current;
-        text = current->text + " is installed. "
-             + (found ? "The newest public version is " + found->version.text + "."
-                             : juce::String("There is no public version yet."));
+        if (*current < found->version) { state = State::available; text = found->version.text + " available"; }
+        else { state = State::current; text = "Up to date (" + current->text + ")"; }
     }
 
     void runInstall() {
@@ -451,7 +505,7 @@ public:
         const juce::ScopedLock guard(lock);
         state = State::installed;
         restart = true;
-        text = UpdateText{opt.host}.installed(r->version.text);
+        text = r->version.text + " installed. Restart " + opt.host + " to finish";
     }
 
     // Which installed copies to replace: every format already in the user folder,
@@ -473,7 +527,7 @@ public:
         if (list.empty()) return juce::Result::fail("No installed copy found");
         for (auto& s : list) {
             s.incoming().deleteRecursively();
-            if (!makeFolder(s.live.getParentDirectory())) return juce::Result::fail("Cannot create plug-in folder");
+            if (!s.live.getParentDirectory().createDirectory()) return juce::Result::fail("Cannot create plug-in folder");
         }
         Unpacker unpack(list);
         auto r = opt.os == Os::Mac ? unpack.zip(package) : unpack.tarGz(package);
@@ -554,9 +608,9 @@ private:
 
     void runInstaller(const juce::MemoryBlock& package, const Release& r) {
         const auto file = opt.downloads.getChildFile("Spectral-Temper-" + r.version.text + "-setup.exe");
-        if (!writeWhole(file, package.getData(), package.getSize())) return fail("Cannot save the installer");
+        if (!file.replaceWithData(package.getData(), package.getSize())) return fail("Cannot save the installer");
         if (opt.launchInstaller && !file.startAsProcess()) return fail("Cannot open the installer");
-        set(State::installed, UpdateText{opt.host}.installerOpened());
+        set(State::installed, "Installer opened. It asks to close " + opt.host + ", then restart it");
         const juce::ScopedLock guard(lock);
         restart = true;
     }
@@ -567,9 +621,7 @@ private:
     }
     void writeSettings(const juce::var& v) const {
         opt.settings.getParentDirectory().createDirectory();
-        const auto text = juce::JSON::toString(v);
-        const auto tmp = opt.settings.getSiblingFile(opt.settings.getFileName() + "." + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()) + ".tmp");
-        if (!writeWhole(tmp, text.toRawUTF8(), text.getNumBytesAsUTF8()) || !replaceInOneStep(tmp, opt.settings)) tmp.deleteFile();
+        opt.settings.replaceWithText(juce::JSON::toString(v));
     }
     static void setProperty(juce::var& v, const juce::Identifier& key, const juce::var& value) {
         if (auto* o = v.getDynamicObject()) {

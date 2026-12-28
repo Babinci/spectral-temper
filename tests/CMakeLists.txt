@@ -30,9 +30,6 @@ add_test(NAME resize COMMAND sfs_resize "${PROJECT_SOURCE_DIR}/Effects/Spectral 
 add_test(NAME help COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/help.py")
 # Release gate: the attested tree, and what tools/release and auto-release.yml refuse.
 add_test(NAME attest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/attest_test.py")
-# Main moves last: the real tools/release and workflow steps against a pretend GitHub.
-add_test(NAME release_flow COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/release_test.py")
-add_test(NAME reuse COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/reuse_test.py")
 add_test(NAME public_text COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/public_text_test.py")
 add_test(NAME win_imports_selftest COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/packaging/check-win-imports.py" --selftest)
 add_executable(sfs_hover hover.cpp)
@@ -43,10 +40,10 @@ target_link_libraries(sfs_redraw PRIVATE ysfx::ysfx)
 add_test(NAME redraw COMMAND sfs_redraw)
 
 # Test engine shared libraries for real dlopen/dlclose in-place swap and update tests.
-set(SFS_TEST_NEW_VER "99.0.0")
+set(SFS_TEST_NEW_VER "${SFS_VERSION}+main.999")
 foreach(spec IN ITEMS
-    "SfsEngineTestNew;${SFS_TEST_NEW_VER};0;SFS_SHIM_ABI"
-    "SfsEngineTestSlow;${SFS_TEST_NEW_VER};64;SFS_SHIM_ABI"
+    "SfsEngineTestNew;${SFS_TEST_NEW_VER};0;3"
+    "SfsEngineTestSlow;${SFS_TEST_NEW_VER};64;3"
     "SfsEngineTestBadAbi;${SFS_TEST_NEW_VER};0;99")
     list(GET spec 0 tgt)
     list(GET spec 1 ver)
@@ -80,14 +77,6 @@ target_compile_definitions(sfs_host PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROW
 target_link_libraries(sfs_host PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
 add_dependencies(sfs_host Shaper_VST3 Shaper_CLAP)
 add_test(NAME update_unit COMMAND sfs_update unit)
-# The built CLAP in a host that follows its notices: every filter change arrives, with the delay the host was told.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(sfs_clap_delay clap_delay.cpp)
-    target_compile_features(sfs_clap_delay PRIVATE cxx_std_20)
-    target_link_libraries(sfs_clap_delay PRIVATE clap ${CMAKE_DL_LIBS})
-    add_dependencies(sfs_clap_delay Shaper_CLAP)
-    add_test(NAME clap_delay COMMAND sfs_clap_delay "$<TARGET_FILE:Shaper_CLAP>")
-endif()
 # In-place engine updates: EngineSwap with fake engines, real shared-library EngineStore and EngineHub.
 juce_add_console_app(sfs_swap PRODUCT_NAME sfs_swap)
 target_sources(sfs_swap PRIVATE swap.cpp)
@@ -112,18 +101,3 @@ add_test(NAME update_e2e COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE
     "$<TARGET_FILE:sfs_update>" "$<TARGET_FILE:sfs_host>" "$<TARGET_FILE_DIR:Shaper>"
     "$<TARGET_FILE:SfsEngineTestNew>" "$<TARGET_FILE:SfsEngineTestBadAbi>" "${SFS_TEST_NEW_VER}")
 add_subdirectory(e2e)
-# Crashes, races, bad input, damaged states and forbidden work on the audio thread. See crash/crash.cpp.
-# Not in e2e: the gate builds that folder against older versions too, which have no such test.
-add_executable(sfs_crash crash/crash.cpp)
-set_target_properties(sfs_crash PROPERTIES ENABLE_EXPORTS ON)
-target_compile_definitions(sfs_crash PRIVATE $<TARGET_PROPERTY:Shaper,COMPILE_DEFINITIONS>)
-target_include_directories(sfs_crash PRIVATE $<TARGET_PROPERTY:Shaper,INCLUDE_DIRECTORIES>)
-target_link_libraries(sfs_crash PRIVATE Shaper ysfx::ysfx)
-add_test(NAME crash_drive COMMAND sfs_crash drive 1 20)
-add_test(NAME crash_many COMMAND sfs_crash many 1 25 32)
-add_test(NAME crash_bad_input COMMAND sfs_crash bad 1 11)
-add_test(NAME crash_state COMMAND sfs_crash state 1 1000)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_test(NAME crash_play_start COMMAND sfs_crash playstart 1 4)
-    add_test(NAME crash_no_engine COMMAND sfs_crash noengine)
-endif()

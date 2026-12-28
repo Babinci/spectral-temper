@@ -32,7 +32,7 @@ struct SharedUpdater {
         sfs::Updater::Options o;
         o.current = SFS_VERSION;
         o.shimAbi = SFS_SHIM_ABI;
-        o.host = sfs::UpdateText::hostName(runningInReaper());
+        o.host = runningInReaper() ? "REAPER" : "your DAW";
         // Tests point the updater at a fake release server on this machine (only http://127.0.0.1 or https).
         if (auto api = juce::SystemStats::getEnvironmentVariable("SFS_UPDATE_API", {}); api.isNotEmpty()) o.api = api;
         o.engineInstalled = [this] {
@@ -51,10 +51,24 @@ class UpdatePanel final : public juce::Component {
     std::function<bool()> latencyChanged;
     std::function<void()> onFeedback;
     sfs::SfsLookAndFeel& lf;
-    juce::Label title, status, engineLine, howLine, privacy, script, trademark;
+    juce::Label title, status, engineLine, howLine, channelLabel, privacy, trademark;
     juce::TextButton checkNow{"Check for updates"}, update{"Update"}, feedback{"Feedback..."}, page{"Open download page"}, close{"x"};
     juce::ToggleButton onOpen{"Check when the plugin opens"};
+    juce::ComboBox channel;
 
+    static int channelToId(sfs::Channel c) {
+        switch (c) {
+            case sfs::Channel::stable: return 1;
+            case sfs::Channel::beta:   return 2;
+            case sfs::Channel::latest: return 3;
+        }
+        return 2;
+    }
+    static sfs::Channel idToChannel(int id) {
+        if (id == 1) return sfs::Channel::stable;
+        if (id == 3) return sfs::Channel::latest;
+        return sfs::Channel::beta;
+    }
     static juce::String formatName() {
         const auto b = sfs::runningBundle(juce::File::getSpecialLocation(juce::File::currentExecutableFile));
         return b ? (b->first == sfs::Format::vst3 ? "VST3" : "CLAP") : "";
@@ -79,18 +93,21 @@ public:
         styleLabel(status, 13.0f, false, sfs::SfsLookAndFeel::kText);
         styleLabel(engineLine, 12.0f, false, sfs::SfsLookAndFeel::kDim);
         styleLabel(howLine, 11.5f, false, sfs::SfsLookAndFeel::kDim);
+        styleLabel(channelLabel, 12.0f, false, sfs::SfsLookAndFeel::kDim);
+        channelLabel.setText("Channel:", juce::dontSendNotification);
         styleLabel(privacy, 11.5f, false, sfs::SfsLookAndFeel::kDim);
         privacy.setText("Checks only when you ask. Sends GitHub the request alone: no audio, settings or IDs.",
                         juce::dontSendNotification);
-        styleLabel(script, 11.5f, false, sfs::SfsLookAndFeel::kDim);
-        if (runningInReaper())
-            script.setText("The REAPER script (JSFX) is not updated here. Update it in ReaPack or replace its file.",
-                           juce::dontSendNotification);
         styleLabel(trademark, 10.5f, false, sfs::SfsLookAndFeel::kDim);
         trademark.setText("VST is a registered trademark of Steinberg Media Technologies GmbH.",
                           juce::dontSendNotification);
         onOpen.setToggleState(updater().checkOnOpen(), juce::dontSendNotification);
         onOpen.onClick = [this] { updater().setCheckOnOpen(onOpen.getToggleState()); };
+        channel.addItem(sfs::channelLabel(sfs::Channel::stable), 1);
+        channel.addItem(sfs::channelLabel(sfs::Channel::beta), 2);
+        channel.addItem(sfs::channelLabel(sfs::Channel::latest), 3);
+        channel.setSelectedId(channelToId(updater().channel()), juce::dontSendNotification);
+        channel.onChange = [this] { updater().setChannel(idToChannel(channel.getSelectedId())); };
         checkNow.onClick = [this] { updater().check(); };
         update.onClick = [this] { updater().install(); };
         feedback.onClick = [this] {
@@ -102,7 +119,7 @@ public:
         update.setColour(juce::TextButton::buttonColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
         update.setColour(juce::TextButton::textColourOffId, juce::Colour(sfs::SfsLookAndFeel::kGround));
         update.setColour(juce::TextButton::textColourOnId, juce::Colour(sfs::SfsLookAndFeel::kGround));
-        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &privacy, &script, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen})
+        for (auto* c : std::initializer_list<juce::Component*>{&title, &status, &engineLine, &howLine, &channelLabel, &privacy, &trademark, &checkNow, &update, &feedback, &page, &close, &onOpen, &channel})
             addAndMakeVisible(c);
         refresh();
     }
@@ -116,24 +133,35 @@ public:
         using S = sfs::Updater::State;
         const auto s = updater().snapshot();
         const bool busy = s.state == S::checking || s.state == S::installing;
-        const sfs::UpdateText say{sfs::UpdateText::hostName(runningInReaper())};
+        const juce::String host = runningInReaper() ? "REAPER" : "your DAW";
+        const auto activeCh = updater().channel();
+        if (channel.getSelectedId() != channelToId(activeCh))
+            channel.setSelectedId(channelToId(activeCh), juce::dontSendNotification);
         title.setText(sfs::product + " " + version() + "  " + formatName(), juce::dontSendNotification);
-        status.setText(s.text.isEmpty() ? juce::String("Click to check for a newer version.") : s.text,
+        status.setText(s.text.isEmpty() ? "Click to check " + sfs::channelLabel(activeCh) + " for a newer version." : s.text,
                        juce::dontSendNotification);
         engineLine.setText(engine(), juce::dontSendNotification);
         const bool latChanged = latencyChanged && latencyChanged();
         if (s.state == S::installed && !s.restart) {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kText));
-            howLine.setText(say.runsNow(latChanged), juce::dontSendNotification);
+            howLine.setText(latChanged
+                ? "Applied live in every open instance - no restart needed. Latency changed: VST3 hosts apply it at next play start."
+                : "Applied live in every open instance (50 ms crossfade) - no restart needed.",
+                juce::dontSendNotification);
         } else if (s.state == S::installed && s.restart) {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kGold));
-            howLine.setText(say.needsRestart(), juce::dontSendNotification);
+            howLine.setText("Staged on disk. This update changed the host shim, so restart " + host + " to finish.",
+                            juce::dontSendNotification);
         } else {
             howLine.setColour(juce::Label::textColourId, juce::Colour(sfs::SfsLookAndFeel::kDim));
-            howLine.setText(say.beforeInstall(), juce::dontSendNotification);
+            howLine.setText("Updates swap the sound engine and UI live without restarting " + host + ". If latency changes, VST3 hosts apply it at next play start.",
+                            juce::dontSendNotification);
         }
-        if (s.state == S::available && s.release)
-            update.setButtonText(s.release->version.text + " available - Update");
+        if (s.state == S::available && s.release) {
+            const auto& vt = s.release->version.text;
+            const auto shortVer = vt.containsChar('-') ? vt.fromFirstOccurrenceOf("-", false, false) : vt;
+            update.setButtonText(shortVer + " available - Update");
+        }
         update.setVisible(s.state == S::available);
         page.setVisible(s.state == S::failed || s.state == S::available);
         checkNow.setEnabled(!busy && !(s.state == S::installed && s.restart));
@@ -166,15 +194,19 @@ public:
         row.removeFromLeft(8);
         update.setBounds(row);
         r.removeFromTop(8);
-        onOpen.setBounds(r.removeFromTop(28).removeFromLeft(160));
+        row = r.removeFromTop(28);
+        channelLabel.setBounds(row.removeFromLeft(56));
+        row.removeFromLeft(4);
+        channel.setBounds(row.removeFromLeft(186));
+        row.removeFromLeft(10);
+        onOpen.setBounds(row);
         r.removeFromTop(8);
         auto actions = r.removeFromTop(28);
         feedback.setBounds(actions.removeFromLeft(116));
         actions.removeFromLeft(8);
         page.setBounds(actions.removeFromLeft(172));
         r.removeFromTop(4);
-        privacy.setBounds(r.removeFromTop(17));
-        script.setBounds(r.removeFromTop(17));
+        privacy.setBounds(r.removeFromTop(34));
         r.removeFromTop(2);
         trademark.setBounds(r.removeFromTop(16));
     }

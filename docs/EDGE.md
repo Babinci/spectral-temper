@@ -1,56 +1,37 @@
-# Sharp and Edge on a shelf
+# Edge on a Dynamic Shelf
 
-If a vocal brings up rumble with each loud word, put a **Low shelf** around **80 Hz** and pull it down until the coral curve moves on those words. Start with **3 dB Max cut**. Raise **Edge** if the lowest rumble still comes through. If the bass loses its weight, bring Edge back down.
+If a vocal brings up a little rumble with each loud word, try a **Dynamic low shelf** around **80 Hz**. Start with **3 dB Max cut**. Pull the point down until the shelf moves on those words. Click **Edge** above the trigger level to go from **Off** to **Medium**. Listen for a cleaner bottom end with the same weight in the voice. If the bass loses its fundamentals, go back to Off.
 
-![Low shelf with the coral curve falling toward 20 Hz](../screenshots/edge-low.png)
+![Dynamic low shelf with the gold curve falling toward 20 Hz](../screenshots/edge-low.png)
 
-For splashy cymbals, try a **High shelf** around **6 kHz** with **2 dB Max cut**. Keep **Sharp** low to bring the whole top down together. If one whistle in there hurts, raise Sharp and the shelf goes after the whistle.
+For splashy cymbals, start with a **Dynamic high shelf** around **6 kHz**, **2 dB Max cut** and **Medium**. Check the air above the vocal in the whole mix. Use Steep if the very top still pokes through. If a single frequency hurts, use a bell there instead.
 
-![High shelf with the coral curve falling toward 20 kHz](../screenshots/edge-high.png)
+![Dynamic high shelf with the gold curve falling toward 20 kHz](../screenshots/edge-high.png)
 
-## What each control does
+## How far does it go?
 
-| Control | What you hear |
-|---|---|
-| Sharp 0% | The whole side of the shelf comes down together. |
-| Sharp 50% | The peak gets its full cut. The rest of the side gets less, and least far away from the peak. |
-| Sharp 100% | Mostly the peaks come down. Sound close to a peak follows it a little and the rest usually stays. With a very low threshold on a dense track the sound between the peaks can come down too. |
-| Edge 0% | No extra cut at the end. |
-| Edge 100% | Up to 12 dB more at 20 Hz or 20 kHz, and never more than the shelf is already cutting. |
-| Max cut | The limit for the broad move, the peaks and Edge together. |
+**Max cut** limits the main shelf. Edge can go beyond both the point and global Max cut. It follows the amount the shelf is actually cutting. When the shelf rests, Edge adds nothing.
 
-When the broad move already takes the side to Max cut, Edge has nothing to add. When the shelf rests, Edge does nothing.
+| Edge | Extra at the far end | If the shelf is cutting 4 dB |
+|---|---|---|
+| Off | None | 4 dB total |
+| Medium | Up to half as much again, capped at 6 dB extra | Up to 6 dB total |
+| Steep | Up to the same again, capped at 12 dB extra | Up to 8 dB total |
 
-The closer the corner is to 20 Hz or 20 kHz, the less room Edge has to bend.
+**Slope** and **Sharpness** set the transition around the corner. **Listens to** sets which frequencies trigger the shelf. Edge changes the far end of the gold curve. The closer the corner is to 20 Hz or 20 kHz, the less room there is to bend. Read the actual end cut next to the main shelf reading. Both describe the wet shelf before Mix. At a partial Mix, phase also affects what you hear.
 
-## A ringing note at 95 Hz
+## An example at 50 Hz
 
-A low shelf at 150 Hz, a tone at 95 Hz and noise around it. The table shows how much came out.
+With a 50 Hz tone driving an 80 Hz low shelf, a quiet 20 Hz tone came down an extra 5.23 dB on Steep. The change at 50 Hz was 0.03 dB.
 
-| Sharp | At the tone | A third of an octave below | At 22 Hz, Edge 0% | At 22 Hz, Edge 50% | At 22 Hz, Edge 100% |
-|---:|---:|---:|---:|---:|---:|
-| 0% | 4.4 | 4.7 | 4.4 | 6.4 | 8.4 |
-| 25% | 6.8 | 2.5 | 2.2 | 4.2 | 6.2 |
-| 50% | 9.3 | 0.4 | 0 | 1.9 | 4.0 |
-| 75% | 10.1 | 0 | 0 | 1.7 | 3.5 |
-| 100% | 10.3 | 0 | 0 | 1.5 | 3.1 |
+| Edge | Cut at 20 Hz | At 50 Hz | At 80 Hz | At 120 Hz |
+|---|---:|---:|---:|---:|
+| Off | 5.70 | 4.42 | 3.00 | 1.75 |
+| Medium | 8.00 | 4.43 | 3.00 | 1.75 |
+| Steep | 10.93 | 4.45 | 3.00 | 1.75 |
 
-At 0% the shelf spreads the cut over its whole side. As Sharp goes up, the tone gets more of it and the noise beside it comes back.
+All values in dB. Spectral Temper 1.4.0, 48 kHz, Live, stereo, 100% wet, 6 dB Max cut, Slope 4, Sharpness 33%, 12 ms attack and 70 ms release. A steady 50 Hz tone on the left held the shelf at its limit. Quiet tones on the right measured its response over the last second of three. A regular spectral shelf can give a different result because each frequency reacts separately.
 
-The filters are minimum phase, so Live still adds zero samples of delay. They shift phase around the bend. Check the low end in context when you blend in the dry track.
-
-## A whistle on a high shelf
-
-A high shelf at 3 kHz, noise and a tone at 4.7 kHz:
-
-| Sharp | At the tone | Noise at 8 kHz |
-|---:|---:|---:|
-| 0% | 2.9 | 2.9 |
-| 25% | 7.4 | 1.5 |
-| 50% | 11.9 | 0 |
-| 75% | 17.5 | 0 |
-| 100% | 17.3 | 0 |
-
-All values in dB, both tables. 48 kHz, Heron, Live, 12 dB/oct, Threshold +20 dB, point −16 dB, Depth 50%, main Sharpness 33%, Knee 6 dB, 18 dB Max cut, 100% wet.
+Edge uses two minimum-phase shelf sections. They share the original gain movement, so Live still adds zero samples of delay. Like other minimum-phase filters, they shift phase around the bend. Check the low end in context when you blend in the dry track.
 
 [How the filters work](FILTER-DESIGN.md) · [Back to Spectral Temper](../README.md)

@@ -62,9 +62,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev libfreetype6-dev libfontconfig1-dev libcurl4-openssl-dev
-      - name: Refuse a pushed tag without a green full gate
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
-        run: python3 tools/attest.py verify HEAD
       - name: Check release metadata
         run: python packaging/check-release.py
       - name: Configure
@@ -301,6 +298,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AUTO_TAG: ${{ inputs.tag }}
         run: |
-          # A pushed tag (the manual fallback) must exist. An automatic release gets its tag on this commit when it goes public.
+          # A pushed tag (the manual fallback) must exist; an automatic release creates its tag on this commit.
           if [ -n "$AUTO_TAG" ]; then tag="$AUTO_TAG"; how=(--target "$GITHUB_SHA"); else tag="$GITHUB_REF_NAME"; how=(--verify-tag); fi
-          python3 packaging/publish.py "$tag" dist --repo "$GITHUB_REPOSITORY" "${how[@]}"
+          pre=()
+          case "$tag" in *-*) pre=(--prerelease);; esac
+          python3 packaging/check-release.py "$tag" dist
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" "${how[@]}" "${pre[@]}" --title "Spectral Temper $tag" --notes-file ../docs/RELEASE-NOTES.md

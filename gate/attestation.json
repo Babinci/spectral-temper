@@ -1,8 +1,8 @@
 {
  "schema": 1,
- "tree": "344e6f851c80262251f03bd801f0f9beef0add02",
- "tested_commit": "9eeaeead3711f20f8592fce6fe359fa60719bf0c",
- "version": "1.6.5",
+ "tree": "411d92b6fc49b98e87dd31f05f6f1789a4a9686c",
+ "tested_commit": "1cb304b1ce33860d7d134b591b26e9de082a3ef9",
+ "version": "1.4.0",
  "gate": "full",
  "verdict": "GREEN",
  "stages": [
@@ -11,7 +11,7 @@
    "checks": 1,
    "failed": 0,
    "known": 0,
-   "seconds": 42,
+   "seconds": 188,
    "passed": true
   },
   {
@@ -32,62 +32,46 @@
   },
   {
    "stage": "ctest",
-   "checks": 25,
+   "checks": 16,
    "failed": 0,
    "known": 0,
-   "seconds": 380,
+   "seconds": 44,
    "passed": true
   },
   {
    "stage": "twin",
-   "checks": 123,
+   "checks": 39,
    "failed": 0,
-   "known": 1,
-   "seconds": 693,
+   "known": 0,
+   "seconds": 331,
    "passed": true
   },
   {
    "stage": "shell",
-   "checks": 76,
+   "checks": 16,
    "failed": 0,
    "known": 0,
-   "seconds": 801,
-   "passed": true
-  },
-  {
-   "stage": "contract",
-   "checks": 5045,
-   "failed": 0,
-   "known": 224,
-   "seconds": 732,
+   "seconds": 26,
    "passed": true
   },
   {
    "stage": "sound",
-   "checks": 6843,
+   "checks": 3007,
    "failed": 0,
    "known": 0,
-   "seconds": 1169,
+   "seconds": 340,
    "passed": true
   },
   {
    "stage": "reaper",
-   "checks": 120,
+   "checks": 61,
    "failed": 0,
    "known": 0,
-   "seconds": 146,
-   "passed": true
-  },
-  {
-   "stage": "update",
-   "checks": 310,
-   "failed": 0,
-   "known": 2,
-   "seconds": 133,
+   "seconds": 192,
    "passed": true
   }
  ],
- "time": "2026-12-25T05:38:47Z",
+ "time": "2026-12-21T18:39:40Z",
  "host": "Linux x86_64, 20 threads",
  "reaper": "v7.86"
 }
